@@ -412,27 +412,28 @@ new repo-kit format, copy that file and update the hash.
 
 ```json
 { "scopes": ["@scope/"],
-  "packages": { "@scope/ui-kit": { "aliases": ["UI Kit"], "types": ["~/ui-kit/dist/index.d.ts"] } },
-  "vendored": [ { "path": "~/shop/packages/ui-kit", "package": "@scope/ui-kit",
-                  "upstream": "~/ui-kit", "upstream_path": "." } ] }
+  "packages": { "@scope/ui-kit": { "repo": "~/ui-kit", "aliases": ["UI Kit"],
+                                   "types": ["~/ui-kit/dist/index.d.ts"] } } }
 ```
 
 - **Type errors as they happen**: with the file present, `bin/install`
   registers `hooks/friction_hook.py` as a `PostToolUse` hook for Bash. It logs
   a TypeScript error from a command's output when the message names a module
   under a scope, or a type or component the erroring file imports from a
-  configured package; ordinary type errors never count. It never prints or
-  blocks.
+  configured package; ordinary type errors and errors inside a package's own
+  repository never count. It never prints or blocks.
 - **`/friction <text>`** (`skills/friction`) logs the owner's correction with
   the project and session.
 - **Ordinary sessions**: `bin/friction scan` reads new Claude Code transcripts,
   Codex sessions, and T3 Code / Antigravity `transcript.jsonl` files since its
-  last run, logs friction events, and indexes owner messages into
-  `$XDG_STATE_HOME/mastack/owner-turns.jsonl` (searched by `cross-review`
-  "Owner's decisions"). `--dry-run` prints them and writes nothing.
-- **Vendored copies**: `bin/friction vendor` (weekly from `scan`) compares each
-  copy with its upstream at the copy's version and logs each patched source
-  file as "kit patched for app need".
+  last run, logs `type-error` and `large-bash-output` events, and indexes owner
+  messages into `$XDG_STATE_HOME/mastack/owner-turns.jsonl` (searched by
+  `cross-review` "Owner's decisions"). `--dry-run` prints them and writes
+  nothing.
+- **Report & producer health**: `bin/friction report` (`--json`) ranks package
+  friction separately from `large-bash-output` tool noise and surfaces producer
+  health warnings (missing/malformed `friction.json`, missing `repo`/`.d.ts`
+  paths, or stale `last_scan`).
 - **Daily (macOS launchd)**: `bin/friction plist > ~/Library/LaunchAgents/com.mastack.friction-scan.plist`,
   then `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.mastack.friction-scan.plist`
   (remove with `launchctl bootout gui/$(id -u)/com.mastack.friction-scan`).

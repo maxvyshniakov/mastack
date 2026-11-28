@@ -21,6 +21,7 @@ import json
 import sys
 
 import friction_journal
+import hook_io
 
 HOOK_TIMEOUT = 10  # seconds, as bin/install registers it; a run takes milliseconds
 MAX_OUTPUT = 2_000_000
@@ -55,9 +56,12 @@ def main() -> int:
             events.append(large)
         text = raw[-MAX_OUTPUT:]
         if "error TS" in text:
-            config = friction_journal.load_config()
-            events.extend(friction_journal.type_errors(text, data.get("cwd"), config, session=data.get("session_id"),
-                                                       source="mastack-hook"))
+            try:
+                config = friction_journal.load_config()
+                events.extend(friction_journal.type_errors(text, data.get("cwd"), config, session=data.get("session_id"),
+                                                           source="mastack-hook"))
+            except Exception as exc:
+                hook_io.log("guard.log", f"friction_hook type_errors failed: {exc}")
         if events:
             friction_journal.append(events)
     except Exception:  # an observer never breaks the session

@@ -17,15 +17,15 @@ Which packages count comes from `$MASTACK_CONFIG/friction.json` (default `~/.con
       "scopes": ["@scope/"],                          module prefixes whose type errors count
       "packages": {
         "@scope/ui-kit": {
+          "repo": "~/ui-kit",                         package's own repository root (excluded from consumer friction)
           "aliases": ["UI Kit"],                      how people name it in prose (its last segment counts too)
           "types": ["~/ui-kit/dist/index.d.ts"]       declaration files whose exports are its component names
         }
-      },
-      "vendored": [ ... ]                             copies for `bin/friction vendor` (see there)
+      }
     }
 
-Without the file, no package is configured, so package-specific events (type errors, scans, vendored patches)
-are skipped; tool-level notes such as `large-bash-output` still record unless `FRICTION_JOURNAL=off`.
+Without the file, no package is configured, so package-specific events (type errors) are skipped;
+tool-level notes such as `large-bash-output` still record unless `FRICTION_JOURNAL=off`.
 """
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ _JS_TIME = re.compile(r"\d{4}-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d)(?:\.(\d+))?)
 
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # tsc: `src/a.tsx(12,5): error TS2322: ...` and the pretty `src/a.tsx:12:5 - error TS2322: ...`.
-TS_ERROR = re.compile(r"^[ \t]*(?P<file>[^\s:()'\"][^:()'\"]*?)(?:\((?P<line>\d+),\d+\)|:(?P<line2>\d+):\d+)"
+TS_ERROR = re.compile(r"^[ \t]*(?P<file>[^\s:()'\"][^:()'\"\r\n]*?)(?:\((?P<line>\d+),\d+\)|:(?P<line2>\d+):\d+)"
                       r"[ \t]*:?[ \t]*(?:-[ \t]*)?error[ \t]+(?P<code>TS\d{4,5})[ \t]*:[ \t]*(?P<message>.+)$", re.M)
 SPECIFIER = re.compile(r"['\"](@[\w.-]+/[\w.-]+)(/[\w./-]*)?['\"]")
 EXPORT_MEMBER = re.compile(r"(?:no exported member(?: named)?|has no default export) '([\w$]+)'")
@@ -114,14 +114,20 @@ def package_of(specifier: str, config: dict) -> str | None:
     return name if any(name == scope or name.startswith(scope) for scope in scopes(config)) else None
 
 
+def types_of(spec: dict) -> list[str]:
+    """Normalized non-empty `types` path strings for a package config entry."""
+    types = spec.get("types", []) if isinstance(spec, dict) else []
+    raw = [types] if isinstance(types, str) else types if isinstance(types, list) else []
+    return [entry for entry in raw if isinstance(entry, str) and entry.strip()]
+
+
 def component_names(config: dict) -> dict[str, str]:
     """Exported PascalCase names of each configured package, from its declaration files: {name: package}."""
     names: dict[str, str] = {}
     for package, spec in packages(config).items():
-        types = spec.get("types", [])
-        for entry in [types] if isinstance(types, str) else types if isinstance(types, list) else []:
+        for entry in types_of(spec):
             try:
-                text = Path(str(entry)).expanduser().read_text(encoding="utf-8")
+                text = Path(entry).expanduser().read_text(encoding="utf-8")
             except OSError:
                 continue
             for braces, single in EXPORTS.findall(text):
@@ -146,27 +152,126 @@ def aliases(config: dict) -> dict[str, str]:
     return found
 
 
-def project_name(cwd) -> str:
-    """The repository a directory belongs to, by name; a linked worktree names its main repository."""
-    start = Path(cwd or ".").expanduser()
-    for directory in [start, *start.parents]:
-        git = directory / ".git"
-        if git.is_file():
-            match = re.search(r"^gitdir:\s*(.+)$", git.read_text(encoding="utf-8", errors="replace"), re.M)
-            gitdir = (directory / match.group(1).strip()).resolve() if match else None
-            text = str(gitdir) if gitdir else ""
-            marker = f"{os.sep}.git{os.sep}worktrees{os.sep}"
-            if marker in text:
-                return Path(text.split(marker)[0]).name
-            return directory.name
-        if git.is_dir():
-            return directory.name
-    return start.name or "unknown"
+_RESOLVED_REPO_CACHE: dict[str, Path] = {}
+
+
+def _exists(path: Path) -> bool:
+    try:
+        return path.exists()
+    except OSError:
+        return False
+
+
+def _is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
+def _normalize_path(raw) -> Path | None:
+    if raw is None:
+        return None
+    try:
+        text = os.fspath(raw)
+    except TypeError:
+        text = str(raw)
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", errors="replace")
+    if not text.strip():
+        return None
+    try:
+        return Path(os.path.abspath(os.path.expanduser(text)))
+    except OSError:
+        return None
 
 
 def project_root(cwd) -> Path | None:
-    start = Path(cwd or ".").expanduser()
-    return next((d for d in [start, *start.parents] if (d / ".git").exists()), None)
+    start = _normalize_path(cwd)
+    if start is None:
+        return None
+    return next((d for d in [start, *start.parents] if _exists(d / ".git")), None)
+
+
+def _canonical_repo_root(cwd, *, known_repos=()) -> Path | None:
+    """Resolved main repository root for `cwd` (unwrapping linked git worktrees, with deleted-worktree fallback)."""
+    start = _normalize_path(cwd)
+    if start is None:
+        return None
+    root = project_root(start)
+    if root is not None:
+        canon: Path | None = None
+        git = root / ".git"
+        if _is_file(git):
+            try:
+                match = re.search(r"^gitdir:\s*(.+)$", git.read_text(encoding="utf-8", errors="replace"), re.M)
+            except OSError:
+                match = None
+            if match:
+                try:
+                    gitdir = (root / match.group(1).strip()).resolve()
+                except OSError:
+                    gitdir = None
+                if gitdir is not None:
+                    marker = f"{os.sep}.git{os.sep}worktrees{os.sep}"
+                    text = str(gitdir)
+                    if marker in text:
+                        try:
+                            canon = Path(text.split(marker)[0]).resolve()
+                        except OSError:
+                            canon = Path(text.split(marker)[0])
+        if canon is None:
+            try:
+                canon = root.resolve()
+            except OSError:
+                canon = root
+        _RESOLVED_REPO_CACHE[str(start)] = canon
+        _RESOLVED_REPO_CACHE[str(root)] = canon
+        return canon
+
+    if not _exists(start):
+        for candidate in [start, *start.parents]:
+            cached = _RESOLVED_REPO_CACHE.get(str(candidate))
+            if cached is not None:
+                return cached
+        posix = start.as_posix()
+        t3_match = re.search(r"/\.t3/worktrees/([^/]+)(?:/|$)", posix)
+        t3_name = t3_match.group(1) if t3_match else None
+        name_matches: list[Path] = []
+        for repo in known_repos:
+            if start == repo or repo in start.parents:
+                return repo
+            wt_dir = repo / ".git" / "worktrees"
+            try:
+                wt_entries = list(wt_dir.iterdir()) if wt_dir.is_dir() else []
+            except OSError:
+                wt_entries = []
+            for entry in wt_entries:
+                gitdir_file = entry / "gitdir"
+                if not _is_file(gitdir_file):
+                    continue
+                try:
+                    recorded = _normalize_path(gitdir_file.read_text(encoding="utf-8", errors="replace").strip())
+                except OSError:
+                    recorded = None
+                if recorded is not None:
+                    wt_root = recorded.parent if recorded.name == ".git" else recorded
+                    if start == wt_root or wt_root in start.parents:
+                        return repo
+            if t3_name and repo.name == t3_name and _exists(repo):
+                name_matches.append(repo)
+        if len(name_matches) == 1:
+            return name_matches[0]
+    return None
+
+
+def project_name(cwd) -> str:
+    """The repository a directory belongs to, by name; a linked worktree names its main repository."""
+    canon = _canonical_repo_root(cwd)
+    if canon is not None:
+        return canon.name or "unknown"
+    start = _normalize_path(cwd)
+    return (start.name if start is not None else "") or "unknown"
 
 
 def fingerprint(*parts) -> str:
@@ -358,17 +463,69 @@ def _base(name: str) -> str:
     return name
 
 
+def _package_repo_roots(config: dict) -> dict[str, set[Path]]:
+    """Map each configured package to the canonical repo root(s) that own it."""
+    roots: dict[str, set[Path]] = {}
+    for pkg_name, spec in packages(config).items():
+        found: set[Path] = set()
+        repo = spec.get("repo")
+        if isinstance(repo, str) and repo.strip():
+            p = _normalize_path(repo)
+            if p is not None:
+                if _exists(p):
+                    canon = _canonical_repo_root(p)
+                    found.add(canon if canon is not None else p)
+                else:
+                    found.add(p)
+        else:
+            for entry in types_of(spec):
+                t_path = _normalize_path(entry)
+                if t_path is None or "node_modules" in t_path.parts or not _exists(t_path.parent):
+                    continue
+                canon = _canonical_repo_root(t_path.parent)
+                if canon is None:
+                    continue
+                pkg_mismatch = False
+                cur = t_path.parent
+                while True:
+                    manifest_file = cur / "package.json"
+                    if _is_file(manifest_file):
+                        try:
+                            manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+                        except (OSError, ValueError):
+                            manifest = None
+                        if isinstance(manifest, dict) and isinstance(manifest.get("name"), str) and manifest["name"]:
+                            if manifest["name"] != pkg_name:
+                                pkg_mismatch = True
+                            break
+                    if cur == canon or cur.parent == cur:
+                        break
+                    cur = cur.parent
+                if not pkg_mismatch:
+                    found.add(canon)
+        if found:
+            roots[pkg_name] = found
+    return roots
+
+
 def type_errors(text: str, cwd, config: dict, *, session=None, source: str, ts: str | None = None,
-                read_files: bool = True) -> list[dict]:
+                read_files: bool = True, repo_root: str | Path | None = None) -> list[dict]:
     """Events for the TypeScript errors in tool output that are about a configured package.
 
     An error counts when its message names a module under a configured scope, or names a type or component
     (`ButtonProps`, `CollapsibleTrigger`) that the erroring file imports from a configured package. Ordinary
-    application type errors never count. Each event's `why` says which held."""
+    application type errors and errors inside the package's own repository never count. Each event's `why` says
+    which held."""
     if "error TS" not in text or not scopes(config):
         return []
     text = ANSI.sub("", text)
-    project, root = project_name(cwd), project_root(cwd)
+    own_repos = _package_repo_roots(config)
+    all_own = {r for s in own_repos.values() for r in s}
+    cwd_repo = (_canonical_repo_root(repo_root, known_repos=all_own) if repo_root is not None else None) \
+        or _canonical_repo_root(cwd, known_repos=all_own)
+    root = project_root(cwd)
+    project = cwd_repo.name if cwd_repo is not None and cwd_repo.name else project_name(cwd)
+    norm_cwd = _normalize_path(cwd)
     events, seen = [], set()
     for match in TS_ERROR.finditer(text):
         code, message, file = match.group("code"), match.group("message").strip(), match.group("file").strip()
@@ -384,8 +541,8 @@ def type_errors(text: str, cwd, config: dict, *, session=None, source: str, ts: 
                 why = f"the {code} message names {spec_match.group(1)}{spec_match.group(2) or ''}"
                 break
         if not package and read_files:
-            candidates = [Path(cwd or ".") / file] + ([root / file] if root else [])
-            source_file = next((c for c in candidates if c.is_file()), None)
+            candidates = ([norm_cwd / file] if norm_cwd is not None else []) + ([root / file] if root else [])
+            source_file = next((c for c in candidates if _is_file(c)), None)
             imported = _imports(source_file, config) if source_file else {}
             for name in PASCAL.findall(full):
                 for candidate in (name, _base(name)):
@@ -396,6 +553,8 @@ def type_errors(text: str, cwd, config: dict, *, session=None, source: str, ts: 
                 if package:
                     break
         if not package:
+            continue
+        if cwd_repo is not None and cwd_repo in own_repos.get(package, ()):
             continue
         relative = file
         if root and Path(file).is_absolute():

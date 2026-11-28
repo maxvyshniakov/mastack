@@ -39,6 +39,14 @@
   `max_turns_before_handoff`), `specify` and `critique` roles, `bin/role --pair`
   for distinct-family pairs, and immediate zero-subprocess denial of headless
   `codex` runs in `codex_credits` (unless `MASTACK_ALLOW_CREDITS=1`).
+- **Breaking:** `bin/friction`, `hooks/friction_journal.py`,
+  `hooks/friction_hook.py`: removed `bin/friction vendor` (`vendored` copies),
+  prose regex detectors (`ADMISSION`, `CORRECTION`), and edit-revert diffing;
+  fixed multiline `TS_ERROR` `ENAMETOOLONG` crashes and isolated hook errors;
+  skipped `type-error` events inside a package's own repository (including
+  linked and deleted worktrees); parsed `<truncated N bytes>` sizes with
+  persisted command pairing across incremental T3 scans; and added a producer
+  `health` block to `bin/friction report` (`--json`).
 
 ## 0.6.0
 
