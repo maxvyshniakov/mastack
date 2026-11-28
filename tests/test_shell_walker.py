@@ -46,6 +46,9 @@ class ShellWalkerTests(unittest.TestCase):
             "bash -o pipefail -c 'echo ok'",
             "bash +o errexit -O extglob +O globstar -c 'echo ok'",
             "bash -norc -noprofile -c 'echo ok'",
+            "bash $OPTS -c 'echo ok'",
+            'bash "${DEBUG:+-x}" -c \'echo ok\'',
+            "zsh --emulate sh -c 'echo ok'",
             "zsh -lc -- 'echo ok'",
         ]
         for cmd in cases:
@@ -81,6 +84,11 @@ class ShellWalkerTests(unittest.TestCase):
     def test_max_depth_caps_recursion(self):
         cmd = "sh -c 'sh -c \"sh -c echo\"'"
         self.assertEqual(self.walked_programs(cmd, max_depth=1), [["sh", "-c", "sh -c echo"]])
+        # Default max_depth=8 unwraps 7 nested sh -c layers.
+        nested_7 = "echo inner"
+        for _ in range(7):
+            nested_7 = f"sh -c {json.dumps(nested_7)}"
+        self.assertEqual(self.walked_programs(nested_7), [["echo", "inner"]])
 
 
 class CrossHookShellCTests(HookCase):

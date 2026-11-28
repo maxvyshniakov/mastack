@@ -14,11 +14,12 @@
   - Retired `codex app-server` JSON-RPC quota polling, `codex-limit.json`
     caching, `when.limit` conditions, and `tests/fake_codex.py` (keeping
     `"quotas": {}` in `bin/role --json` with zero subprocesses); extended
-    `codex_credits` to cover `pnpm dlx` / `bunx` and `MASTACK_ALLOW_CREDITS=1`
-    in the environment.
+    `codex_credits` to cover `pnpm dlx` / `bunx` while keeping
+    `MASTACK_ALLOW_CREDITS=1` scoped strictly to its prefixed simple command.
   - Removed cross-harness PATH shims (`bin/install-shims`, `bin/shim-exec`,
     `tests/test_shims.py`) and added idempotent legacy `# mastack-shim`
-    cleanup in `bin/install`.
+    cleanup in `bin/install` (run `bin/install` after pulling if you previously
+    installed shims onto `PATH`).
 - `bin/check`, `hooks/hook_io.py`, `hooks/shell_pitfalls.py`,
   `hooks/docker_desktop.py`, `hooks/zsh_word_split.py`, `tests/`: exempted
   inline own-issue closing/reference keywords (`Closes #N`, `(Fixes #N)`) in

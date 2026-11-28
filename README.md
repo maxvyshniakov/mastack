@@ -34,7 +34,8 @@ when an incident proves it wrong. Take what fits, adapt the rest.
   wrong-layer patches) surface systemic problems while their context is already
   warm, structured as `Proof / Direction / Verify` so the next agent starts warm.
 - **Blind cross-family review with falsifiers and no patch code.** Another model
-  family reviews blind (`models.toml` + `bin/role` reading live quotas). Every
+  family reviews blind (`models.toml` + `bin/role` routing across active
+  model families). Every
   finding carries a concrete **falsifier** (run first as a failing test; if it
   passes, auto-reject) and **fix direction without patch code** (preventing
   symptom-anchoring), capped at one fix round per lane.
@@ -280,10 +281,11 @@ repository's own [docs/agents/](docs/agents/) is a small example.
 ## Models
 
 [models.toml](models.toml) maps roles (`design`, `implement`, `visual`,
-`review`, `routine`, `scout`, `research`, `audit`) to an ordered list of models
-with effort and conditions — for example, "a reviewer of another family than the
-implementer, while at least 15% of the weekly Codex quota is left".
-`bin/role <role>` evaluates it against live quotas and prints the model, effort,
+`review`, `routine`, `scout`, `research`, `audit`, `specify`, `critique`) to an
+ordered list of models with effort and conditions — for example, "a reviewer of
+another family than the implementer, skipping models on cooldown".
+`bin/role <role>` evaluates `active_families`, `when` rules, and temporary
+cooldowns (`--cooldown`) and prints the model, effort,
 and headless command (from `[cli.*]` or T3 Code `delegate_task`); skills that
 start another model (`cross-review`, `orchestrate`, `research`, `rate`,
 `critique`) run it. [models.md](models.md) explains the rationale. The model IDs
@@ -304,7 +306,7 @@ too; its docstring defines exactly what it denies.
 | `zsh_word_split` | on macOS or when `$SHELL` is `zsh`, an unquoted scalar `$var` that zsh passes as one word where bash splits it |
 | `pgrep_self_match` | a `pgrep -f` that waits (an if, while or until condition, a loop body) or a `pkill -f` anywhere, whose literal pattern matches its own command, so it finds every agent shell running that text (a wait loop never ends) |
 | `slot_label` | a `slotfather run` (also in chains, substitutions and `sh -c`) without `--label`, or labelled with its directory's name or only generic words (`scratchpad`, `test`, `run` ...); the message shows `<task or ticket> <what it does>` with an example built from the command. Wrappers that lease on their own (Lanefather, repo-kit, verify scripts) pass |
-| `codex_credits` | a headless `codex exec` or `codex review` while the weekly Codex limit is under the review role's threshold in `models.toml` (billed to credits); the message names what `bin/role review` picks instead and the owner's override `MASTACK_ALLOW_CREDITS=1`. A missing or silent `codex` lets the command pass |
+| `codex_credits` | a headless `codex exec` (`codex e`) or `codex review` offline with zero subprocesses whenever `openai` is absent from `active_families` in `models.toml` (or `models.toml` fails validation); the message names what `bin/role review` picks instead and the inline prefix override `MASTACK_ALLOW_CREDITS=1`. Help, login and non-run subcommands pass |
 | `docker_desktop` | quitting, killing or restarting Docker Desktop (`killall`/`pkill` of its processes, `kill` of a pid found by name, `docker desktop stop`/`restart`, plus on macOS `osascript` quit and `open` without `-g` and `-j`); the message names `docker compose restart`, `docker compose up -d --force-recreate`, `docker info` and `open -gja Docker`. Other docker CLI use and OrbStack's `orb`/`orbctl` pass |
 | `simctl_boot` | `xcrun simctl boot` (or `bootstatus -b`) not run under `spawnfather own --kind simulator` (or legacy `junkfather own --kind simulator`), which shuts the simulator down at session end or its TTL; the message shows the wrapped command. Passes when neither is installed |
 | `release_guard` | Releases, publishes, release workflow dispatches, `v*` tag pushes and `lanefather promote --ship`, in their ordinary spellings, unless the environment carries an owner go-ahead (`MASTACK_RELEASE_OK=<package>@<version>`, not set in the command itself) or the project's `release_standing` (on the remote's `main`) covers it: one plain documented release command, alone, from the repository root, for a patch or minor of its one already-published package with no Breaking entry and unchanged access, read from the commit and the remote. Visibility, access and Pages changes are always the owner's. A refused command gets a permission card only where it reaches the owner (T3 Code Claude sessions in default, accept-edits or full-access mode, not a subagent); elsewhere a deny naming the missing fact. It fails closed: an unreadable release command or a spent hook budget refuses |

@@ -6,10 +6,10 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 scratch=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$scratch"' EXIT
-export MASTACK_CONFIG=$scratch/config MASTACK_SCAN_ROOT=$scratch/home
+export MASTACK_CONFIG=$scratch/config MASTACK_SCAN_ROOT=$scratch/home XDG_DATA_HOME=$scratch/data
 export MASTACK_CLAUDE_SETTINGS=$scratch/settings.json  # never the real settings
 export MASTACK_HOOKS_FROM_WORKTREE=1  # the tests may run in a worktree
-mkdir -p "$MASTACK_CONFIG" "$MASTACK_SCAN_ROOT"
+mkdir -p "$MASTACK_CONFIG" "$MASTACK_SCAN_ROOT" "$XDG_DATA_HOME"
 echo '{}' > "$MASTACK_CONFIG/hooks.json"
 
 failures=0

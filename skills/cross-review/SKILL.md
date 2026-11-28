@@ -23,7 +23,7 @@ description: Use when asked for a review, or before shipping a large change. A m
 4. **Reviewer.** Use the Review model in `docs/agents/checks.md`, else run
    `<this skill's directory>/scripts/role review --implementer-family <family>`
    (or `--pair` for two-family panels; never read `models.toml` by eye; only
-   `role` checks live quotas). Launch per
+   `role` evaluates `active_families` and cooldowns). Launch per
    [orchestrate Launch](../orchestrate/SKILL.md#launch) and include its
    note/caution in the report.
 5. **Depth.** Choose at lane start, tell the lane tool, and state depth + why in

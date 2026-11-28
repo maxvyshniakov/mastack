@@ -14,13 +14,13 @@ behind wrappers: env, nohup and the others `shell.unwrap` knows, `timeout`/`gtim
 a program name in a variable (`$CODEX exec`), or inside a script the command starts.
 
 The owner's override is `MASTACK_ALLOW_CREDITS=1` before the run in that same simple command (`MASTACK_ALLOW_CREDITS=1
-codex exec ...`, through `env` or before a wrapper) or in `os.environ`, which passes and logs the program and
-subcommand to guard.log. A command that runs no model passes without reading models.toml: `which codex`,
-`codex --version`, `codex exec --help`, `codex login`, or a path/text containing "codex".
+codex exec ...`, through `env` or before a wrapper), which passes and logs the program and subcommand to guard.log
+(ambient `MASTACK_ALLOW_CREDITS` in the hook's own process environment never overrides). A command that runs no model
+passes without reading models.toml: `which codex`, `codex --version`, `codex exec --help`, `codex login`, or a
+path/text containing "codex".
 """
 from __future__ import annotations
 
-import os
 import shlex
 import sys
 
@@ -148,11 +148,10 @@ def check(data: dict):
         return None
     if not runs:
         return None
-    env_override = os.environ.get("MASTACK_ALLOW_CREDITS") == "1"
     for head, _, overridden in runs:
-        if overridden or env_override:
+        if overridden:
             hook_io.log("guard.log", f"codex-credits override: {head} cwd={data.get('cwd')}")
-    blocked = [] if env_override else [shown for _, shown, overridden in runs if not overridden]
+    blocked = [shown for _, shown, overridden in runs if not overridden]
     if not blocked:
         return None
     import model_roles
@@ -179,8 +178,10 @@ def _raw_codex_retired(model_roles) -> bool:
     except Exception:
         return False
     active = raw.get("active_families")
+    if isinstance(active, list):
+        return "openai" not in active
     cli = raw.get("cli") if isinstance(raw.get("cli"), dict) else {}
-    return (isinstance(active, list) and "openai" not in active) or "codex" not in cli
+    return "codex" not in cli
 
 
 def invalid_table_refusal(error: str, blocked: list[str], retired: bool = False) -> str:

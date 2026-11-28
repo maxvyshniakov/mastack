@@ -618,7 +618,9 @@ def program(word: Word) -> str:
 
 # ---- AST walker -----------------------------------------------------------------------------------------------
 
-SHELL_LONG_VALUE_OPTIONS = frozenset({"-rcfile", "--rcfile", "-init-file", "--init-file"})
+SHELL_LONG_VALUE_OPTIONS = frozenset({
+    "-rcfile", "--rcfile", "-init-file", "--init-file", "--emulate", "-emulate",
+})
 SHELL_LONG_FLAG_OPTIONS = frozenset({
     "-norc", "-noprofile", "-posix", "-restricted", "-debugger", "-login", "-interactive",
     "-verbose", "-noediting", "-version", "-help", "-dump-strings", "-dump-po-strings", "-rpm-requires",
@@ -630,7 +632,8 @@ def shell_script(words: list[Word]) -> str | None:
 
     Distinguishes real `-c` / short-option clusters containing `c` (`-lc`, `-ic`, `-ec`, `-c --`) from
     multi-letter single-dash shell options (`-norc`, `-rcfile <file>`, `-init-file <file>`, `-noprofile`,
-    `-posix`, `-restricted`, `-debugger`) and option-taking flags (`-o`/`+o`/`-O`/`+O <opt>`).
+    `-posix`, `-restricted`, `-debugger`), long value options (`--emulate <sh>`), and option-taking flags
+    (`-o`/`+o`/`-O`/`+O <opt>`). Non-literal words before `-c` (`$OPTS`) are stepped over.
     """
     if not words or (words[0].literal or "").rsplit("/", 1)[-1] not in SHELLS:
         return None
@@ -640,7 +643,10 @@ def shell_script(words: list[Word]) -> str | None:
     while i < len(args):
         arg = args[i].literal
         if arg is None:
-            return None
+            if has_c:
+                return None
+            i += 1
+            continue
         if arg in SHELL_LONG_VALUE_OPTIONS:
             i += 2
             continue
@@ -741,10 +747,10 @@ def walk_pipelines(
     *,
     recurse_shells: bool = True,
     recurse_eval: bool = False,
-    max_depth: int = 6,
+    max_depth: int = 8,
 ) -> Iterator[list[tuple[list[Word], list[Word]]]]:
-    """Yield each pipeline as a list of `(raw_words, unwrapped_words)` stages, recursing into compound bodies,
-    word substitutions, `sh|bash|zsh -c` scripts (when `recurse_shells=True`), and `eval` (when `recurse_eval=True`)."""
+    """Yield each pipeline as a list of `(raw_words, unwrapped_words)` stages, recursing up to `max_depth` into
+    compound bodies, word substitutions, `sh|bash|zsh -c` scripts (`recurse_shells`), and `eval` (`recurse_eval`)."""
     yield from _walk_list(read(command), recurse_shells, recurse_eval, 0, max_depth)
 
 
@@ -753,9 +759,9 @@ def walk_commands(
     *,
     recurse_shells: bool = True,
     recurse_eval: bool = False,
-    max_depth: int = 6,
+    max_depth: int = 8,
 ) -> Iterator[tuple[list[Word], list[Word]]]:
-    """Yield `(raw_words, unwrapped_words)` for every simple command in `command`."""
+    """Yield `(raw_words, unwrapped_words)` for every simple command in `command` (up to `max_depth` nested layers)."""
     for pipeline in walk_pipelines(command, recurse_shells=recurse_shells, recurse_eval=recurse_eval,
                                    max_depth=max_depth):
         yield from pipeline

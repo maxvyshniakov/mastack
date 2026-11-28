@@ -89,13 +89,12 @@ class CodexCreditsTests(HookCase):
             with self.subTest(case["name"]):
                 self.assertIsNone(self.decide(case))
 
-    def test_env_override_allows_and_logs_without_prompt(self):
-        self.assertIsNone(self.decide({"command": "codex exec 'secret prompt text'"}, MASTACK_ALLOW_CREDITS="1"))
-        logged = (self.tmp / "state" / "guard.log").read_text()
-        self.assertIn("codex-credits override: codex exec", logged)
-        self.assertNotIn("secret prompt text", logged)
-        # Non-"1" value in env does not override.
-        self.denied(self.decide({"command": "codex exec hi"}, MASTACK_ALLOW_CREDITS="0"))
+    def test_ambient_env_var_does_not_override_without_inline_prefix(self):
+        self.expect(self, {"command": "codex exec hi"},
+                    self.denied(self.decide({"command": "codex exec hi"}, MASTACK_ALLOW_CREDITS="1")))
+        self.expect(self, {"command": "sh -c 'codex exec a; codex review'"},
+                    self.denied(self.decide({"command": "sh -c 'codex exec a; codex review'"},
+                                            MASTACK_ALLOW_CREDITS="1")))
 
     def test_the_prefix_override_is_logged_without_the_prompt(self):
         self.assertIsNone(self.decide({"command": "MASTACK_ALLOW_CREDITS=1 codex exec 'secret prompt text'"}))
@@ -122,6 +121,16 @@ class CodexCreditsTests(HookCase):
         self.assertIn("inactive family `openai`", reason)
         self.assertIn(f"`{ROOT / 'bin' / 'role'} <role>`", reason)
         self.assertIn("MASTACK_ALLOW_CREDITS=1", reason)
+
+        active_invalid = self.write_table(
+            'schema = 1\n'
+            'active_families = ["anthropic", "openai"]\n'
+            '[models.sol]\nid = "gpt-test"\nfamily = "openai"\ncli = "codex"\n'
+            '[roles.review]\nchoices = "not-a-list"\n'
+        )
+        active_reason = self.denied(self.decide({"command": "codex exec 'review'"}, MASTACK_MODELS=active_invalid))
+        self.assertIn("codex-credits denied", active_reason)
+        self.assertNotIn("retired", active_reason)
 
     def test_unreadable_or_empty_input_passes(self):
         self.assertFailsOpen("codex_credits.py")
