@@ -214,7 +214,6 @@ git clone https://github.com/maxvyshniakov/mastack ~/mastack
 ~/mastack/bin/install --skip push,release,finish   # symlink the rest into ~/.claude/skills and ~/.agents/skills
 ~/mastack/bin/install --only push                  # add one later
 ~/mastack/bin/install --uninstall --only push      # remove one; without --only/--skip, all
-~/mastack/bin/install-shims                        # optional cross-harness PATH shims for Codex / Antigravity
 ```
 
 `~/.claude/skills` is where Claude Code reads user skills and

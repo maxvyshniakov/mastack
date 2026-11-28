@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Which model takes a role now, by models.toml and any live quotas its conditions name.
+"""Which model takes a role now, by models.toml (offline, zero subprocesses).
 
     bin/role <role> [--implementer-family F] [--family F] [--exclude-family F] [--pair] [--json]
 
-Takes the role's first choice whose conditions hold (`when.limit`, `when.not_family`, the role's `only_families`)
+Takes the role's first choice whose conditions hold (`when.not_family`, the role's `only_families`)
 and prints its model, id, family and effort, each headless command of its `[cli.*]` with {id} and {effort} filled
 (or its `delegate_task` target and option for Antigravity / T3 Code), its note, and why every earlier choice was
 skipped. With `--pair`, resolves a `(primary, partner)` pair from two distinct active families (exiting 1 if fewer
@@ -12,7 +12,7 @@ than two families qualify).
 `--family` restricts selection to one provider family (e.g. `google`, `anthropic`); `--exclude-family`
 (repeatable) skips families whose quota is exhausted or unavailable.
 
-MASTACK_MODELS names another table; MASTACK_CODEX another Codex CLI than `codex` on PATH.
+MASTACK_MODELS names another table.
 
 Exit 0 with a choice (or pair), 1 when no choice (or second family for `--pair`) qualifies, 2 when the table or the
 role cannot be read.

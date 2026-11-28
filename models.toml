@@ -4,7 +4,6 @@
 # A project overrides the reviewer in docs/agents/checks.md, under Review.
 #
 # A role lists choices in order. The first choice whose conditions hold wins:
-#   when.limit      remaining share of a quota, in percent, at least this value
 #   when.not_family the choice must not be of the implementer's family
 #   only_families   the role never goes to other families
 #   forbid_models   models that must never appear in this role's choices

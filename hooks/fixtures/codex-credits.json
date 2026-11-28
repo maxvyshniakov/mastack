@@ -1,5 +1,5 @@
 {
-  "comment": "codex credits: a headless `codex exec` or `codex review` started while the weekly Codex limit is below the review role's threshold in models.toml is billed to credits. On 2026-11-13 four Sol reviews ran at 100% used. The stand-in codex reports 100% used for every case here; deny cases must name the left share, the threshold, the fallback `role review` picks and the owner override. Allow cases only mention codex, ask it for help or its version, or carry the owner's override.",
+  "comment": "codex credits: headless `codex exec`, `codex e`, or `codex review` is denied offline whenever `openai` is absent from `active_families` in models.toml. Deny cases must name the fallback `role review` picks and the owner override. Allow cases only mention codex, ask it for help or its version, run non-headless subcommands, or carry the owner's override.",
   "deny": [
     {"name": "the incident: a Sol review through codex exec",
      "command": "codex exec -c model=\"gpt-6.1-sol\" -c model_reasoning_effort=\"medium\" --ephemeral -o review.md - < prompt.md"},

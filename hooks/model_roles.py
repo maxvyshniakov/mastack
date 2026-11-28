@@ -1,18 +1,11 @@
-"""The role table (models.toml) evaluated: which model takes a role now. `bin/role` prints it; the codex_credits
-check reads the review threshold and the fallback from it.
+"""The role table (models.toml) evaluated offline: which model takes a role now.
+
+`bin/role` prints it; the codex_credits check reads active_families and the fallback from it.
 
 A role lists choices in order; the first whose conditions all hold wins:
 
-    when.limit      {quota: percent}: at least that share of the quota is left
     when.not_family the choice's family differs from the implementer's (unknown family: not met)
     only_families   (on the role) choices of other families never qualify
-
-Each quota a condition names is read once, live. A quota that cannot be read does not meet its condition, and the
-reason says why. The one quota known is `codex_weekly`: `codex app-server`, initialize, initialized,
-`account/rateLimits/read`, 100 minus `usedPercent` of the 10080-minute window. A `rateLimitReachedType` or a
-reached spend control fails the condition too, since a run would then be billed to credits.
-
-Every read is stored in `<state>/codex-limit.json` (hook_io.state_dir), so the hook can reuse a recent one.
 """
 from __future__ import annotations
 
@@ -20,10 +13,6 @@ import json
 import os
 import re
 import shlex
-import shutil
-import signal
-import subprocess
-import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -32,25 +21,12 @@ import hook_io
 
 ROOT = Path(__file__).resolve().parent.parent
 TABLE = ROOT / "models.toml"
-WEEK_MINUTES = 10080
-READ_TIMEOUT = 20.0          # seconds for `bin/role`; the hook passes what its budget leaves
-FAILED_READ_SECONDS = 60     # a failed read is reused this long at most, whatever max_age asks
-CACHE_FILE = "codex-limit.json"
-CONDITIONS = {"limit", "not_family"}
+CONDITIONS = {"not_family"}
 UNKNOWN_FAMILY = "implementer family not given (pass --implementer-family)"
 
 
 class TableError(Exception):
     """models.toml is missing, unreadable, or names something it does not define."""
-
-
-@dataclass
-class Quota:
-    left: int | None = None      # percent left
-    reached: str | None = None   # Codex says the limit is reached (rateLimitReachedType, spend control)
-    error: str | None = None     # why it could not be read
-    read_at: float = 0.0
-    resets_at: float | None = None  # when the window starts over (epoch seconds), as Codex reports it
 
 
 @dataclass
@@ -175,9 +151,6 @@ def conditions(choice: dict) -> dict:
     when = choice.get("when") or {}
     if not isinstance(when, dict) or set(when) - CONDITIONS:
         raise TableError(f"unknown condition in {choice}: only {', '.join(sorted(CONDITIONS))} are defined")
-    limits = when.get("limit") or {}
-    if not isinstance(limits, dict) or not all(isinstance(v, (int, float)) for v in limits.values()):
-        raise TableError(f"`when.limit` in {choice} must map quotas to percentages")
     return when
 
 
@@ -205,28 +178,7 @@ def provider_metadata(table: dict, family: str) -> dict:
     return dict(entry) if isinstance(entry, dict) else {}
 
 
-def codex_threshold(table: dict, role: str = "review") -> int | float | None:
-    """The `codex_weekly` share the role's first Codex choice needs, or None when it has none."""
-    for choice in role_of(table, role)["choices"]:
-        if isinstance(choice, dict) and model_of(table, choice.get("model"))["cli"] == "codex":
-            need = (conditions(choice).get("limit") or {}).get("codex_weekly")
-            if need is not None:
-                return need
-    return None
-
-
 # ---- deciding -----------------------------------------------------------------------------------------------------
-
-def unmet(name: str, need, quota: Quota) -> str | None:
-    """Why `name` does not have `need` percent left, or None when it does."""
-    if quota.error is not None:
-        return f"{name} unreadable ({quota.error}), needs {need:g}%"
-    if quota.left is None or quota.left < need:
-        return f"{name} {quota.left}% left, needs {need:g}%"
-    if quota.reached:
-        return f"{name} {quota.left}% left, but Codex reports {quota.reached}"
-    return None
-
 
 HEALTH_FILE = "provider-health.json"
 DURATION_RE = re.compile(r"^(\d+)([smhd]?)$")
@@ -273,18 +225,14 @@ def set_cooldown(family: str, duration: str, now: float | None = None, table: di
     return until
 
 
-def resolve(table: dict, role: str, implementer_family: str | None = None, read=None,
+def resolve(table: dict, role: str, implementer_family: str | None = None,
             family: str | None = None, exclude_families: set[str] | list[str] | tuple[str, ...] | None = None,
             harness: str = "auto"):
-    """(the winning Choice or None, [{model, reason}] for each choice skipped before it, {quota: Quota} read).
-
-    `read(name) -> Quota` reads a quota; each is read at most once, and only when a choice still needs it."""
-    read = read or read_quota
+    """(the winning Choice or None, [{model, reason}] for each choice skipped before it, {})."""
     entry = role_of(table, role)
     only = entry.get("only_families")
     excluded = set(exclude_families or ())
     cooldowns = load_cooldowns()
-    quotas: dict[str, Quota] = {}
     skipped = []
     for choice in entry["choices"]:
         if not isinstance(choice, dict):
@@ -309,44 +257,29 @@ def resolve(table: dict, role: str, implementer_family: str | None = None, read=
             reason = UNKNOWN_FAMILY
         elif when.get("not_family") and model["family"] == implementer_family:
             reason = f"same family as the implementer ({implementer_family})"
-        else:
-            for quota_name, need in (when.get("limit") or {}).items():
-                if quota_name not in quotas:
-                    quotas[quota_name] = read(quota_name)
-                reason = unmet(quota_name, need, quotas[quota_name])
-                if reason:
-                    break
         if reason:
             skipped.append({"model": name, "reason": f"{name}: {reason}"})
             continue
         return (Choice(name, model["id"], model["family"], model["cli"], effort, commands(table, model, effort),
-                       choice.get("note"), effort_option(table, model)), skipped, quotas)
-    return None, skipped, quotas
+                       choice.get("note"), effort_option(table, model)), skipped, {})
+    return None, skipped, {}
 
 
-def resolve_pair(table: dict, role: str, implementer_family: str | None = None, read=None,
+def resolve_pair(table: dict, role: str, implementer_family: str | None = None,
                  family: str | None = None, exclude_families: set[str] | list[str] | tuple[str, ...] | None = None,
                  harness: str = "auto"):
-    """Resolve (primary, partner, skipped, quotas) from two distinct active families.
+    """Resolve (primary, partner, skipped, {}) from two distinct active families.
 
     `partner` is None when cooldowns, exclusions, or table choices leave fewer than two qualifying families."""
-    read_fn = read or read_quota
-    quotas: dict[str, Quota] = {}
-
-    def cached_read(name: str) -> Quota:
-        if name not in quotas:
-            quotas[name] = read_fn(name)
-        return quotas[name]
-
     caller_excluded = set(exclude_families or ())
     primary, primary_skipped, _ = resolve(
-        table, role, implementer_family=implementer_family, read=cached_read,
+        table, role, implementer_family=implementer_family,
         family=family, exclude_families=caller_excluded, harness=harness,
     )
     if primary is None:
-        return None, None, primary_skipped, quotas
+        return None, None, primary_skipped, {}
     partner, partner_skipped, _ = resolve(
-        table, role, implementer_family=implementer_family, read=cached_read,
+        table, role, implementer_family=implementer_family,
         family=None, exclude_families=caller_excluded | {primary.family}, harness=harness,
     )
     seen = {(s["model"], s["reason"]) for s in primary_skipped}
@@ -358,7 +291,7 @@ def resolve_pair(table: dict, role: str, implementer_family: str | None = None, 
         if key not in seen:
             seen.add(key)
             skipped.append(item)
-    return primary, partner, skipped, quotas
+    return primary, partner, skipped, {}
 
 
 def caution(skipped: list) -> str | None:
@@ -462,15 +395,15 @@ def _choice_json(choice: Choice | None, harness: str = "auto") -> dict | None:
     return data
 
 
-def as_json(role: str, choice: Choice | None, skipped: list, quotas: dict, harness: str = "auto") -> dict:
+def as_json(role: str, choice: Choice | None, skipped: list, quotas: dict | None = None,
+            harness: str = "auto") -> dict:
     answer = asdict(choice) if choice else {"error": "no choice qualifies"}
     extra = {"launch": launch_payload(choice, harness)} if choice and harness != "auto" else {}
-    return {"role": role, **answer, **extra, "caution": caution(skipped), "skipped": skipped,
-            "quotas": {name: {k: v for k, v in asdict(q).items() if k != "read_at"} for name, q in quotas.items()}}
+    return {"role": role, **answer, **extra, "caution": caution(skipped), "skipped": skipped, "quotas": {}}
 
 
-def as_pair_json(role: str, primary: Choice | None, partner: Choice | None, skipped: list, quotas: dict,
-                 harness: str = "auto", families: list[str] | None = None) -> dict:
+def as_pair_json(role: str, primary: Choice | None, partner: Choice | None, skipped: list,
+                 quotas: dict | None = None, harness: str = "auto", families: list[str] | None = None) -> dict:
     result: dict = {
         "role": role,
         "primary": _choice_json(primary, harness),
@@ -482,126 +415,5 @@ def as_pair_json(role: str, primary: Choice | None, partner: Choice | None, skip
         result["error"] = _missing_family_error(primary, families)
     result["caution"] = caution(skipped)
     result["skipped"] = skipped
-    result["quotas"] = {name: {k: v for k, v in asdict(q).items() if k != "read_at"} for name, q in quotas.items()}
+    result["quotas"] = {}
     return result
-
-
-# ---- quotas -------------------------------------------------------------------------------------------------------
-
-def read_quota(name: str, timeout: float = READ_TIMEOUT) -> Quota:
-    if name == "codex_weekly":
-        return codex_weekly(timeout=timeout)
-    return Quota(error=f"no reader for the quota `{name}`")
-
-
-def codex_cli() -> str | None:
-    return os.environ.get("MASTACK_CODEX") or shutil.which("codex")
-
-
-def codex_weekly(timeout: float = READ_TIMEOUT, max_age: float = 0) -> Quota:
-    """The weekly Codex limit. With max_age, a stored read younger than that (a failed one: FAILED_READ_SECONDS at
-    most) is reused; every new read is stored."""
-    cache = hook_io.state_dir() / CACHE_FILE
-    if max_age > 0:
-        stored = hook_io.read_json(str(cache))
-        try:
-            quota = Quota(**{k: stored[k] for k in ("left", "reached", "error", "read_at")},
-                          resets_at=stored.get("resets_at"))
-            now = time.time()
-            age = now - float(quota.read_at)
-            reset = quota.resets_at is not None and now >= float(quota.resets_at)
-            if 0 <= age < (min(max_age, FAILED_READ_SECONDS) if quota.error else max_age) and not reset:
-                return quota
-        except (KeyError, TypeError, ValueError):
-            pass
-    quota = read_codex_weekly(timeout)
-    quota.read_at = time.time()
-    try:
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        partial = cache.with_suffix(f".{os.getpid()}.tmp")
-        partial.write_text(json.dumps(asdict(quota)), encoding="utf-8")
-        partial.replace(cache)
-    except OSError:
-        pass
-    return quota
-
-
-def read_codex_weekly(timeout: float) -> Quota:
-    codex = codex_cli()
-    if not codex:
-        return Quota(error="codex is not on PATH")
-    try:
-        # A session of its own, so the whole group can be stopped: the npm package's codex is a Node shim that
-        # passes SIGKILL on to nothing, and a server left behind would hold the pipes open.
-        child = subprocess.Popen([codex, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=subprocess.DEVNULL, text=True, start_new_session=True)
-    except OSError as error:
-        return Quota(error=f"codex app-server did not start: {error.strerror or error}")
-    answer: dict = {}
-
-    def listen() -> None:
-        for line in child.stdout:
-            try:
-                message = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(message, dict) and message.get("id") == 2:
-                answer.update(message)
-                return
-
-    reader = threading.Thread(target=listen, daemon=True)
-    reader.start()
-    try:
-        for message in ({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "mastack-role",
-                                                                                    "version": "1"}}},
-                        {"method": "initialized"}, {"id": 2, "method": "account/rateLimits/read"}):
-            child.stdin.write(json.dumps(message) + "\n")
-        child.stdin.flush()
-        reader.join(timeout)
-    except OSError:
-        pass
-    finally:
-        stop(child)
-        reader.join(1)
-        try:
-            child.stdin.close()
-        except OSError:
-            pass
-        if not reader.is_alive():  # closing it under a reader that still waits would block on its lock
-            child.stdout.close()
-    if not answer:
-        return Quota(error=f"codex app-server gave no rate limits within {timeout:g} s")
-    if answer.get("error"):
-        error = answer["error"]
-        return Quota(error=f"codex app-server: {error.get('message', error) if isinstance(error, dict) else error}")
-    result = answer.get("result")
-    limits = result.get("rateLimits") if isinstance(result, dict) else None
-    if not isinstance(limits, dict):
-        return Quota(error=f"codex app-server gave an unexpected answer: {str(result)[:80]}")
-    windows = [w for w in (limits.get("primary"), limits.get("secondary")) if isinstance(w, dict)]
-    weekly = next((w for w in windows if w.get("windowDurationMins") == WEEK_MINUTES), None)
-    used = (weekly or {}).get("usedPercent")
-    if not isinstance(used, (int, float)):
-        return Quota(error="codex app-server reported no weekly window")
-    reached = limits.get("rateLimitReachedType") or ("spend control reached" if limits.get("spendControlReached")
-                                                     else None)
-    resets = weekly.get("resetsAt")
-    return Quota(left=max(0, int(100 - used)), reached=reached if isinstance(reached, str) else None,
-                 resets_at=float(resets) if isinstance(resets, (int, float)) else None)
-
-
-def stop(child: subprocess.Popen) -> None:
-    """End the server's process group: SIGTERM, which the shim passes on, then SIGKILL for what is left."""
-    for sig, grace in ((signal.SIGTERM, 1.0), (signal.SIGKILL, 1.0)):
-        try:
-            os.killpg(child.pid, sig)
-        except OSError:
-            pass
-        try:
-            child.wait(grace)
-        except subprocess.TimeoutExpired:
-            continue
-        try:
-            os.killpg(child.pid, 0)
-        except OSError:
-            return  # the whole group is gone

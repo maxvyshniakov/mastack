@@ -7,9 +7,10 @@ Unreadable, which the calling check treats as passing.
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
 import re
 
-from vocabulary import WRAPPERS
+from vocabulary import SHELLS, WRAPPERS
 
 # A heredoc operator and its delimiter: <<EOF, <<-'EOF', << "EOF"; the caller rules out the here-string <<<.
 HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
@@ -613,3 +614,148 @@ def show(words: list[Word]) -> str:
 def program(word: Word) -> str:
     """The word as a path, with "$" for expansions: `$I/tools/lane` reads as `$/tools/lane`."""
     return word.text.replace("\0", "$")
+
+
+# ---- AST walker -----------------------------------------------------------------------------------------------
+
+SHELL_LONG_VALUE_OPTIONS = frozenset({"-rcfile", "--rcfile", "-init-file", "--init-file"})
+SHELL_LONG_FLAG_OPTIONS = frozenset({
+    "-norc", "-noprofile", "-posix", "-restricted", "-debugger", "-login", "-interactive",
+    "-verbose", "-noediting", "-version", "-help", "-dump-strings", "-dump-po-strings", "-rpm-requires",
+})
+
+
+def shell_script(words: list[Word]) -> str | None:
+    """The inline script of `sh|bash|zsh ... -c [--] SCRIPT`, or None.
+
+    Distinguishes real `-c` / short-option clusters containing `c` (`-lc`, `-ic`, `-ec`, `-c --`) from
+    multi-letter single-dash shell options (`-norc`, `-rcfile <file>`, `-init-file <file>`, `-noprofile`,
+    `-posix`, `-restricted`, `-debugger`) and option-taking flags (`-o`/`+o`/`-O`/`+O <opt>`).
+    """
+    if not words or (words[0].literal or "").rsplit("/", 1)[-1] not in SHELLS:
+        return None
+    args = words[1:]
+    has_c = False
+    i = 0
+    while i < len(args):
+        arg = args[i].literal
+        if arg is None:
+            return None
+        if arg in SHELL_LONG_VALUE_OPTIONS:
+            i += 2
+            continue
+        if arg in SHELL_LONG_FLAG_OPTIONS:
+            i += 1
+            continue
+        if arg == "--" or arg == "-":
+            if has_c and i + 1 < len(args):
+                return args[i + 1].literal
+            return None
+        if arg.startswith("--"):
+            i += 1
+            continue
+        if arg in ("-o", "+o", "-O", "+O"):
+            i += 2
+            continue
+        if re.fullmatch(r"-[A-Za-z]+", arg):
+            flags = arg[1:]
+            if "c" in flags:
+                has_c = True
+            i += 2 if ("o" in flags or "O" in flags) else 1
+            continue
+        if re.fullmatch(r"\+[A-Za-z]+", arg):
+            flags = arg[1:]
+            i += 2 if ("o" in flags or "O" in flags) else 1
+            continue
+        return arg if has_c else None
+    return None
+
+
+def _walk_list(
+    lst: list,
+    recurse_shells: bool,
+    recurse_eval: bool,
+    depth: int,
+    max_depth: int,
+) -> Iterator[list[tuple[list[Word], list[Word]]]]:
+    for and_or, _ in lst:
+        for pipeline, _ in and_or:
+            stages: list[tuple[list[Word], list[Word]]] = []
+            for command in pipeline:
+                yield from _walk_command(command, recurse_shells, recurse_eval, depth, max_depth, stages)
+            if stages:
+                yield stages
+
+
+def _walk_command(
+    command: tuple,
+    recurse_shells: bool,
+    recurse_eval: bool,
+    depth: int,
+    max_depth: int,
+    stages: list[tuple[list[Word], list[Word]]],
+) -> Iterator[list[tuple[list[Word], list[Word]]]]:
+    kind = command[0]
+    if kind == "simple":
+        raw_words: list[Word] = command[1]
+        if depth < max_depth:
+            for word in raw_words:
+                for sub in word.subs:
+                    yield from _walk_list(read(sub), recurse_shells, recurse_eval, depth + 1, max_depth)
+        own = unwrap(raw_words)
+        if not own:
+            return
+        if depth < max_depth:
+            if recurse_shells:
+                script = shell_script(own)
+                if script is not None:
+                    yield from _walk_list(read(script), recurse_shells, recurse_eval, depth + 1, max_depth)
+                    return
+            if recurse_eval and (own[0].literal or "").rsplit("/", 1)[-1] == "eval":
+                text = " ".join(w.literal for w in own[1:] if w.literal is not None)
+                if text:
+                    yield from _walk_list(read(text), recurse_shells, recurse_eval, depth + 1, max_depth)
+                return
+        stages.append((raw_words, own))
+    elif kind in ("group", "subshell", "function"):
+        yield from _walk_list(command[1], recurse_shells, recurse_eval, depth, max_depth)
+    elif kind == "if":
+        for condition, body in command[1]:
+            yield from _walk_list(condition, recurse_shells, recurse_eval, depth, max_depth)
+            yield from _walk_list(body, recurse_shells, recurse_eval, depth, max_depth)
+        yield from _walk_list(command[2] or [], recurse_shells, recurse_eval, depth, max_depth)
+    elif kind == "loop":
+        if depth < max_depth and len(command) > 3:
+            for word in command[3]:
+                for sub in word.subs:
+                    yield from _walk_list(read(sub), recurse_shells, recurse_eval, depth + 1, max_depth)
+        yield from _walk_list(command[1], recurse_shells, recurse_eval, depth, max_depth)
+        yield from _walk_list(command[2], recurse_shells, recurse_eval, depth, max_depth)
+    elif kind == "case":
+        for body in command[1]:
+            yield from _walk_list(body, recurse_shells, recurse_eval, depth, max_depth)
+
+
+def walk_pipelines(
+    command: str,
+    *,
+    recurse_shells: bool = True,
+    recurse_eval: bool = False,
+    max_depth: int = 6,
+) -> Iterator[list[tuple[list[Word], list[Word]]]]:
+    """Yield each pipeline as a list of `(raw_words, unwrapped_words)` stages, recursing into compound bodies,
+    word substitutions, `sh|bash|zsh -c` scripts (when `recurse_shells=True`), and `eval` (when `recurse_eval=True`)."""
+    yield from _walk_list(read(command), recurse_shells, recurse_eval, 0, max_depth)
+
+
+def walk_commands(
+    command: str,
+    *,
+    recurse_shells: bool = True,
+    recurse_eval: bool = False,
+    max_depth: int = 6,
+) -> Iterator[tuple[list[Word], list[Word]]]:
+    """Yield `(raw_words, unwrapped_words)` for every simple command in `command`."""
+    for pipeline in walk_pipelines(command, recurse_shells=recurse_shells, recurse_eval=recurse_eval,
+                                   max_depth=max_depth):
+        yield from pipeline

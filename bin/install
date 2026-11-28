@@ -204,6 +204,21 @@ if ((!uninstall)); then
   done
 fi
 
+# Clean up legacy mastack-owned PATH shims (files containing `# mastack-shim`), leaving foreign files intact.
+shim_dir=${XDG_DATA_HOME:-$HOME/.local/share}/mastack/shims
+if [[ -d $shim_dir ]]; then
+  for shim_file in "$shim_dir"/*; do
+    [[ -f $shim_file && ! -L $shim_file ]] || continue
+    if grep -q '^# mastack-shim$' "$shim_file"; then
+      echo "  remove legacy shim $(tilde "$shim_file")"
+      run rm -f "$shim_file"
+    fi
+  done
+  if ((!dry)); then
+    rmdir "$shim_dir" 2>/dev/null || true
+  fi
+fi
+
 status=0
 if ((hooks)); then
   flags=()

@@ -296,6 +296,24 @@ ln -s "$ag_home/.agents/skills" "$ag_home/.gemini/config/skills"
 HOME="$ag_home" MASTACK_SCAN_ROOT="$ag_home/empty" "$root/bin/install" --only rate >/dev/null 2>&1
 check "symlinked ~/.gemini/config/skills is preserved without duplicating target" test -L "$ag_home/.gemini/config/skills"
 
+# Legacy PATH shims cleanup: bin/install removes mastack-owned shims (# mastack-shim)
+# under ${XDG_DATA_HOME:-$HOME/.local/share}/mastack/shims and rmdir's the dir if empty,
+# while leaving foreign files intact.
+shim_xdg=$scratch/xdg-shims
+shim_dir=$shim_xdg/mastack/shims
+mkdir -p "$shim_dir"
+printf '#!/usr/bin/env bash\n# mastack-shim\nexec python3 /x/shim-exec\n' > "$shim_dir/git"
+printf '#!/usr/bin/env bash\n# mastack-shim\nexec python3 /x/shim-exec\n' > "$shim_dir/codex"
+printf '#!/usr/bin/env bash\n# custom wrapper\necho foreign\n' > "$shim_dir/custom"
+chmod +x "$shim_dir/git" "$shim_dir/codex" "$shim_dir/custom"
+XDG_DATA_HOME="$shim_xdg" install --only rate
+check "install removes mastack-owned shim files" test ! -e "$shim_dir/git" -a ! -e "$shim_dir/codex"
+check "install preserves foreign files in shims dir" test -f "$shim_dir/custom"
+rm -f "$shim_dir/custom"
+printf '#!/usr/bin/env bash\n# mastack-shim\n' > "$shim_dir/npm"
+XDG_DATA_HOME="$shim_xdg" install --only rate
+check "install removes empty shims dir after cleaning mastack shims" test ! -d "$shim_dir"
+
 if ((failures)); then
   echo "install_test: $failures failure(s)" >&2
   exit 1

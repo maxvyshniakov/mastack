@@ -25,7 +25,7 @@ import sys
 
 import hook_io
 import shell
-from vocabulary import OWNER_TOOLS, SHELLS
+from vocabulary import OWNER_TOOLS
 
 XCRUN_VALUE = {"--sdk", "-sdk", "--toolchain", "-toolchain"}
 XCRUN_LOOKS = {"-f", "--find", "-h", "--help", "--version", "--show-sdk-path", "--show-sdk-version",
@@ -127,62 +127,19 @@ def own_parts(words):
     return tool, kind, words[index:]
 
 
-def _walk(lst):
-    for and_or, _ in lst:
-        for pipeline, _ in and_or:
-            for command in pipeline:
-                yield from _inner(command)
-
-
-def _inner(command):
-    kind = command[0]
-    if kind == "simple":
-        yield command[1]
-        for word in command[1]:
-            for sub in word.subs:
-                yield from _walk(shell.read(sub))
-    elif kind in ("group", "subshell", "function"):
-        yield from _walk(command[1])
-    elif kind == "if":
-        for condition, body in command[1]:
-            yield from _walk(condition)
-            yield from _walk(body)
-        yield from _walk(command[2] or [])
-    elif kind == "loop":
-        yield from _walk(command[1])
-        yield from _walk(command[2])
-    elif kind == "case":
-        for body in command[1]:
-            yield from _walk(body)
-
-
 def simple_commands(command: str):
-    for words in _walk(shell.read(command)):
-        own = shell.unwrap(words)
-        script = _script(own) if name_of(own) in SHELLS else None
-        if script is not None:
-            yield from simple_commands(script)
-        else:
-            yield own
+    for _, own in shell.walk_commands(command):
+        yield own
 
 
 def wrapped(words) -> list:
     """The boots a command holds: itself, or behind `sh -c`."""
     if boots(words):
         return [words]
-    script = _script(words) if name_of(words) in SHELLS else None
+    script = shell.shell_script(words)
     if script is None:
         return []
     return [boot for inner in simple_commands(script) for boot in wrapped(inner)]
-
-
-def _script(words) -> str | None:
-    literals = [w.literal or "" for w in words[1:]]
-    at = next((i for i, w in enumerate(literals) if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", w)), None)
-    if at is None:
-        return None
-    script = next((words[1 + i] for i in range(at + 1, len(literals)) if not literals[i].startswith("-")), None)
-    return script.literal if script is not None else None
 
 
 def findings(command: str):

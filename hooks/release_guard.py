@@ -59,7 +59,7 @@ import sys
 
 import hook_io
 import shell
-from vocabulary import GIT_OPTIONS_WITH_VALUE, SHELLS
+from vocabulary import GIT_OPTIONS_WITH_VALUE
 
 ENV_VAR = "MASTACK_RELEASE_OK"
 DISPLAY = {"-h", "--help", "-V", "--version"}
@@ -153,53 +153,19 @@ def unwrap_runners(words: list[shell.Word]) -> list[shell.Word]:
     return own
 
 
-def _walk(lst):
-    for and_or, _ in lst:
-        for pipeline, _ in and_or:
-            for command in pipeline:
-                yield from _inner(command)
-
-
-def _inner(command):
-    kind = command[0]
-    if kind == "simple":
-        yield command[1]
-        for word in command[1]:
-            for sub in word.subs:
-                yield from _walk(shell.read(sub))
-    elif kind in ("group", "subshell", "function"):
-        yield from _walk(command[1])
-    elif kind == "if":
-        for condition, body in command[1]:
-            yield from _walk(condition)
-            yield from _walk(body)
-        yield from _walk(command[2] or [])
-    elif kind == "loop":
-        yield from _walk(command[1])
-        yield from _walk(command[2])
-    elif kind == "case":
-        for body in command[1]:
-            yield from _walk(body)
-
-
 def simple_commands(command: str, depth: int = 0):
     """Yield `(raw_words, unwrapped_words)` for every simple command, recursing into `sh -c` and `eval`."""
     if depth > 6:
         return
-    for words in _walk(shell.read(command)):
-        own = unwrap_runners(words)
+    for words, own in shell.walk_commands(command, recurse_shells=True, recurse_eval=True, max_depth=6 - depth):
+        own = unwrap_runners(own)
         if not own:
             continue
-        name = name_of(own[0])
-        if name in SHELLS:
-            literals = [w.literal or "" for w in own[1:]]
-            at = next((i for i, w in enumerate(literals) if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", w)), None)
-            script = next((own[1 + i] for i in range(at + 1, len(literals)) if not literals[i].startswith("-")),
-                          None) if at is not None else None
-            if script is not None and script.literal is not None:
-                yield from simple_commands(script.literal, depth + 1)
-                continue
-        if name == "eval":
+        script = shell.shell_script(own)
+        if script is not None:
+            yield from simple_commands(script, depth + 1)
+            continue
+        if name_of(own[0]) == "eval":
             text = " ".join(w.literal for w in own[1:] if w.literal is not None)
             if text:
                 yield from simple_commands(text, depth + 1)

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **Breaking:** `hooks/shell.py`, `hooks/model_roles.py`, `hooks/codex_credits.py`,
+  `bin/role`, `bin/install`:
+  - Lifted shared shell AST command/pipeline traversal (`walk_pipelines`,
+    `walk_commands`, `shell_script`) into `hooks/shell.py` and adopted it
+    across `release_guard`, `codex_credits`, `simctl_boot`, `slot_label`, and
+    `docker_desktop`, distinguishing real `-c` / `-lc` / `-c --` scripts from
+    multi-letter single-dash shell options (`-norc`, `-rcfile <file>`,
+    `-init-file <file>`, `-noprofile`, `-posix`, `-restricted`, `-debugger`,
+    `-o`/`+o`/`-O`/`+O <opt>`).
+  - Retired `codex app-server` JSON-RPC quota polling, `codex-limit.json`
+    caching, `when.limit` conditions, and `tests/fake_codex.py` (keeping
+    `"quotas": {}` in `bin/role --json` with zero subprocesses); extended
+    `codex_credits` to cover `pnpm dlx` / `bunx` and `MASTACK_ALLOW_CREDITS=1`
+    in the environment.
+  - Removed cross-harness PATH shims (`bin/install-shims`, `bin/shim-exec`,
+    `tests/test_shims.py`) and added idempotent legacy `# mastack-shim`
+    cleanup in `bin/install`.
 - `bin/check`, `hooks/hook_io.py`, `hooks/shell_pitfalls.py`,
   `hooks/docker_desktop.py`, `hooks/zsh_word_split.py`, `tests/`: exempted
   inline own-issue closing/reference keywords (`Closes #N`, `(Fixes #N)`) in

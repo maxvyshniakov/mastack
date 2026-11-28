@@ -29,7 +29,7 @@ import sys
 
 import hook_io
 import shell
-from vocabulary import SHELLS, SIGNAL
+from vocabulary import SIGNAL
 
 # Docker Desktop's process names, and the command lines `pgrep -f` and `ps ax` see for them.
 NAMES = ("Docker", "Docker Desktop", "com.docker.backend", "com.docker.build", "com.docker.virtualization",
@@ -57,63 +57,6 @@ JXA_QUIT = re.compile(r"Application\(\s*[\"'](docker( desktop)?|com\.docker\.doc
 
 def name_of(words) -> str:
     return (words[0].literal or "").rsplit("/", 1)[-1] if words else ""
-
-
-def shell_script(own):
-    """The script of `sh|bash|zsh -c SCRIPT` (also `bash -lc`), or None."""
-    if name_of(own) not in SHELLS:
-        return None
-    literals = [w.literal or "" for w in own[1:]]
-    at = next((i for i, w in enumerate(literals) if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", w)), None)
-    if at is None:
-        return None
-    script = next((own[1 + i] for i in range(at + 1, len(literals)) if not literals[i].startswith("-")), None)
-    return script.literal if script is not None else None
-
-
-def pipelines(shell, text: str, depth: int = 0):
-    """Every pipeline of a command as a list of its stages' own words (a compound stage contributes its own
-    pipelines instead), through compound commands, command substitutions and `sh -c` scripts."""
-    if depth > 8:
-        return
-    yield from walk(shell, shell.read(text), depth)
-
-
-def walk(shell, lst, depth):
-    for and_or, _ in lst:
-        for pipeline, _ in and_or:
-            stages = []
-            for command in pipeline:
-                yield from compound(shell, command, depth, stages)
-            if stages:
-                yield stages
-
-
-def compound(shell, command, depth, stages):
-    kind = command[0]
-    if kind == "simple":
-        own = shell.unwrap(command[1])
-        for word in command[1]:
-            for sub in word.subs:
-                yield from pipelines(shell, sub, depth + 1)
-        script = shell_script(own)
-        if script is not None:
-            yield from pipelines(shell, script, depth + 1)
-        elif own:
-            stages.append(own)
-    elif kind in ("group", "subshell", "function"):
-        yield from walk(shell, command[1], depth)
-    elif kind == "if":
-        for condition, body in command[1]:
-            yield from walk(shell, condition, depth)
-            yield from walk(shell, body, depth)
-        yield from walk(shell, command[2] or [], depth)
-    elif kind == "loop":
-        yield from walk(shell, command[1], depth)
-        yield from walk(shell, command[2], depth)
-    elif kind == "case":
-        for body in command[1]:
-            yield from walk(shell, body, depth)
 
 
 def search(pattern: str, texts, flags=0, whole=False) -> bool:
@@ -294,7 +237,8 @@ def opens_in_front(own) -> bool:
 
 def findings(shell, command: str):
     darwin = hook_io.target_platform() == "darwin"
-    for stages in pipelines(shell, command):
+    for raw_stages in shell.walk_pipelines(command):
+        stages = [own for _, own in raw_stages]
         for at, own in enumerate(stages):
             name = name_of(own)
             shown = shell.show(own)
@@ -305,7 +249,8 @@ def findings(shell, command: str):
             elif name == "pkill" and pgrep_reaches(own):
                 yield shown, "matches Docker Desktop's processes"
             elif name == "kill" and not kill_looks_only(own) and any(
-                    finds_docker(sub) for word in own[1:] for s in word.subs for sub in pipelines(shell, s)):
+                    finds_docker([o for _, o in sub]) for word in own[1:] for s in word.subs
+                    for sub in shell.walk_pipelines(s)):
                 yield shown, "kills a Docker Desktop process found by name"
             elif name == "xargs" and any(name_of(own[i:]) == "kill" for i in range(1, len(own))) \
                     and finds_docker(stages[:at]):
