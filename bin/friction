@@ -137,6 +137,10 @@ class Scanner:
     # ---- the detectors, shared by all transcript formats ----------------------------------------------------
 
     def tool_output(self, ctx: dict, text: str, cwd, ts, command: str | None = None, size: int | None = None) -> None:
+        if cwd and not ctx.get("repo"):
+            canon = fj._canonical_repo_root(cwd)
+            if canon is not None:
+                ctx["repo"] = str(canon)
         if command is not None:
             large = fj.large_bash_output(text, command, cwd, session=ctx["session"], source="mastack-scan", ts=ts,
                                          size=size)
@@ -144,7 +148,14 @@ class Scanner:
                 self.emit(large)
         if "error TS" not in text:
             return
-        for item in fj.type_errors(text, cwd, self.config, session=ctx["session"], source="mastack-scan", ts=ts):
+        try:
+            items = fj.type_errors(text, cwd, self.config, session=ctx["session"], source="mastack-scan", ts=ts,
+                                   repo_root=ctx.get("repo"))
+        except Exception as exc:
+            import hook_io
+            hook_io.log("guard.log", f"friction scan type_errors failed: {exc}")
+            return
+        for item in items:
             self.emit(item)
 
     def human(self, ctx: dict, raw: str, cwd, ts) -> None:
@@ -323,7 +334,7 @@ class Scanner:
                     raw_args = tc.get("args")
                     tool_args = _parse_t3_tool_args(raw_args)
                     if tc_name == "run_command":
-                        cmd_str = str((tool_args or {}).get("CommandLine") or (tool_args or {}).get("command") or "")
+                        cmd_str = str((tool_args or {}).get("CommandLine") or (tool_args or {}).get("command") or "")[:240]
                         pending_calls.append(["run_command", cmd_str])
                         pending_commands.append(cmd_str)
                     else:
@@ -671,15 +682,22 @@ def parse_since(value: str | None) -> str | None:
 STALE_SCAN_DAYS = 7
 
 
-def _report_health(config: dict | None = None, state: dict | None = None, *,
-                   config_exists: bool | None = None, now: datetime | None = None) -> dict:
+def _report_health(*, now: datetime | None = None) -> dict:
     cfg_path = fj.config_dir() / "friction.json"
-    if config_exists is None:
-        config_exists = cfg_path.is_file()
-    if config is None:
-        config = fj.load_config()
-    if state is None:
-        state = load_state()
+    config_exists = cfg_path.is_file()
+    malformed = False
+    config: dict = {}
+    if config_exists:
+        try:
+            parsed_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            malformed = True
+        else:
+            if isinstance(parsed_cfg, dict):
+                config = parsed_cfg
+            else:
+                malformed = True
+    state = load_state()
     now_dt = now or datetime.now(timezone.utc)
 
     warnings: list[str] = []
@@ -687,21 +705,32 @@ def _report_health(config: dict | None = None, state: dict | None = None, *,
     scps = fj.scopes(config)
     if not config_exists:
         warnings.append(f"friction.json not found at {cfg_path}; run `bin/friction init`")
+    elif malformed:
+        warnings.append(f"friction.json at {cfg_path} is malformed or unreadable; fix it or run `bin/friction init --force`")
     elif not pkgs and not scps:
         warnings.append("no packages or scopes configured in friction.json; run `bin/friction init`")
 
     missing_types: list[str] = []
+    missing_repos: list[str] = []
     for spec in pkgs.values():
-        types = spec.get("types", [])
-        for entry in [types] if isinstance(types, str) else types if isinstance(types, list) else []:
-            if not isinstance(entry, str) or not entry.strip():
-                continue
+        repo_entry = spec.get("repo")
+        if isinstance(repo_entry, str) and repo_entry.strip():
+            try:
+                repo_ok = Path(repo_entry).expanduser().is_dir()
+            except OSError:
+                repo_ok = False
+            if not repo_ok and repo_entry not in missing_repos:
+                missing_repos.append(repo_entry)
+        for entry in fj.types_of(spec):
             try:
                 exists = Path(entry).expanduser().is_file()
             except OSError:
                 exists = False
             if not exists and entry not in missing_types:
                 missing_types.append(entry)
+    if missing_repos:
+        preview = ", ".join(missing_repos[:3]) + (" ..." if len(missing_repos) > 3 else "")
+        warnings.append(f"{len(missing_repos)} configured repo path(s) missing on disk: {preview}")
     if missing_types:
         preview = ", ".join(missing_types[:3]) + (" ..." if len(missing_types) > 3 else "")
         warnings.append(f"{len(missing_types)} configured types file(s) missing on disk: {preview}")
@@ -727,13 +756,13 @@ def _report_health(config: dict | None = None, state: dict | None = None, *,
         "warnings": warnings,
         "configured_packages": len(pkgs),
         "missing_types": missing_types,
+        "missing_repos": missing_repos,
         "last_scan": last_scan,
     }
 
 
 def build_report(events: list[dict], *, package: str | None = None, since: str | None = None,
-                 include_tool_noise: bool = False, limit: int = 20, config: dict | None = None,
-                 state: dict | None = None, config_exists: bool | None = None, now: datetime | None = None) -> dict:
+                 include_tool_noise: bool = False, limit: int = 20, health: dict | None = None) -> dict:
     since_floor = parse_since(since)
     if limit <= 0:
         raise ValueError("--limit must be a positive integer")
@@ -788,7 +817,7 @@ def build_report(events: list[dict], *, package: str | None = None, since: str |
         "truncated_groups": max(0, len(all_ranked) - len(ranking)),
         "ranking": ranking,
         "tool_noise": tool_noise,
-        "health": _report_health(config, state, config_exists=config_exists, now=now),
+        "health": health if health is not None else _report_health(),
     }
 
 
@@ -1007,6 +1036,8 @@ def run_init(args) -> int:
         for pkg_name, spec in discovered_packages.items():
             if pkg_name not in existing_pkgs:
                 existing_pkgs[pkg_name] = spec
+            elif isinstance(existing_pkgs[pkg_name], dict) and "repo" in spec and "repo" not in existing_pkgs[pkg_name]:
+                existing_pkgs[pkg_name]["repo"] = spec["repo"]
         merged["packages"] = existing_pkgs
 
     rendered = json.dumps(merged, indent=2, ensure_ascii=False) + "\n"

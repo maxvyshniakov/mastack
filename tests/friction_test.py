@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The friction journal, its TypeScript hook, the session scanner, the vendored-copy scanner and `/friction`.
+"""The friction journal, its TypeScript hook, the session scanner, report health and `/friction`.
 
 Everything runs in a scratch HOME, config, journal and transcript tree; nothing reads the real ones.
 """
@@ -159,19 +159,48 @@ class TypeErrorTests(FrictionCase):
         self.assertEqual(friction_journal.type_errors(TSC_OUTPUT, kit_repo, cfg_explicit, source="test"), [])
         self.assertEqual(friction_journal.type_errors(TSC_OUTPUT, kit_pkg, cfg_explicit, source="test"), [])
 
-        # Linked worktree of kit_repo is also excluded.
+        # Linked worktree of kit_repo is also excluded — both while live and after the worktree is removed.
         wt = self.home / "ui-kit-lane"
         wt.mkdir()
         (kit_repo / ".git" / "worktrees" / "lane").mkdir(parents=True)
+        (kit_repo / ".git" / "worktrees" / "lane" / "gitdir").write_text(f"{wt / '.git'}\n")
         (wt / ".git").write_text(f"gitdir: {kit_repo / '.git' / 'worktrees' / 'lane'}\n")
         self.assertEqual(friction_journal.type_errors(TSC_OUTPUT, wt, cfg_explicit, source="test"), [])
+        shutil.rmtree(wt)
+        friction_journal._RESOLVED_REPO_CACHE.clear()
+        self.assertEqual(friction_journal.type_errors(TSC_OUTPUT, wt, cfg_explicit, source="test"), [])
+        # Also excluded for pruned T3 worktrees (`.../.t3/worktrees/<repo.name>/<id>`) once deleted.
+        pruned_t3_wt = self.home / ".t3" / "worktrees" / "ui-kit-repo" / "t3-gone"
+        self.assertEqual(friction_journal.type_errors(TSC_OUTPUT, pruned_t3_wt, cfg_explicit, source="test"), [])
 
-        # 2. Fallback via `types` path when `repo` is omitted still excludes own repo.
+        # 2. Fallback via `types` path when `repo` is omitted still excludes own repo,
+        #    but NEVER treats a consumer's `node_modules` or mismatched package.json as own repo.
         cfg_fallback = {
             "scopes": ["@acme/"],
             "packages": {"@acme/ui-kit": {"types": [str(dts)]}},
         }
         self.assertEqual(friction_journal.type_errors(TSC_OUTPUT, kit_pkg, cfg_fallback, source="test"), [])
+        consumer_nm_dts = self.app / "node_modules" / "@acme" / "ui-kit" / "dist" / "index.d.ts"
+        consumer_nm_dts.parent.mkdir(parents=True)
+        consumer_nm_dts.write_text(DECLARATIONS)
+        cfg_nm_fallback = {
+            "scopes": ["@acme/"],
+            "packages": {"@acme/ui-kit": {"types": [str(consumer_nm_dts)]}},
+        }
+        self.assertEqual(len(friction_journal.type_errors(TSC_OUTPUT, self.app, cfg_nm_fallback, source="test")), 2)
+
+        # Unknown `cwd=None` does not inherit the scanner process's own working directory.
+        saved_cwd = os.getcwd()
+        try:
+            os.chdir(kit_repo)
+            self.assertEqual(
+                len(friction_journal.type_errors('src/icons.tsx:1:10 - error TS2724: \'"@acme/ui-kit/icons"\' '
+                                                 "has no exported member named 'Bell'.\n", None, cfg_explicit,
+                                                 source="test")),
+                1,
+            )
+        finally:
+            os.chdir(saved_cwd)
 
         # 3. Consumer repo (`self.app`) importing @acme/ui-kit is STILL logged.
         consumer_found = friction_journal.type_errors(TSC_OUTPUT, self.app, cfg_explicit, source="test")
@@ -198,6 +227,8 @@ class TypeErrorTests(FrictionCase):
         events = self.events()
         self.assertEqual([(e["kind"], e["rule"], e["component"]) for e in events],
                          [("note", "large-bash-output", "bunx")])
+        self.assertIn("friction_hook type_errors failed: boom",
+                      (self.tmp / "hook-state" / "guard.log").read_text())
 
     def run_hook(self, payload) -> subprocess.CompletedProcess:
         stdin = payload if isinstance(payload, str) else json.dumps(payload)
@@ -635,6 +666,7 @@ class CommandTests(FrictionCase):
     def test_vendor_subcommand_is_removed(self):
         proc = self.run_friction("vendor", check=False)
         self.assertEqual(proc.returncode, 2)
+
     def test_log_records_a_correction_with_project_and_session(self):
         self.env["CLAUDE_CODE_SESSION_ID"] = "sess-9"
         self.run_friction("log", "--package", "@acme/ui-kit", "--component", "Item", "Item clamps its description;",
@@ -770,9 +802,16 @@ class ReportTests(FrictionCase):
             "warnings": [],
             "configured_packages": 1,
             "missing_types": [],
+            "missing_repos": [],
             "last_scan": fresh_ts,
         })
         self.assertNotIn("Health warnings:", self.run_friction("report").stdout)
+
+        # Malformed friction.json names `--force` rather than claiming empty config.
+        (self.config / "friction.json").write_text("{bad json")
+        malformed_data = json.loads(self.run_friction("report", "--json").stdout)
+        self.assertFalse(malformed_data["health"]["ok"])
+        self.assertTrue(any("malformed" in w and "--force" in w for w in malformed_data["health"]["warnings"]))
 
         # Missing .d.ts and stale (>7d) last_scan
         missing_dts = str(self.tmp / "gone.d.ts")
