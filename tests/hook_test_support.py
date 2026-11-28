@@ -77,25 +77,15 @@ class HookCase(unittest.TestCase):
         import hook_io
         module_name = pathlib.Path(script).stem
         module = importlib.import_module(module_name)
-        entry = getattr(module, "guard", None) if module_name == "bash_guard" else getattr(module, "check", None)
-        if entry is None:
-            return self.run_hook_subprocess(script, payload)
-        if isinstance(payload, str):
-            try:
-                data = json.loads(payload)
-            except ValueError:
-                data = {}
-        else:
-            data = payload
-        if not isinstance(data, dict):
-            data = {}
+        entry = module.guard if module_name == "bash_guard" else module.check
+        stdin_text = payload if isinstance(payload, str) else json.dumps(payload)
         buf = io.StringIO()
-        with mock.patch.dict(os.environ, self.env, clear=True), contextlib.redirect_stdout(buf):
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                mock.patch.object(sys, "stdin", io.StringIO(stdin_text)), \
+                contextlib.redirect_stdout(buf):
             hook_io_reset()
             try:
-                hook_io.emit(entry(data))
-            except Exception as error:  # noqa: BLE001 - fail open, matching hook_io.run
-                hook_io.log("guard.log", f"{module_name} error {error!r}")
+                hook_io.run(module_name.replace("_", "-"), entry)
             finally:
                 hook_io_reset()
         out = buf.getvalue().strip()

@@ -61,6 +61,29 @@ with tempfile.TemporaryDirectory() as temporary:
                                            env=env, text=True).strip()
             self.assertEqual(("false", original), (bare, head), "fixture Git mutated the pushed repository")
 
+    def test_parallel_runner_reports_failing_file_among_passing_files(self):
+        with tempfile.TemporaryDirectory(prefix="mastack-check-fail-") as temporary:
+            root = Path(temporary)
+            (root / "bin").mkdir()
+            (root / "tests").mkdir()
+            shutil.copyfile(ROOT / "bin/check", root / "bin/check")
+            patterns = root / "patterns"
+            patterns.write_text("")
+            (root / "tests/a_fail_test.py").write_text("import sys\nprint('boom-from-a')\nsys.exit(1)\n")
+            (root / "tests/b_pass_test.py").write_text("import sys\nsys.exit(0)\n")
+            env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
+            subprocess.run(["git", "-C", str(root), "init", "-q", "-b", "main"], env=env, check=True)
+            subprocess.run(["git", "-C", str(root), "add", "."], env=env, check=True)
+            subprocess.run(["git", "-C", str(root), "-c", "user.name=F", "-c", "user.email=f@example.com",
+                            "commit", "-qm", "base"], env=env, check=True)
+            result = subprocess.run([sys.executable, str(root / "bin/check"), "--patterns", str(patterns)],
+                                    cwd=root, env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+            self.assertIn("boom-from-a", result.stdout)
+            self.assertIn("check: tests/b_pass_test.py passed", result.stderr)
+            self.assertIn("check: tests failed: tests/a_fail_test.py", result.stderr)
+
 
 class CommitMessageTests(unittest.TestCase):
     """Commit messages: a line closing this repository's own issue passes; other issue refs and outgoing
@@ -97,6 +120,7 @@ class CommitMessageTests(unittest.TestCase):
     def test_history(self):
         cases = [("feat: x\n\nCloses #10", 0), ("fix: y\n\nFixes #3\nRefs #4", 0),  # check:allow (fixture issue refs)
                  ("fix(hooks): green gate (Fixes #38)", 0),  # check:allow (fixture issue ref)
+                 ("fix(hooks): colon form (Fixes: #38)", 0),  # check:allow (fixture issue ref)
                  ("feat: x\n\nsee #10 for why", 1), ("feat: x\n\nCloses other/repo#10", 1),  # check:allow (fixture issue refs)
                  ("fix: leak (Fixes #38) /Users/someone/secret", 1),  # check:allow (fixture leak)
                  ("fix: leak (Fixes #38) ghp_0123456789abcdefghij", 1),  # check:allow (fixture leak)

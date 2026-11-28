@@ -37,7 +37,13 @@ class PgrepSelfMatchTests(HookCase):
             loop = subprocess.Popen(["/bin/sh", "-c", f"sleep 30; : {text}"], start_new_session=True,
                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+            cleaned = False
+
             def cleanup():
+                nonlocal cleaned
+                if cleaned:
+                    return
+                cleaned = True
                 try:
                     os.killpg(loop.pid, signal.SIGKILL)
                 except ProcessLookupError:

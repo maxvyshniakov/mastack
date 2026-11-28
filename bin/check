@@ -12,8 +12,9 @@ outside the repository, since the list itself is private.
 
 --history scans every blob and commit message reachable from any ref instead.
 A line containing `check:allow` is skipped; issue references under the
-placeholder owners `owner/` and `acme/` are allowed, and so is a commit-message
-line that only closes or names this repository's own issue (`Closes #N`).
+placeholder owners `owner/` and `acme/` are allowed, and so is an own-issue
+closing or reference keyword (`Closes #N`, `(Fixes #N)`) in a commit message
+(while still scanning the rest of the line for other leaks).
 Without --history it also scans the messages of commits not yet on origin/main.
 
 Without --history it then runs the tests: tracked files named `*_test.sh`,
@@ -74,7 +75,7 @@ def git(*args):
 # A commit message may close or name this repository's own issue: `Closes #N` / `(Fixes #N)` is the forge's own
 # syntax and names nothing outside the repository, unlike a bare `#N` in prose or `other/repo#N`. Only the `#N`
 # match itself is exempted so the rest of the line is still scanned for leaks.
-OWN_ISSUE_PREFIX = re.compile(r"(?<![\w/])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\s+$", re.IGNORECASE)
+OWN_ISSUE_PREFIX = re.compile(r"(?<![\w/])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?):?\s+$", re.IGNORECASE)
 # Immutable commit on protected main whose line 3 references this repository's own issue in prose.
 ALLOWED_HISTORY_MESSAGE_LINES = frozenset({("c7ef485e4d49c3d667b5767ff09be354d397bcde", 3, "issue ref")})
 
@@ -118,18 +119,24 @@ def run_tests():
 
     def run_one(path):
         command = ["bash", path] if path.endswith(".sh") else [sys.executable, path]
-        return path, subprocess.run(command, cwd=ROOT, env=test_env, capture_output=True, text=True)
+        try:
+            proc = subprocess.run(command, cwd=ROOT, env=test_env, capture_output=True, text=True, timeout=60)
+            return path, proc.returncode, proc.stdout + proc.stderr
+        except subprocess.TimeoutExpired as error:
+            out = (error.stdout or "") + (error.stderr or "")
+            return path, 124, f"{out}check: {path} timed out after 60s\n"
 
-    workers = min(len(paths), max(1, os.cpu_count() or 4)) if paths else 1
+    workers = min(len(paths), 8, max(1, os.cpu_count() or 4)) if paths else 1
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        results = list(pool.map(run_one, paths))
-    for path, result in results:
-        if result.returncode:
-            sys.stdout.write(result.stdout + result.stderr)
-            failed.append(path)
-        else:
-            print(f"check: {path} passed", file=sys.stderr)
-    return failed
+        futures = [pool.submit(run_one, path) for path in paths]
+        for future in concurrent.futures.as_completed(futures):
+            path, code, output = future.result()
+            if code:
+                sys.stdout.write(output)
+                failed.append(path)
+            else:
+                print(f"check: {path} passed", file=sys.stderr)
+    return sorted(failed)
 
 
 def main():

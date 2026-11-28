@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """macOS shell pitfalls, a Claude Code PreToolUse[Bash] check.
 
-Denies Bash tool commands that keep failing on macOS (BSD tools instead of GNU) and names the form that works.
+Denies Bash tool commands that keep failing on macOS (BSD tools instead of GNU) and names the form that works;
+a no-op outside macOS (`darwin`).
 Add a pattern only after transcripts show it recurring across sessions. Each pattern is matched line by line on
 the raw command, quoted text included, at the start of a line or after a separator, space or opening bracket.
 """
 from __future__ import annotations
 
-import os
 import re
 import sys
 
@@ -25,7 +25,7 @@ PITFALLS = (
 
 
 def check(data: dict):
-    if (os.environ.get("MASTACK_PLATFORM") or sys.platform) != "darwin":
+    if hook_io.target_platform() != "darwin":
         return None
     command = hook_io.command_of(data)
     if not command:

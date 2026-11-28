@@ -18,12 +18,12 @@ such as path and argv) nor to hold one word (x=abc, a loop over plain words, a
 field of read other than its last). Text in quotes, comments and heredoc bodies is not read,
 so a `bash -c '...'` script or `bash <<EOF` passes; $(...) and `...` bodies are.
 Once a command turns on sh_word_split (setopt, set -o) or emulates sh, ksh or bash,
-the commands after it in the same shell pass. Misses
+the commands after it in the same shell pass. On non-macOS platforms this check
+runs only when `$SHELL` is `zsh`. Misses
 are preferred to false positives: a command this parser cannot read passes.
 """
 from __future__ import annotations
 
-import os
 import re
 import sys
 
@@ -229,9 +229,7 @@ def spacing(values: list[str]) -> str | None:
 
 
 def check(data: dict):
-    platform = os.environ.get("MASTACK_PLATFORM") or sys.platform
-    shell_bin = os.path.basename(os.environ.get("MASTACK_SHELL") or os.environ.get("SHELL", ""))
-    if platform != "darwin" and shell_bin in ("bash", "sh", "dash"):
+    if hook_io.target_platform() != "darwin" and hook_io.target_shell() != "zsh":
         return None
     command = hook_io.command_of(data)
     if command is None or "$" not in command:

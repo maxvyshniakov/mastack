@@ -14,7 +14,8 @@ Machine settings come from `$MASTACK_CONFIG/hooks.json` (default `~/.config/mast
     }
 
 `MASTACK_HOOK_REPOS` (colon-separated), `MASTACK_HOOK_STATE`, `MASTACK_LANE_RECORDS` and `MASTACK_SLOTFATHER` replace
-the matching setting. A project adds its own steps in `docs/agents/hooks.json` (see `project_config`).
+the matching setting; `MASTACK_PLATFORM` and `MASTACK_SHELL` override `sys.platform` and `$SHELL` for pure-input hook
+tests. A project adds its own steps in `docs/agents/hooks.json` (see `project_config`).
 """
 from __future__ import annotations
 
@@ -86,6 +87,16 @@ def state_dir() -> Path:
 def lane_records() -> str | None:
     configured = os.environ.get("MASTACK_LANE_RECORDS") or config().get("lane_records")
     return os.path.expanduser(configured) if isinstance(configured, str) and configured else None
+
+
+def target_platform() -> str:
+    """The OS name pure-input checks gate on (`MASTACK_PLATFORM` in tests, else `sys.platform`)."""
+    return os.environ.get("MASTACK_PLATFORM") or sys.platform
+
+
+def target_shell() -> str:
+    """Basename of the shell the Bash tool invokes (`MASTACK_SHELL` in tests, else `$SHELL`)."""
+    return os.path.basename(os.environ.get("MASTACK_SHELL") or os.environ.get("SHELL", ""))
 
 
 def main_checkout(root: str) -> str | None:

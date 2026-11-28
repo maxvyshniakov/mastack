@@ -47,13 +47,17 @@ class ZshWordSplitTests(HookCase):
         self.assertEqual([line.split("]")[0] for line in reason.splitlines() if line.startswith("- [")],
                          ["- [set-scalar", "- [for-scalar"])
 
-    def test_linux_posix_shells_are_a_no_op_while_linux_zsh_still_checks(self):
+    def test_linux_non_zsh_shells_are_a_no_op_while_linux_zsh_still_checks(self):
         self.env["MASTACK_PLATFORM"] = "linux"
-        for shell_path in ("/bin/bash", "/bin/sh", "/usr/bin/dash"):
+        self.env.pop("MASTACK_SHELL", None)
+        for shell_path in ("/bin/bash", "/bin/sh", "/usr/bin/dash", "/bin/ash", "/usr/bin/fish", "/bin/ksh",
+                           "/bin/rbash", ""):
             with self.subTest(shell=shell_path):
-                self.env["MASTACK_SHELL"] = shell_path
+                self.env["SHELL"] = shell_path
                 self.assertIsNone(self.decide("for x in $var; do echo $x; done"))
-        self.env["MASTACK_SHELL"] = "/usr/bin/zsh"
+        self.env.pop("SHELL", None)
+        self.assertIsNone(self.decide("for x in $var; do echo $x; done"))
+        self.env["SHELL"] = "/usr/bin/zsh"
         self.assertIn("[for-scalar]", self.denied(self.decide("for x in $var; do echo $x; done")))
 
     def test_unreadable_or_empty_input_passes(self):

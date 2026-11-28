@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `bin/check`, `hooks/hook_io.py`, `hooks/shell_pitfalls.py`,
+  `hooks/docker_desktop.py`, `hooks/zsh_word_split.py`, `tests/`: exempted
+  inline own-issue closing/reference keywords (`Closes #N`, `(Fixes #N)`) in
+  commit messages without skipping sibling leak checks, normalized `$HOME`
+  shadow paths in `install_test.sh`, gated macOS-only hook rules (`shell_pitfalls`,
+  `docker_desktop` `osascript`/`open`, and non-`zsh` `zsh_word_split`) on
+  Linux, and moved hook fixture suites in-process alongside concurrent
+  per-file test execution in `bin/check`.
 - `models.md`, `skills/orchestrate`, `skills/cross-review`, `skills/critique`,
   `skills/orchestration-audit`, `bin/friction`, `bin/install`:
   - Codified the 3-Tier Judgment Scout Policy (`Tier 1: review`/Advisor = `0`

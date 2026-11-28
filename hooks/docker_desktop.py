@@ -4,17 +4,17 @@
 Quitting, killing or restarting Docker Desktop to refresh one service stops every container on the machine, other
 sessions' included, and a Docker Desktop opened in front is pulled onto the active Space, over the owner's work.
 
-Denies, on macOS's Docker Desktop:
-  - `osascript` that quits the app (`quit app "Docker"`, `tell application "Docker Desktop" to quit`, by bundle id
-    `com.docker.docker`, or JXA `Application("Docker").quit()`);
+Denies:
+  - on macOS (`darwin`), `osascript` that quits the app (`quit app "Docker"`, `tell application "Docker Desktop" to quit`,
+    by bundle id `com.docker.docker`, or JXA `Application("Docker").quit()`);
   - `killall` of its processes by name (`Docker`, `Docker Desktop`, `com.docker.*`; with -m, as a regex);
   - `pkill` whose pattern matches one of its process names, or with -f one of its command lines (`pkill -f docker`
     reaches com.docker.backend);
   - `kill` of a pid found by name: `kill $(pgrep Docker)`, `kill $(ps ax | grep "Docker Desktop" | ...)`,
     `pgrep -f com.docker | xargs kill`;
   - `docker desktop stop` and `docker desktop restart`;
-  - `open` of the app (`-a Docker`, `-a "Docker Desktop"`, `-b com.docker.docker`, `Docker.app`) without both -g
-    and -j: `open -gja Docker` starts it hidden and in the background and passes.
+  - on macOS (`darwin`), `open` of the app (`-a Docker`, `-a "Docker Desktop"`, `-b com.docker.docker`, `Docker.app`)
+    without both -g and -j: `open -gja Docker` starts it hidden and in the background and passes.
 These are found in chains, pipes, compound commands, command substitutions and `sh|bash|zsh -c` scripts. Ordinary
 docker CLI use passes (`docker compose restart`, `docker restart CONTAINER`, `docker info`), as do OrbStack's `orb`
 and `orbctl`, signal 0, `killall -s` and `kill -l` (they only look). A pid or pattern held in a variable is not
@@ -293,7 +293,7 @@ def opens_in_front(own) -> bool:
 
 
 def findings(shell, command: str):
-    darwin = (os.environ.get("MASTACK_PLATFORM") or sys.platform) == "darwin"
+    darwin = hook_io.target_platform() == "darwin"
     for stages in pipelines(shell, command):
         for at, own in enumerate(stages):
             name = name_of(own)
