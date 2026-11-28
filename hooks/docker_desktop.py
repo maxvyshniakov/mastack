@@ -293,11 +293,12 @@ def opens_in_front(own) -> bool:
 
 
 def findings(shell, command: str):
+    darwin = (os.environ.get("MASTACK_PLATFORM") or sys.platform) == "darwin"
     for stages in pipelines(shell, command):
         for at, own in enumerate(stages):
             name = name_of(own)
             shown = shell.show(own)
-            if name == "osascript" and osascript_quits(own):
+            if darwin and name == "osascript" and osascript_quits(own):
                 yield shown, "quits Docker Desktop"
             elif name == "killall" and killall_reaches(own):
                 yield shown, "kills Docker Desktop's processes by name"
@@ -314,7 +315,7 @@ def findings(shell, command: str):
                 verb = docker_desktop_stops(own)
                 if verb:
                     yield shown, f"{'restarts' if verb == 'restart' else 'stops'} Docker Desktop"
-            elif name == "open" and opens_in_front(own):
+            elif darwin and name == "open" and opens_in_front(own):
                 yield shown, "opens Docker Desktop in front, onto the active Space"
 
 

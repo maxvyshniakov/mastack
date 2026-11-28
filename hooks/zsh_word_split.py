@@ -23,6 +23,7 @@ are preferred to false positives: a command this parser cannot read passes.
 """
 from __future__ import annotations
 
+import os
 import re
 import sys
 
@@ -228,6 +229,10 @@ def spacing(values: list[str]) -> str | None:
 
 
 def check(data: dict):
+    platform = os.environ.get("MASTACK_PLATFORM") or sys.platform
+    shell_bin = os.path.basename(os.environ.get("MASTACK_SHELL") or os.environ.get("SHELL", ""))
+    if platform != "darwin" and shell_bin in ("bash", "sh", "dash"):
+        return None
     command = hook_io.command_of(data)
     if command is None or "$" not in command:
         return None

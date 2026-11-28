@@ -34,6 +34,14 @@ class DockerDesktopTests(HookCase):
             with self.subTest(case["name"]):
                 self.assertIsNone(self.decide(case["command"]))
 
+    def test_linux_allows_macos_gui_commands_but_still_denies_daemon_kills(self):
+        self.env["MASTACK_PLATFORM"] = "linux"
+        self.assertIsNone(self.decide('osascript -e \'quit app "Docker"\''))
+        self.assertIsNone(self.decide('open -a "Docker Desktop"'))
+        self.assertIn("docker-desktop denied", self.denied(self.decide("pkill -f docker")))
+        self.assertIn("docker-desktop denied", self.denied(self.decide("killall Docker")))
+        self.assertIn("docker-desktop denied", self.denied(self.decide("docker desktop stop")))
+
     def test_unreadable_or_empty_input_passes(self):
         self.assertFailsOpen("docker_desktop.py")
 

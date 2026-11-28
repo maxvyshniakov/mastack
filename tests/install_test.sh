@@ -23,6 +23,7 @@ install() { "$root/bin/install" --target "$t" "$@" > "$scratch/out" 2>&1; }
 linked() { [[ -L $t/$1 && $(readlink "$t/$1") == "$root/skills/$1" ]]; }
 absent() { [[ ! -e $t/$1 && ! -L $t/$1 ]]; }
 said() { grep -qF -- "$1" "$scratch/out"; }
+tilde() { local home=$HOME; [[ $1 == "$home"/* ]] && echo "~${1#"$home"}" || echo "$1"; }
 fresh() { rm -rf "$t" "$scratch/p"; mkdir -p "$t"; }
 count() { find "$t" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' '; }
 total=$(find "$root/skills" -mindepth 2 -maxdepth 2 -name SKILL.md | wc -l | tr -d ' ')
@@ -73,11 +74,11 @@ mkdir -p "$p/.claude/skills/push" "$p/.agents/skills/ship" "$p/docs/agents"
 printf -- '---\nname: push\n---\n' > "$p/.claude/skills/push/SKILL.md"
 printf -- '---\nname: "release"\ndescription: x\n---\n' > "$p/.agents/skills/ship/SKILL.md"
 check "a shadowing skill exits 1" sh -c "'$root/bin/install' --target '$t' --project '$p' --only push,rate >'$scratch/out' 2>&1; [ \$? -eq 1 ]"
-check "the shadow is reported with its path" said "shadow push: $p/.claude/skills/push"
+check "the shadow is reported with its path" said "shadow push: $(tilde "$p/.claude/skills/push")"
 check "the shadowing skill is held back" absent push
 check "the other skill is installed" linked rate
 install --project "$p" --only release || true
-check "a frontmatter name shadows too" said "shadow release: $p/.agents/skills/ship"
+check "a frontmatter name shadows too" said "shadow release: $(tilde "$p/.agents/skills/ship")"
 touch "$p/docs/agents/publishing.md"
 install --project "$p" --only push || true
 check "publishing.md is noted" said "(project has docs/agents/publishing.md)"
@@ -90,7 +91,7 @@ fresh
 printf '# projects\n%s  # a comment\n' "$p" > "$MASTACK_CONFIG/projects"
 mkdir -p "$p/.claude/skills/push"
 install --only push || true
-check "projects come from the config file" said "shadow push: $p/.claude/skills/push"
+check "projects come from the config file" said "shadow push: $(tilde "$p/.claude/skills/push")"
 check "config shadows are held back" absent push
 rm "$MASTACK_CONFIG/projects"
 HOME=$scratch install --project "$p" --only push || true
@@ -104,11 +105,11 @@ git -C "$h/app" -c user.name=t -c user.email=t@example.com commit -q --allow-emp
 git -C "$h/app" worktree add -q "$h/app-wt-1" 2>/dev/null
 mkdir -p "$h/app-wt-1/.agents/skills/push"
 install --only push,tdd || true
-check "a repository under the scan root is checked" said "shadow push: $h/app/.claude/skills/push"
-check "a worktree is marked as a copy" said "shadow push: $h/app-wt-1/.agents/skills/push (copy: worktree of $h/app)"
+check "a repository under the scan root is checked" said "shadow push: $(tilde "$h/app/.claude/skills/push")"
+check "a worktree is marked as a copy" said "shadow push: $(tilde "$h/app-wt-1/.agents/skills/push") (copy: worktree of $(tilde "$h/app"))"
 check "a folder that is not a repository is not scanned" sh -c "! grep -q 'shadow tdd' '$scratch/out'"
 install --only tdd --project "$h/notes" || true
-check "--project adds a folder outside the scan" said "shadow tdd: $h/notes/.claude/skills/tdd"
+check "--project adds a folder outside the scan" said "shadow tdd: $(tilde "$h/notes/.claude/skills/tdd")"
 printf '# frozen\n%s\n' "$h/app" > "$MASTACK_CONFIG/ignore"
 check "an ignored repository does not hold a skill back" install --only push
 check "an ignored repository is not reported" sh -c "! grep -q 'app/.claude' '$scratch/out'"
@@ -116,7 +117,7 @@ check "a worktree of an ignored repository is skipped too" sh -c "! grep -q 'app
 git init -q "$h/other"
 mkdir -p "$h/other/.claude/skills/push"
 install --only push || true
-check "a repository not in the ignore list is still checked" said "shadow push: $h/other/.claude/skills/push"
+check "a repository not in the ignore list is still checked" said "shadow push: $(tilde "$h/other/.claude/skills/push")"
 rm "$MASTACK_CONFIG/ignore"
 
 # A project retires its orchestration fork after wiring project facts.
@@ -130,8 +131,8 @@ check "a project orchestration fork holds both agent targets" sh -c "
   '$root/bin/install' --target '$t' --target '$orchestration_target' --project '$p' --only orchestrate >'$scratch/out' 2>&1
   [ \$? -eq 1 ] && [ ! -e '$t/orchestrate' ] && [ ! -e '$orchestration_target/orchestrate' ]"
 check "both project skill locations are reported" sh -c "
-  grep -qF '$p/.agents/skills/orchestrate' '$scratch/out' &&
-  grep -qF '$p/.claude/skills/orchestrate' '$scratch/out'"
+  grep -qF '$(tilde "$p/.agents/skills/orchestrate")' '$scratch/out' &&
+  grep -qF '$(tilde "$p/.claude/skills/orchestrate")' '$scratch/out'"
 mkdir -p "$p/docs/agents"
 printf '# Orchestration\n\n## Implementer brief\n\nProject report additions live here.\n' > "$p/docs/agents/orchestration.md"
 rm "$p/.claude/skills/orchestrate"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import time
@@ -33,12 +34,20 @@ class PgrepSelfMatchTests(HookCase):
         bracketed = f"[{marker[0]}]{marker[1:]}"
 
         def found(text, pattern):
-            loop = subprocess.Popen(["/bin/sh", "-c", f"sleep 30; : {text}"], start_new_session=True)
-            self.addCleanup(lambda: (loop.kill(), loop.wait()))
+            loop = subprocess.Popen(["/bin/sh", "-c", f"sleep 30; : {text}"], start_new_session=True,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            def cleanup():
+                try:
+                    os.killpg(loop.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                loop.wait()
+
+            self.addCleanup(cleanup)
             time.sleep(0.2)
             hits = subprocess.run(["pgrep", "-f", pattern], capture_output=True, text=True).stdout.split()
-            loop.kill()
-            loop.wait()
+            cleanup()
             return str(loop.pid) in hits
 
         self.assertTrue(found(marker, marker))

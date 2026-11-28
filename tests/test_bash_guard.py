@@ -152,6 +152,20 @@ class BashGuardTests(HookCase):
     def test_unreadable_or_empty_input_passes(self):
         self.assertFailsOpen("bash_guard.py")
 
+    def test_subprocess_cli_json_envelope_smoke(self):
+        output = self.run_hook_subprocess("bash_guard.py", {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                                            "tool_input": {"command": "git stash"},
+                                                            "cwd": str(self.project)})
+        self.assertIn("[stash]", self.denied(output))
+        self.assertEqual(output["hookSpecificOutput"]["hookEventName"], "PreToolUse")
+
+    def test_linux_bash_skips_darwin_only_checks_but_keeps_docker_kill_guard(self):
+        self.env.update(MASTACK_PLATFORM="linux", MASTACK_SHELL="/bin/bash")
+        self.assertIsNone(self.bash("bash_guard.py", "timeout 5 echo ok", "{home}/app"))
+        self.assertIsNone(self.bash("bash_guard.py", "cat -A file.txt", "{home}/app"))
+        self.assertIsNone(self.bash("bash_guard.py", "for x in $var; do echo $x; done", "{home}/app"))
+        self.assertIn("docker-desktop denied", self.denied(self.bash("bash_guard.py", "pkill -f docker", "{home}/app")))
+
 
 if __name__ == "__main__":
     unittest.main()

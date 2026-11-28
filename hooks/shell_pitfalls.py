@@ -7,6 +7,7 @@ the raw command, quoted text included, at the start of a line or after a separat
 """
 from __future__ import annotations
 
+import os
 import re
 import sys
 
@@ -24,6 +25,8 @@ PITFALLS = (
 
 
 def check(data: dict):
+    if (os.environ.get("MASTACK_PLATFORM") or sys.platform) != "darwin":
+        return None
     command = hook_io.command_of(data)
     if not command:
         return None

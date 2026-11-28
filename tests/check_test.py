@@ -96,7 +96,12 @@ class CommitMessageTests(unittest.TestCase):
 
     def test_history(self):
         cases = [("feat: x\n\nCloses #10", 0), ("fix: y\n\nFixes #3\nRefs #4", 0),  # check:allow (fixture issue refs)
-                 ("feat: x\n\nsee #10 for why", 1), ("feat: x\n\nCloses other/repo#10", 1)]  # check:allow (fixture issue refs)
+                 ("fix(hooks): green gate (Fixes #38)", 0),  # check:allow (fixture issue ref)
+                 ("feat: x\n\nsee #10 for why", 1), ("feat: x\n\nCloses other/repo#10", 1),  # check:allow (fixture issue refs)
+                 ("fix: leak (Fixes #38) /Users/someone/secret", 1),  # check:allow (fixture leak)
+                 ("fix: leak (Fixes #38) ghp_0123456789abcdefghij", 1),  # check:allow (fixture leak)
+                 ("fix: leak (Fixes #38) other/repo#9", 1),  # check:allow (fixture leak)
+                 ("fix: leak (Fixes #38) see #9", 1)]  # check:allow (fixture leak)
         for message, code in cases:
             with self.subTest(message=message), tempfile.TemporaryDirectory(prefix="mastack-msg-") as temporary:
                 result = self.check(self.repo(temporary, [message], pushed=1), "--history")

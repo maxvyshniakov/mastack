@@ -30,6 +30,11 @@ class ShellPitfallsTests(HookCase):
             with self.subTest(case["name"]):
                 self.assertIsNone(self.decide(case["command"]))
 
+    def test_non_darwin_platform_is_a_no_op(self):
+        self.env["MASTACK_PLATFORM"] = "linux"
+        self.assertIsNone(self.decide("timeout 5 echo hi"))
+        self.assertIsNone(self.decide("cat -A notes.txt"))
+
     def test_unreadable_or_empty_input_passes(self):
         self.assertFailsOpen("shell_pitfalls.py")
 
