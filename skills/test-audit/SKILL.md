@@ -69,5 +69,7 @@ Also list what is already done well, so a fix does not remove it.
   down, and a deliberate exception carries a marked reason on the line. A new
   warning nobody must fix stops being read.
 
-Each finding is a hypothesis until its ticket reproduces it; owner rules or
-data (deleting a conversion, a perf budget) go to the owner as questions.
+Each finding is a hypothesis until its ticket reproduces it; tag audit-created
+tracker issues with the `audit` label (create the label if missing), and send
+owner rules or data (deleting a conversion, a perf budget) to the owner as
+questions.

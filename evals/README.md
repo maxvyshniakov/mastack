@@ -18,11 +18,12 @@ The runner covers 6 skills (`browser-verify`, `commit`, `deps-update`,
 `orchestrate`, `push`, `rate`). It links every mastack skill (except the target
 skill under `--without-skill`) into the scratch repository's `.claude/skills`
 and `.agents/skills`, and runs Claude with project settings only, so user-level
-hooks and skills do not decide the result. Permissions stay narrow: Claude runs
+hooks and skills do not decide the result. Execution mode per harness: Claude runs
 in auto mode with file tools, Git and the fixture's scripts allowed up front and
 everything else judged by the auto-mode classifier; Codex runs in its
 workspace-write sandbox limited to the scratch directory; Antigravity (`agy`)
-runs in the scratch directory with `--add-dir`. Denied tool calls are printed
+has no headless auto-mode classifier and runs in the scratch directory with
+`--dangerously-skip-permissions` and `--add-dir`. Denied tool calls are printed
 under the scenario, since an agent that hits one usually stops and asks. It
 prints `PASS` or `FAIL` per assertion and keeps the scratch directory of a
 failed scenario (`agent.log`, `out.txt`, `log/`, `repo/`).

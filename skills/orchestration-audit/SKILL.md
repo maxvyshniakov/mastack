@@ -20,26 +20,27 @@ before writing audit findings.
 
 ## Collect
 
-1. Run `tokenfather report` for the target window and the prior week:
+1. Run `tokenfather report` with `--json` for the target window and the prior week:
 
    ```bash
-   tokenfather report --since <ISO-8601-start> [--until <ISO-8601-end>] [--project <name>] [--json]
+   tokenfather report --since <ISO-8601-start> [--until <ISO-8601-end>] [--project <name>] --json
    ```
 
-   Flag any model falling back to `[pricing.default]` in `models.toml`.
+   Flag any model in `health.default_priced_models` falling back to `[pricing.default]` in `models.toml`.
 2. Pull lane, check, and review aggregates:
 
    ```bash
    lanefather stats --json [--days <N>] [--lane <id>]
    ```
 
-3. **Preflight producer `health` blocks first** (`tokenfather report --json`
-   `health`, `lanefather stats --json` `health`). If a telemetry pipe is broken
-   or yields zero data because of missing config/logs, halt and repair the pipe
-   before analyzing empty metrics. Always report partial-coverage shares
-   alongside conclusions (`unattributed_lane_wu_share`,
-   `unknown_cache_miss_share`, `promoted_without_finished_review_share`,
-   `unreadable_review_answers`).
+3. **Check producer `health` blocks before analyzing metrics** (`tokenfather report --json`
+   `health`, `lanefather stats --json` `health`). If totals are zero because of a
+   broken telemetry pipe or missing logs/config, halt and repair the pipe before
+   analyzing empty metrics; if an older installed `fathers` build omits `health`
+   on non-empty totals, note `health unavailable (update fathers)`. Always report
+   partial-coverage shares alongside conclusions (`unattributed_wu_pct`,
+   `unknown_cache_miss_pct`, `unknown_cache_miss_wu_pct`,
+   `promoted_without_finished_review_share`, `unreadable_review_answers`).
 4. Note machine vs quota limits (Slotfather slot contention and load vs provider
    rate-limit hits).
 

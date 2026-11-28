@@ -19,9 +19,11 @@ Start with the **friction journal**, then inspect the rest with a read-only
   (separates `large-bash-output` noise by default; `--include-tool-noise` ranks
   it inline) or `repo-kit friction report --package <name> --since <period>`.
   **Preflight the `health` block first**: halt and repair broken zero-data
-  telemetry pipes (missing/malformed `friction.json`, stale `last_scan`,
-  unwired hooks) before analyzing empty metrics, and explicitly report
-  partial-coverage gaps (missing `repo`/`.d.ts` paths) alongside conclusions.
+  telemetry pipes (missing/malformed `friction.json`, stale `last_scan`; also
+  verify `hooks/friction_hook.py` is registered in `~/.claude/settings.json`
+  when live `mastack-hook` events are absent) before analyzing empty metrics,
+  and explicitly report partial-coverage gaps (missing `repo`/`.d.ts` paths)
+  alongside conclusions.
   Include coworkers' `repo-kit friction export` bundles. Follow each event's
   `why`, file and session into transcripts only where needed.
 - **Lint baselines**: structured entries (`category`, `component`, `remove`)

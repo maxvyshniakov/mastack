@@ -16,19 +16,21 @@
   `models.toml`, `bin/role`, `bin/install`:
   - Simplified model routing to two active families (`anthropic`, `google`) on
     `schema = 1`, retiring `sol` / `codex` (`codex app-server` RPC quota
-    polling, `codex-limit.json`, `when.limit`, `tests/fake_codex.py`); added
+    polling, `codex-limit.json`, `when.limit`, `tests/fake_codex.py`, while
+    keeping `"quotas": {}` in `bin/role --json` with zero subprocesses); added
     `active_families` and economy-role `forbid_models` load-time validation,
     provider warm/reset metadata (`reset_context_tokens`,
     `max_turns_before_handoff`), `specify`/`critique` roles, `bin/role --pair`,
     and zero-subprocess `codex_credits` denial (including `pnpm dlx`/`bunx`,
-    with scoped `MASTACK_ALLOW_CREDITS=1`).
+    with inline-scoped `MASTACK_ALLOW_CREDITS=1`).
   - Lifted shared shell AST command/pipeline traversal (`walk_pipelines`,
     `walk_commands`, `shell_script`) into `hooks/shell.py` across
     `release_guard`, `codex_credits`, `simctl_boot`, `slot_label`, and
     `docker_desktop`.
   - Removed cross-harness PATH shims (`bin/install-shims`, `bin/shim-exec`,
     `tests/test_shims.py`) and added idempotent legacy `# mastack-shim` cleanup
-    in `bin/install`.
+    in `bin/install` (run `bin/install` after pulling if you previously
+    installed shims onto `PATH`).
 - `bin/check`, `hooks/hook_io.py`, `hooks/shell_pitfalls.py`,
   `hooks/docker_desktop.py`, `hooks/zsh_word_split.py`, `tests/`: exempted
   inline own-issue closing/reference keywords in commit messages without

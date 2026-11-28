@@ -396,11 +396,12 @@ cannot drop a deny already found.
   is written in the state directory (default `$XDG_STATE_HOME/mastack`). Hooks
   catch agent mistakes; they are not a sandbox, and a script file can bypass
   them.
-- **Harness scope boundary.** `PreToolUse` Bash hooks (and `Agent`,
-  `PostToolUse`, and `lifecycle` hooks) run in **Claude Code only**. Antigravity
-  and T3 Code sessions rely on isolated worktrees and repository Git hooks (such
-  as `lanefather` / `package-kit` `reference-transaction`) rather than
-  `bash_guard`.
+- **Harness scope boundary.** Claude Code hooks (`PreToolUse`, `PostToolUse`,
+  and `lifecycle`) run in **Claude-backed sessions** (standalone Claude Code and
+  Claude-backed T3 Code threads). Non-Claude harnesses (Antigravity `agy` and
+  Antigravity-backed T3 Code threads) do not run Claude Code hooks and instead
+  rely on isolated worktrees and repository Git hooks (such as `lanefather` /
+  `package-kit` `reference-transaction`).
 - **Codex** (0.165) has `PreToolUse` hooks with the same JSON contract
   (`hooks` feature, `hooks.json` or `[hooks]` in `config.toml`), but each hook
   must be trusted in `/hooks` before it runs and its shell tool's matcher name
@@ -415,9 +416,10 @@ JSONL file, `$XDG_STATE_HOME/friction/events.jsonl` (repo-kit's friction
 schema; `bin/friction report` ranks it with `large-bash-output` noise separated
 by default — pass `--include-tool-noise` to include it inline — and
 `repo-kit friction export` writes a redacted bundle to share), so
-`friction-audit` starts from counts. Which packages count lives in
+`friction-audit` starts from counts. Package-specific `type-error` matching uses
 `~/.config/mastack/friction.json` (`$MASTACK_CONFIG`; see
-`hooks/friction_journal.py`). Without it nothing is logged;
+`hooks/friction_journal.py`), while oversized Bash output (`large-bash-output`
+over 8K) is recorded even before `friction.json` exists;
 `FRICTION_JOURNAL=off` turns every writer off. Nothing goes over the network.
 The format comes from `hooks/friction-contract.json`, a pinned copy of
 repo-kit's `friction-contract.json` (`FRICTION_CONTRACT_SHA256`); to follow a
@@ -429,12 +431,13 @@ new repo-kit format, copy that file and update the hash.
                                    "types": ["~/ui-kit/dist/index.d.ts"] } } }
 ```
 
-- **Type errors as they happen**: with the file present, `bin/install`
-  registers `hooks/friction_hook.py` as a `PostToolUse` hook for Bash. It logs
-  a TypeScript error from a command's output when the message names a module
-  under a scope, or a type or component the erroring file imports from a
-  configured package; ordinary type errors and errors inside a package's own
-  repository never count. It never prints or blocks.
+- **As commands run (`PostToolUse`)**: `bin/install` registers
+  `hooks/friction_hook.py` as a `PostToolUse` hook for Bash (unless `--skip
+  hooks`). It logs `large-bash-output` events over 8K and, when `friction.json`
+  configures packages, TypeScript errors whose message names a module under a
+  scope or a type/component the erroring file imports from a configured package;
+  ordinary type errors and errors inside a package's own repository never count.
+  It never prints or blocks.
 - **`/friction <text>`** (`skills/friction`) logs the owner's correction with
   the project and session.
 - **Ordinary sessions**: `bin/friction scan` reads new Claude Code transcripts,

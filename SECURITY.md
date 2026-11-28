@@ -16,9 +16,12 @@ Read these before installing; they are short.
 - **Skills** are Markdown instructions. They run nothing by themselves; your
   agent decides what to execute, under its own permission settings. Skills
   bundle helper scripts or symlinks under `skills/*/scripts/`: `role`
-  (`bin/role`), `friction` (`bin/friction`), `lane-receipt`
-  (`bin/lane-receipt`), `quiet-cap` (`bin/quiet-cap`), `friction/scripts/log.py`,
-  and `video-feedback/scripts/transcribe_video_feedback.py` (runs `ffmpeg` and a
+  (`bin/role`), `friction` (`bin/friction`: `init` walks `$MASTACK_SCAN_ROOT`
+  or `~` for workspace packages; `scan` reads local Claude, Codex, and T3 /
+  Antigravity transcripts and indexes owner messages into `owner-turns.jsonl`),
+  `lane-receipt` (`bin/lane-receipt`), `quiet-cap` (`bin/quiet-cap`),
+  `friction/scripts/log.py`, and
+  `video-feedback/scripts/transcribe_video_feedback.py` (runs `ffmpeg` and a
   local Whisper on a file you name) with its test.
 - **`bin/install`** creates symlinks in `~/.claude/skills`, `~/.agents/skills`,
   and (when `~/.gemini/config` exists) `~/.gemini/config/skills` (or `--target`),
@@ -29,9 +32,10 @@ Read these before installing; they are short.
   `hooks/bash_guard.py` on `PreToolUse[Bash]`, `hooks/agent_role.py` on
   `PreToolUse[Agent]`, `hooks/friction_hook.py` on `PostToolUse[Bash]` (logs
   oversized Bash output and, when `friction.json` exists, TypeScript errors),
-  and configured `lifecycle` handlers (`hooks/lifecycle.py`). On first install
-  without `friction.json`, it also runs `bin/friction init --if-found --quiet`.
-  `--dry-run` shows all of it first.
+  and configured `lifecycle` handlers (`hooks/lifecycle.py`). `--dry-run` shows
+  link, shim-cleanup, and hook changes without writing anything. On a live
+  install without `friction.json`, it also runs `bin/friction init --if-found --quiet`
+  (skipped under `--dry-run`).
 - **The Bash hook** (`hooks/bash_guard.py`) receives every Bash command your
   Claude Code agent is about to run. It parses the text and never executes it.
   To decide, it may run `git rev-parse` in a directory the command names,
@@ -42,14 +46,19 @@ Read these before installing; they are short.
   explicit exceptions in `release_guard`: it **fails closed** on
   release-matching commands and performs **one read-only network call**
   (`git ls-remote origin`) when evaluating `release_standing`.
-- **Harness scope boundary:** `PreToolUse` Bash hooks (along with `Agent`,
-  `PostToolUse`, and `lifecycle` hooks) run in **Claude Code only**. Antigravity
-  and T3 Code sessions rely on isolated worktrees and repository Git hooks (such
-  as `lanefather` / `package-kit` `reference-transaction`) rather than
-  `bash_guard`.
+- **Harness scope boundary:** Claude Code hooks (`PreToolUse`, `PostToolUse`,
+  and `lifecycle`) run in **Claude-backed sessions** (standalone Claude Code and
+  Claude-backed T3 Code threads). Non-Claude harnesses (Antigravity `agy` and
+  Antigravity-backed T3 Code threads) do not run Claude Code hooks and instead
+  rely on isolated worktrees and repository Git hooks (such as `lanefather` /
+  `package-kit` `reference-transaction`).
 - **`bin/eval`** starts real Claude Code, Antigravity (`agy`), or Codex sessions
-  in scratch directories under the system temp directory, with narrow
-  permissions (see [evals/README.md](evals/README.md)). It spends tokens.
+  in scratch directories under the system temp directory (see
+  [evals/README.md](evals/README.md)): Claude runs in `--permission-mode auto`
+  with an allow-list of file, Git, and fixture commands; Codex runs in its
+  `workspace-write` sandbox limited to the scratch directory; Antigravity (`agy`)
+  has no headless auto-classifier and runs with `--dangerously-skip-permissions`
+  and `--add-dir` in the scratch directory. It spends tokens.
 
 The hooks are guardrails against an agent's mistakes, not a security boundary:
 a determined agent can avoid them, for example by writing the command into a

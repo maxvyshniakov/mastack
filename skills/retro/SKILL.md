@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Use after something went wrong in a session, or when asked for a retro. Turns mistakes into hooks, checks or reviewer rules.
+description: Use after something went wrong in a session, for periodic cross-session review of audit tickets and escaped failures, or when asked for a retro. Turns mistakes into hooks, checks or reviewer rules.
 ---
 
 # Retro
