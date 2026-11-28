@@ -17,15 +17,15 @@ Which packages count comes from `$MASTACK_CONFIG/friction.json` (default `~/.con
       "scopes": ["@scope/"],                          module prefixes whose type errors count
       "packages": {
         "@scope/ui-kit": {
+          "repo": "~/ui-kit",                         package's own repository root (excluded from consumer friction)
           "aliases": ["UI Kit"],                      how people name it in prose (its last segment counts too)
           "types": ["~/ui-kit/dist/index.d.ts"]       declaration files whose exports are its component names
         }
-      },
-      "vendored": [ ... ]                             copies for `bin/friction vendor` (see there)
+      }
     }
 
-Without the file, no package is configured, so package-specific events (type errors, scans, vendored patches)
-are skipped; tool-level notes such as `large-bash-output` still record unless `FRICTION_JOURNAL=off`.
+Without the file, no package is configured, so package-specific events (type errors) are skipped;
+tool-level notes such as `large-bash-output` still record unless `FRICTION_JOURNAL=off`.
 """
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ _JS_TIME = re.compile(r"\d{4}-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d)(?:\.(\d+))?)
 
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # tsc: `src/a.tsx(12,5): error TS2322: ...` and the pretty `src/a.tsx:12:5 - error TS2322: ...`.
-TS_ERROR = re.compile(r"^[ \t]*(?P<file>[^\s:()'\"][^:()'\"]*?)(?:\((?P<line>\d+),\d+\)|:(?P<line2>\d+):\d+)"
+TS_ERROR = re.compile(r"^[ \t]*(?P<file>[^\s:()'\"][^:()'\"\r\n]*?)(?:\((?P<line>\d+),\d+\)|:(?P<line2>\d+):\d+)"
                       r"[ \t]*:?[ \t]*(?:-[ \t]*)?error[ \t]+(?P<code>TS\d{4,5})[ \t]*:[ \t]*(?P<message>.+)$", re.M)
 SPECIFIER = re.compile(r"['\"](@[\w.-]+/[\w.-]+)(/[\w./-]*)?['\"]")
 EXPORT_MEMBER = re.compile(r"(?:no exported member(?: named)?|has no default export) '([\w$]+)'")
@@ -358,17 +358,79 @@ def _base(name: str) -> str:
     return name
 
 
+def _is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
+def _canonical_repo_root(path) -> Path | None:
+    """Resolved main repository root for `path` (unwrapping linked git worktrees), or None."""
+    root = project_root(path)
+    if root is None:
+        return None
+    git = root / ".git"
+    if _is_file(git):
+        try:
+            match = re.search(r"^gitdir:\s*(.+)$", git.read_text(encoding="utf-8", errors="replace"), re.M)
+        except OSError:
+            match = None
+        if match:
+            gitdir = (root / match.group(1).strip()).resolve()
+            marker = f"{os.sep}.git{os.sep}worktrees{os.sep}"
+            text = str(gitdir)
+            if marker in text:
+                return Path(text.split(marker)[0]).resolve()
+    try:
+        return root.resolve()
+    except OSError:
+        return root
+
+
+def _package_repo_roots(config: dict) -> dict[str, set[Path]]:
+    """Map each configured package to the canonical repo root(s) that own it."""
+    roots: dict[str, set[Path]] = {}
+    for pkg_name, spec in packages(config).items():
+        found: set[Path] = set()
+        repo = spec.get("repo")
+        if isinstance(repo, str) and repo.strip():
+            p = Path(repo).expanduser()
+            canon = _canonical_repo_root(p)
+            if canon is not None:
+                found.add(canon)
+            else:
+                try:
+                    found.add(p.resolve())
+                except OSError:
+                    pass
+        else:
+            types = spec.get("types", [])
+            for entry in [types] if isinstance(types, str) else types if isinstance(types, list) else []:
+                if not isinstance(entry, str) or not entry.strip():
+                    continue
+                canon = _canonical_repo_root(Path(entry).expanduser().parent)
+                if canon is not None:
+                    found.add(canon)
+        if found:
+            roots[pkg_name] = found
+    return roots
+
+
 def type_errors(text: str, cwd, config: dict, *, session=None, source: str, ts: str | None = None,
                 read_files: bool = True) -> list[dict]:
     """Events for the TypeScript errors in tool output that are about a configured package.
 
     An error counts when its message names a module under a configured scope, or names a type or component
     (`ButtonProps`, `CollapsibleTrigger`) that the erroring file imports from a configured package. Ordinary
-    application type errors never count. Each event's `why` says which held."""
+    application type errors and errors inside the package's own repository never count. Each event's `why` says
+    which held."""
     if "error TS" not in text or not scopes(config):
         return []
     text = ANSI.sub("", text)
     project, root = project_name(cwd), project_root(cwd)
+    cwd_repo = _canonical_repo_root(cwd)
+    own_repos = _package_repo_roots(config)
     events, seen = [], set()
     for match in TS_ERROR.finditer(text):
         code, message, file = match.group("code"), match.group("message").strip(), match.group("file").strip()
@@ -385,7 +447,7 @@ def type_errors(text: str, cwd, config: dict, *, session=None, source: str, ts: 
                 break
         if not package and read_files:
             candidates = [Path(cwd or ".") / file] + ([root / file] if root else [])
-            source_file = next((c for c in candidates if c.is_file()), None)
+            source_file = next((c for c in candidates if _is_file(c)), None)
             imported = _imports(source_file, config) if source_file else {}
             for name in PASCAL.findall(full):
                 for candidate in (name, _base(name)):
@@ -396,6 +458,8 @@ def type_errors(text: str, cwd, config: dict, *, session=None, source: str, ts: 
                 if package:
                     break
         if not package:
+            continue
+        if cwd_repo is not None and cwd_repo in own_repos.get(package, ()):
             continue
         relative = file
         if root and Path(file).is_absolute():

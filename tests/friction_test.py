@@ -126,6 +126,79 @@ class TypeErrorTests(FrictionCase):
     def test_without_settings_nothing_counts(self):
         self.assertEqual(friction_journal.type_errors(TSC_OUTPUT, self.app, {}, source="test"), [])
 
+    def test_multiline_output_and_overlong_paths_never_crash_type_errors(self):
+        # 10+ lines (>300 bytes) before a `:line:col - error TS...` line must not glue lines into `file`
+        # or raise OSError(ENAMETOOLONG) on Path.is_file().
+        preamble = "\n".join(f"test runner line {i} " + ("x" * 40) for i in range(12))
+        multiline = (
+            f"{preamble}\n"
+            "  src/panel.tsx:4:10 - error TS2322: Type '{ asChild: true; }' is not assignable "
+            "to type 'IntrinsicAttributes & CollapsibleTriggerProps'.\n"
+            f"{'a' * 300}.tsx(1,1): error TS2322: Type 'string' is not assignable to type 'CollapsibleTriggerProps'.\n"
+        )
+        found = friction_journal.type_errors(multiline, self.app, self.config_data(), session="s1", source="test")
+        self.assertEqual([(e["rule"], e["component"], e["file"]) for e in found],
+                         [("TS2322", "CollapsibleTrigger", "src/panel.tsx")])
+
+    def test_type_errors_excludes_packages_own_repo_and_monorepo_subdirs(self):
+        # Monorepo holding @acme/ui-kit
+        kit_repo = self.home / "ui-kit-repo"
+        (kit_repo / ".git").mkdir(parents=True)
+        kit_pkg = kit_repo / "packages" / "ui-kit"
+        (kit_pkg / "src").mkdir(parents=True)
+        (kit_pkg / "dist").mkdir(parents=True)
+        dts = kit_pkg / "dist" / "index.d.ts"
+        dts.write_text(DECLARATIONS)
+        (kit_pkg / "src" / "demo.tsx").write_text('import { CollapsibleTrigger } from "@acme/ui-kit";\n')
+
+        # 1. Explicit `repo` in config excludes both repo root and monorepo subdir.
+        cfg_explicit = {
+            "scopes": ["@acme/"],
+            "packages": {"@acme/ui-kit": {"repo": str(kit_repo), "types": [str(dts)]}},
+        }
+        self.assertEqual(friction_journal.type_errors(TSC_OUTPUT, kit_repo, cfg_explicit, source="test"), [])
+        self.assertEqual(friction_journal.type_errors(TSC_OUTPUT, kit_pkg, cfg_explicit, source="test"), [])
+
+        # Linked worktree of kit_repo is also excluded.
+        wt = self.home / "ui-kit-lane"
+        wt.mkdir()
+        (kit_repo / ".git" / "worktrees" / "lane").mkdir(parents=True)
+        (wt / ".git").write_text(f"gitdir: {kit_repo / '.git' / 'worktrees' / 'lane'}\n")
+        self.assertEqual(friction_journal.type_errors(TSC_OUTPUT, wt, cfg_explicit, source="test"), [])
+
+        # 2. Fallback via `types` path when `repo` is omitted still excludes own repo.
+        cfg_fallback = {
+            "scopes": ["@acme/"],
+            "packages": {"@acme/ui-kit": {"types": [str(dts)]}},
+        }
+        self.assertEqual(friction_journal.type_errors(TSC_OUTPUT, kit_pkg, cfg_fallback, source="test"), [])
+
+        # 3. Consumer repo (`self.app`) importing @acme/ui-kit is STILL logged.
+        consumer_found = friction_journal.type_errors(TSC_OUTPUT, self.app, cfg_explicit, source="test")
+        self.assertEqual([(e["rule"], e["component"]) for e in consumer_found],
+                         [("TS2322", "CollapsibleTrigger"), ("TS2724", "Bell")])
+
+    def test_hook_isolates_type_errors_failure_so_large_bash_output_is_preserved(self):
+        import friction_hook
+        big = ("x" * (friction_journal.LARGE_OUTPUT_THRESHOLD + 200)) + "\nsrc/a.tsx:1:1 - error TS2322: bad\n"
+        payload = json.dumps({
+            "hook_event_name": "PostToolUse", "tool_name": "Bash", "session_id": "sess-iso",
+            "cwd": str(self.app), "tool_input": {"command": "bunx tsc --noEmit"},
+            "tool_response": {"stdout": big, "stderr": ""},
+        })
+        env_patch = {
+            "FRICTION_JOURNAL": str(self.journal),
+            "MASTACK_CONFIG": str(self.config),
+            "MASTACK_HOOK_STATE": str(self.tmp / "hook-state"),
+        }
+        with mock.patch.dict(os.environ, env_patch), \
+                mock.patch.object(sys, "stdin", mock.Mock(read=lambda: payload)), \
+                mock.patch.object(friction_journal, "type_errors", side_effect=RuntimeError("boom")):
+            self.assertEqual(friction_hook.main(), 0)
+        events = self.events()
+        self.assertEqual([(e["kind"], e["rule"], e["component"]) for e in events],
+                         [("note", "large-bash-output", "bunx")])
+
     def run_hook(self, payload) -> subprocess.CompletedProcess:
         stdin = payload if isinstance(payload, str) else json.dumps(payload)
         return subprocess.run([sys.executable, str(HOOKS / "friction_hook.py")], input=stdin, capture_output=True,
@@ -355,27 +428,33 @@ class ScanTests(FrictionCase):
         ]
         (self.codex / "2026" / "11" / "10" / "rollout-cx-1.jsonl").write_text("\n".join(json.dumps(c) for c in codex) + "\n")
 
-    def test_scan_flags_corrections_type_errors_reverts_and_admissions_with_reasons_once(self):
+    def test_scan_flags_type_errors_and_indexes_owner_turns_without_prose_or_edit_detectors(self):
         dry = self.run_friction("scan", "--dry-run")
         self.assertEqual(self.events(), [], "a dry run writes nothing")
-        self.assertIn("owner-correction", dry.stdout)
+        self.assertIn("type-error", dry.stdout)
+        self.assertNotIn("owner-correction", dry.stdout)
+        self.assertNotIn("misuse", dry.stdout)
         self.run_friction("scan")
         events = self.events()
         summary = sorted((e["kind"], e["component"], e["session"]) for e in events)
         self.assertEqual(summary, sorted([
             ("type-error", "CollapsibleTrigger", "s1"), ("type-error", "Bell", "s1"),
-            ("misuse", "CollapsibleTrigger", "s1"), ("misuse", "ItemDescription", "s1"),
-            ("owner-correction", "CollapsibleTrigger", "s1"), ("owner-correction", "ItemBody", "cx-1"),
         ]), json.dumps(events, indent=1))
         for item in events:
             self.assertEqual(list(item), SCHEMA_FIELDS)
             self.assertTrue(item["why"], item)
             self.assertEqual(item["source"], "mastack-scan")
             self.assertEqual(item["project"], "app")
-        revert = next(e for e in events if e["kind"] == "misuse" and e["component"] == "CollapsibleTrigger")
-        self.assertIn("removed CollapsibleTrigger", revert["why"])
-        correction = next(e for e in events if e["kind"] == "owner-correction" and e["session"] == "s1")
-        self.assertIn("instead", correction["why"])
+        # owner-turns.jsonl is still indexed from human turns.
+        turns = [json.loads(l) for l in (self.tmp / "hook-state" / "owner-turns.jsonl").read_text().splitlines() if l]
+        self.assertTrue(any("Add a collapsible settings panel" in t["text"] for t in turns))
+        self.assertTrue(any("Not like that: there is already" in t["text"] for t in turns))
+        # Dead carry-over context ("agent", "errors") is not persisted in friction-scan.json.
+        scan_state = json.loads((self.tmp / "state" / "mastack" / "friction-scan.json").read_text())
+        for entry in scan_state.get("files", {}).values():
+            ctx = entry.get("context") or {}
+            self.assertNotIn("agent", ctx)
+            self.assertNotIn("errors", ctx)
         self.run_friction("scan")
         self.assertEqual(len(self.events()), len(events), "a second run reads only new lines")
 
@@ -516,22 +595,26 @@ class InitTests(FrictionCase):
         self.assertEqual(cfg["scopes"], ["@acme/"])
         self.assertEqual(cfg["packages"]["@acme/kit-a"]["aliases"], ["Kit A"])
         self.assertEqual(cfg["packages"]["@acme/kit-a"]["types"], ["~/ws/kit-a/packages/kit-a/dist/index.d.ts"])
+        self.assertEqual(cfg["packages"]["@acme/kit-a"]["repo"], "~/ws/kit-a")
         self.assertEqual(cfg["packages"]["@acme/grid-b"]["types"], ["~/ws/grid-b/packages/grid-b/dist/index.d.ts"])
+        self.assertNotIn("repo", cfg["packages"]["@acme/grid-b"])
 
         # User customizations & sources survive a repeat init.
         cfg["packages"]["@acme/kit-a"]["aliases"] = ["Custom Kit"]
         cfg["sources"] = {"t3": "/custom/t3"}
+        cfg["vendored"] = [{"path": "~/old"}]
         (self.config / "friction.json").write_text(json.dumps(cfg))
         self.run_friction("init", "--workspace", str(ws))
         after = self.config_data()
         self.assertEqual(after["packages"]["@acme/kit-a"]["aliases"], ["Custom Kit"])
         self.assertEqual(after["sources"], {"t3": "/custom/t3"})
 
-        # --force resets discovered package entries while keeping sources.
+        # --force resets discovered package entries while keeping sources (and dropping dead vendored).
         self.run_friction("init", "--workspace", str(ws), "--force")
         forced = self.config_data()
         self.assertEqual(forced["packages"]["@acme/kit-a"]["aliases"], ["Kit A"])
         self.assertEqual(forced["sources"], {"t3": "/custom/t3"})
+        self.assertNotIn("vendored", forced)
 
     def test_init_refuses_malformed_existing_friction_json_without_force(self):
         cfg_file = self.config / "friction.json"
@@ -548,66 +631,10 @@ class InitTests(FrictionCase):
         self.assertIn("packages", parsed)
 
 
-def git(cwd, *args) -> str:
-    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True,
-                          env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
-                               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}).stdout
-
-
-class VendorTests(FrictionCase):
-    def setUp(self):
-        super().setUp()
-        self.upstream = self.tmp / "upstream"
-        kit = self.upstream / "packages" / "kit"
-        (kit / "src" / "components").mkdir(parents=True)
-        (kit / "package.json").write_text('{"name": "@acme/ui-kit", "version": "1.0.0"}\n')
-        (kit / "src" / "components" / "button.tsx").write_text("export const Button = 1;\n")
-        (kit / "src" / "components" / "card.tsx").write_text("export const Card = 1;\n")
-        git(self.upstream, "init", "-q")
-        git(self.upstream, "add", ".")
-        git(self.upstream, "commit", "-q", "-m", "kit 1.0.0")
-        (kit / "src" / "components" / "card.tsx").write_text("export const Card = 2;\n")
-        (kit / "package.json").write_text('{"name": "@acme/ui-kit", "version": "1.1.0"}\n')
-        git(self.upstream, "commit", "-q", "-am", "kit 1.1.0")
-        self.copy = self.home / "shop" / "packages" / "ui-kit"
-        (self.copy / "src" / "components").mkdir(parents=True)
-        (self.copy / "dist").mkdir()
-        (self.copy / "package.json").write_text('{"name": "@shop/ui-kit", "version": "1.0.0"}\n')
-        (self.copy / "src" / "components" / "button.tsx").write_text("export const Button = 1;\nexport const extra = 2;\n")
-        (self.copy / "src" / "components" / "card.tsx").write_text("export const Card = 1;\n")
-        (self.copy / "src" / "components" / "frame-swap.tsx").write_text("export const FrameSwap = 1;\n")
-        (self.copy / "dist" / "index.js").write_text("built\n")
-        (self.home / "shop" / ".git").mkdir()
-        self.write_config({"vendored": [{"path": str(self.copy), "package": "@acme/ui-kit", "upstream": str(self.upstream),
-                                         "upstream_path": "packages/kit"}]})
-
-    def test_vendor_lists_local_patches_against_the_base_version_once(self):
-        out = self.run_friction("vendor")
-        events = self.events()
-        self.assertEqual(sorted((e["kind"], e["component"], e["file"]) for e in events), [
-            ("vendored-patch", "Button", "src/components/button.tsx"),
-            ("vendored-patch", "FrameSwap", "src/components/frame-swap.tsx")])
-        self.assertEqual({e["project"] for e in events}, {"shop"})
-        button = next(e for e in events if e["component"] == "Button")
-        self.assertIn("kit patched for app need", button["detail"])
-        self.assertIn("modified (+1 -0)", button["detail"])
-        self.assertIn("1.0.0", button["why"])
-        self.assertIn("2 patched files", out.stdout)
-        self.run_friction("vendor")
-        self.assertEqual(len(self.events()), 2, "an unchanged patch is not logged again")
-        (self.copy / "src" / "components" / "card.tsx").write_text("export const Card = 3;\n")
-        self.run_friction("vendor")
-        self.assertEqual([e["component"] for e in self.events()[2:]], ["Card"])
-
-    def test_scan_runs_vendor_once_a_week(self):
-        self.run_friction("scan")
-        self.assertEqual(sum(1 for e in self.events() if e["kind"] == "vendored-patch"), 2)
-        (self.copy / "src" / "components" / "card.tsx").write_text("export const Card = 3;\n")
-        self.run_friction("scan")
-        self.assertEqual(sum(1 for e in self.events() if e["kind"] == "vendored-patch"), 2, "not again within the week")
-
-
 class CommandTests(FrictionCase):
+    def test_vendor_subcommand_is_removed(self):
+        proc = self.run_friction("vendor", check=False)
+        self.assertEqual(proc.returncode, 2)
     def test_log_records_a_correction_with_project_and_session(self):
         self.env["CLAUDE_CODE_SESSION_ID"] = "sess-9"
         self.run_friction("log", "--package", "@acme/ui-kit", "--component", "Item", "Item clamps its description;",
@@ -728,6 +755,51 @@ class ReportTests(FrictionCase):
         out = self.run_friction("report").stdout
         self.assertIn("(no package friction events)", out)
         self.assertIn("large-bash-output: 1 events (cat 1)", out)
+
+    def test_report_health_reports_ok_and_flags_missing_config_missing_types_and_stale_scan(self):
+        from datetime import datetime, timedelta, timezone
+        state_file = self.tmp / "state" / "mastack" / "friction-scan.json"
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        fresh_ts = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        state_file.write_text(json.dumps({"last_scan": fresh_ts}))
+
+        # Healthy state
+        ok_data = json.loads(self.run_friction("report", "--json").stdout)
+        self.assertEqual(ok_data["health"], {
+            "ok": True,
+            "warnings": [],
+            "configured_packages": 1,
+            "missing_types": [],
+            "last_scan": fresh_ts,
+        })
+        self.assertNotIn("Health warnings:", self.run_friction("report").stdout)
+
+        # Missing .d.ts and stale (>7d) last_scan
+        missing_dts = str(self.tmp / "gone.d.ts")
+        stale_ts = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        state_file.write_text(json.dumps({"last_scan": stale_ts}))
+        (self.config / "friction.json").write_text(json.dumps({
+            "scopes": ["@acme/"],
+            "packages": {"@acme/ui-kit": {"types": [missing_dts]}},
+        }))
+        bad_data = json.loads(self.run_friction("report", "--json").stdout)
+        self.assertFalse(bad_data["health"]["ok"])
+        self.assertEqual(bad_data["health"]["missing_types"], [missing_dts])
+        self.assertEqual(bad_data["health"]["last_scan"], stale_ts)
+        self.assertEqual(len(bad_data["health"]["warnings"]), 2)
+        text_out = self.run_friction("report").stdout
+        self.assertIn("Health warnings:", text_out)
+        self.assertIn("missing", text_out.lower())
+        self.assertIn("stale", text_out.lower())
+
+        # Missing friction.json and missing last_scan
+        (self.config / "friction.json").unlink()
+        state_file.unlink()
+        empty_data = json.loads(self.run_friction("report", "--json").stdout)
+        self.assertFalse(empty_data["health"]["ok"])
+        self.assertEqual(empty_data["health"]["configured_packages"], 0)
+        self.assertIsNone(empty_data["health"]["last_scan"])
+        self.assertGreaterEqual(len(empty_data["health"]["warnings"]), 2)
 
 
 if __name__ == "__main__":

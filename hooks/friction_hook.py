@@ -55,9 +55,12 @@ def main() -> int:
             events.append(large)
         text = raw[-MAX_OUTPUT:]
         if "error TS" in text:
-            config = friction_journal.load_config()
-            events.extend(friction_journal.type_errors(text, data.get("cwd"), config, session=data.get("session_id"),
-                                                       source="mastack-hook"))
+            try:
+                config = friction_journal.load_config()
+                events.extend(friction_journal.type_errors(text, data.get("cwd"), config, session=data.get("session_id"),
+                                                           source="mastack-hook"))
+            except Exception:
+                pass
         if events:
             friction_journal.append(events)
     except Exception:  # an observer never breaks the session
