@@ -24,7 +24,11 @@ from here). Skip unset sources and report what was skipped.
 
 ## Report
 
-Four groups, most urgent first inside each:
+Start with the completion percentage of the active scope (`X% (done/total)` —
+closed/landed items out of all items in the current wave, milestone, spec, or
+named scope; omit only when there is no bounded scope).
+
+Then four groups, most urgent first inside each:
 
 - **Waiting on you**: decisions, approvals, reviews, owner checks. Each with the
   question and a recommended answer.
