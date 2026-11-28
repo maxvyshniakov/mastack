@@ -221,9 +221,10 @@ git clone https://github.com/maxvyshniakov/mastack ~/mastack
 `~/.agents/skills` where Codex does; `--target DIR` picks other directories.
 Links point at the checkout, so `git pull` updates every agent at once. An
 existing entry with the same name in the user skill directories is left alone
-and reported. Without `--skip hooks`, install also registers the Bash hook,
-which needs its settings file first (see [Hooks](#hooks)); `--skip hooks`
-installs skills only.
+and reported. Without `--skip hooks`, install also registers the Claude Code hooks
+(`bash_guard`, `agent_role`, `friction_hook`, and configured `lifecycle`
+handlers), which need `~/.config/mastack/hooks.json` first (see
+[Hooks](#hooks)); `--skip hooks` installs skills only.
 
 A user-level skill beats a project skill of the same name in Claude Code, and
 Codex shows both (see [CONTRACT.md](CONTRACT.md#skills-with-a-pack-skills-name)).
@@ -293,11 +294,14 @@ are the author's; edit the table, not the skills, to use yours.
 
 ## Hooks
 
-`bin/install` also registers one Claude Code `PreToolUse` hook for the Bash
-tool in `~/.claude/settings.json`: `hooks/bash_guard.py`, which runs every
-check below in one process and imports a check only when the command holds the
-text it looks for. Each check is a standalone module and runs alone as a hook
-too; its docstring defines exactly what it denies.
+`bin/install` registers Claude Code hooks in `~/.claude/settings.json`:
+`hooks/bash_guard.py` on `PreToolUse[Bash]`, `hooks/agent_role.py` on
+`PreToolUse[Agent]`, `hooks/friction_hook.py` on `PostToolUse[Bash]` (oversized
+Bash outputs plus TypeScript errors when `friction.json` exists), and
+`hooks/lifecycle.py` for configured `lifecycle` events. `bash_guard.py` runs
+every check below in one process and imports a check only when the command holds
+the text it looks for. Each check is a standalone module and runs alone as a
+hook too; its docstring defines exactly what it denies.
 
 | Check | Denies |
 |---|---|
@@ -385,10 +389,18 @@ cannot drop a deny already found.
   `git_guard` runs `git rev-parse` in directories the command names, and
   `lease_guard` (only on commands with `kill`) runs `slotfather status`, `ps`,
   and the read-only producer the command names (`pgrep`, `lsof -t`, or reading
-  the pid file of `cat FILE`). Nothing goes over the network. Only `guard.log`
+  the pid file of `cat FILE`). General checks make no network requests and fail
+  open, with two explicit exceptions in `release_guard`: it **fails closed** on
+  release-matching commands and performs **one read-only network call**
+  (`git ls-remote origin`) when evaluating `release_standing`. Only `guard.log`
   is written in the state directory (default `$XDG_STATE_HOME/mastack`). Hooks
   catch agent mistakes; they are not a sandbox, and a script file can bypass
   them.
+- **Harness scope boundary.** `PreToolUse` Bash hooks (and `Agent`,
+  `PostToolUse`, and `lifecycle` hooks) run in **Claude Code only**. Antigravity
+  and T3 Code sessions rely on isolated worktrees and repository Git hooks (such
+  as `lanefather` / `package-kit` `reference-transaction`) rather than
+  `bash_guard`.
 - **Codex** (0.165) has `PreToolUse` hooks with the same JSON contract
   (`hooks` feature, `hooks.json` or `[hooks]` in `config.toml`), but each hook
   must be trusted in `/hooks` before it runs and its shell tool's matcher name
@@ -446,9 +458,10 @@ repository, and a grade that checks what the agent left behind.
 
 ```sh
 bin/eval --list
-bin/eval push --agent none   # no agent: every grade must fail, which checks the scenarios
-bin/eval push                # real Claude sessions (default model: opus in models.toml)
-bin/eval push --agent codex  # the same with Codex
+bin/eval push --agent none                   # no agent: every grade must fail, which checks the scenarios
+bin/eval push                                # real Claude sessions (default model: opus in models.toml)
+bin/eval push --agent agy                    # Antigravity sessions (default model: neon in models.toml)
+bin/eval push --agent codex --model <id>     # Codex sessions (explicit --model required)
 ```
 
 A real run starts agent sessions and spends tokens. Some prompts are

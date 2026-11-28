@@ -14,12 +14,16 @@ Start with the **friction journal**, then inspect the rest with a read-only
 `scout` subagent (`<this skill's directory>/scripts/role scout`) and keep raw counts.
 
 - **The journal** (`$XDG_STATE_HOME/friction/events.jsonl`; `hooks/friction_journal.py`):
-  run `<this skill's directory>/scripts/friction scan` first, then rank with
-  `<this skill's directory>/scripts/friction report [--package <name>] [--since <period>]` (separates
-  `large-bash-output` noise by default; `--include-tool-noise` ranks it inline)
-  or `repo-kit friction report --package <name> --since <period>`. Include
-  coworkers' `repo-kit friction export` bundles. Follow each event's `why`, file
-  and session into transcripts only where needed.
+  run `<this skill's directory>/scripts/friction scan` first, then inspect
+  `<this skill's directory>/scripts/friction report --json [--package <name>] [--since <period>]`
+  (separates `large-bash-output` noise by default; `--include-tool-noise` ranks
+  it inline) or `repo-kit friction report --package <name> --since <period>`.
+  **Preflight the `health` block first**: halt and repair broken zero-data
+  telemetry pipes (missing/malformed `friction.json`, stale `last_scan`,
+  unwired hooks) before analyzing empty metrics, and explicitly report
+  partial-coverage gaps (missing `repo`/`.d.ts` paths) alongside conclusions.
+  Include coworkers' `repo-kit friction export` bundles. Follow each event's
+  `why`, file and session into transcripts only where needed.
 - **Lint baselines**: structured entries (`category`, `component`, `remove`)
   count missing APIs and unclear docs.
 - **Agent transcripts** touching the package: ignored lint messages, added
@@ -51,7 +55,9 @@ Lint warnings that agents see in every session stop working; prefer a ratchet
 
 ## Report
 
-Per class: evidence with counts and links, the layer, the change, priority, and
-whether it is an owner decision (API, visuals, breaking changes). Findings are
-hypotheses until reproduced; each fix starts with a reproduction and ends with
-a guard that turns the next instance red.
+Per class: evidence with counts and links, coverage gaps from `health`, the
+layer, the change, priority, and whether it is an owner decision (API, visuals,
+breaking changes). Tag tracker issues created from audit findings with the
+`audit` label (create the label if missing). Findings are hypotheses until
+reproduced; each fix starts with a reproduction and ends with a guard that
+turns the next instance red.

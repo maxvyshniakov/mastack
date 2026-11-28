@@ -33,7 +33,7 @@ asks for second opinions from other models):
    provider is unavailable). Outside T3 Code where `delegate_task` is
    unavailable for a second family, fall back to one fresh cross-family `review`
    role or solo critique.
-2. Keep each reviewer **blind** and flat (**Tier 2: `0` sub-scouts, `depth <= 1`**):
+2. Keep each reviewer **blind** and flat (`0` subagents, `depth <= 1`):
    pass only the settled decisions, open questions, and repository path — never
    your own justifications, scout summaries, or the other reviewer's output.
    Council members must not spawn child subagents; they verify codebase claims

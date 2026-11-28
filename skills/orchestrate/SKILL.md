@@ -45,19 +45,17 @@ two-family panels) and pass its model and reasoning option on **every** launch
   enforce model/option selection, batched whole-file reads, and bounded output
   via the brief.
 
-**Scouting (3-Tier Judgment Scout Policy).** Use `scripts/role scout`
-(`sonnet`/`flash`, `<= 15` tool calls and `<= 2,500` chars output each,
-`depth <= 1` — scouts never spawn children):
-- **Tier 1 (`review`, mid-flight Advisor):** `0` scouts; read diff and callers
-  first-hand in batched whole-file reads. Coordinator runs any doc/changelog
-  `scout` sibling flat beside the reviewer.
-- **Tier 2 (delegated Council `critique`):** `0` sub-scouts (`depth <= 1`);
-  verify claims first-hand.
-- **Tier 3 (wide `specify` / `design` / `audit` across `>= 2` repos or `> 25`
-  unknown files, or brief grants `Scout budget: 1..3`):** `1–3` parallel
-  pointer-only scouts returning `file:line` & symbol manifests only (no
-  verdicts/proposals); judgment lead must batch-read load-bearing seams
-  first-hand before writing decisions or findings.
+**Scouting.** Use `scripts/role scout` (`sonnet`/`flash`, `<= 15` tool calls and
+`<= 2,500` chars output each, `depth <= 1` — scouts never spawn children):
+- `review`, mid-flight Advisor, and delegated Council `critique`: `0` subagents
+  (`depth <= 1`); verify changed files and immediate callers first-hand in
+  batched whole-file reads (coordinator runs any doc/changelog `scout` sibling
+  flat beside the reviewer).
+- Wide `specify` / `design` / `audit` (`>= 2` repos or `> 25` unknown files, or
+  brief grants `Scout budget: 1..3`): `1–3` parallel pointer-only scouts
+  returning `file:line` & symbol manifests only (no verdicts/proposals);
+  judgment lead must batch-read load-bearing seams first-hand before writing
+  decisions or findings.
 
 **Specifier / Advisor (read-only).** Run `scripts/role specify` (or `design`;
 pass `--exclude-family <implementer-family>` when available for a second

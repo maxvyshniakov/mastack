@@ -2,69 +2,66 @@
 
 ## Unreleased
 
-- **Breaking:** `hooks/shell.py`, `hooks/model_roles.py`, `hooks/codex_credits.py`,
-  `bin/role`, `bin/install`:
-  - Lifted shared shell AST command/pipeline traversal (`walk_pipelines`,
-    `walk_commands`, `shell_script`) into `hooks/shell.py` and adopted it
-    across `release_guard`, `codex_credits`, `simctl_boot`, `slot_label`, and
-    `docker_desktop`, distinguishing real `-c` / `-lc` / `-c --` scripts from
-    multi-letter single-dash shell options (`-norc`, `-rcfile <file>`,
-    `-init-file <file>`, `-noprofile`, `-posix`, `-restricted`, `-debugger`,
-    `-o`/`+o`/`-O`/`+O <opt>`).
-  - Retired `codex app-server` JSON-RPC quota polling, `codex-limit.json`
-    caching, `when.limit` conditions, and `tests/fake_codex.py` (keeping
-    `"quotas": {}` in `bin/role --json` with zero subprocesses); extended
-    `codex_credits` to cover `pnpm dlx` / `bunx` while keeping
-    `MASTACK_ALLOW_CREDITS=1` scoped strictly to its prefixed simple command.
-  - Removed cross-harness PATH shims (`bin/install-shims`, `bin/shim-exec`,
-    `tests/test_shims.py`) and added idempotent legacy `# mastack-shim`
-    cleanup in `bin/install` (run `bin/install` after pulling if you previously
-    installed shims onto `PATH`).
-- `bin/check`, `hooks/hook_io.py`, `hooks/shell_pitfalls.py`,
-  `hooks/docker_desktop.py`, `hooks/zsh_word_split.py`, `tests/`: exempted
-  inline own-issue closing/reference keywords (`Closes #N`, `(Fixes #N)`) in
-  commit messages without skipping sibling leak checks, normalized `$HOME`
-  shadow paths in `install_test.sh`, gated macOS-only hook rules (`shell_pitfalls`,
-  `docker_desktop` `osascript`/`open`, and non-`zsh` `zsh_word_split`) on
-  Linux, and moved hook fixture suites in-process alongside concurrent
-  per-file test execution in `bin/check`.
-- `models.md`, `skills/orchestrate`, `skills/cross-review`, `skills/critique`,
-  `skills/orchestration-audit`, `bin/friction`, `bin/install`:
-  - Codified the 3-Tier Judgment Scout Policy (`Tier 1: review`/Advisor = `0`
-    scouts; `Tier 2: Council critique` = `0` sub-scouts via `critique --pair`;
-    `Tier 3`: wide `specify`/`design`/`audit` across `>= 2` repos or `> 25`
-    files = `1–3` pointer-only `sonnet`/`flash` scouts `<= 15` calls &
-    `<= 2,500` chars + mandatory first-hand `read_file` verification,
-    `depth <= 1`).
-  - Updated `implementer.md`, `reviewer-brief.md`, and `orchestrate` for
-    batched parallel whole-file reads, warm-context handoff ceilings
-    (`reset_context_tokens` `150K`/`185K`, `max_turns_before_handoff` `80`),
-    and the canonical fenced `json` review findings trailer recordable via
-    `lanefather review <id> --record <file> --reviewer <alias>`.
-  - Wired `>8K` `large-bash-output` journaling into `bin/friction scan` across
-    `Scanner.t3` (with FIFO batched `run_command` tracking), `Scanner.codex`,
-    and `Scanner.claude` (deduplicated against `mastack-hook`), allowed `scan`
-    to emit tool-level notes and `owner-turns.jsonl` with a warning when
-    `friction.json` has no packages, and added `bin/friction init` (and
-    first-time `bin/install` provisioning) to discover local scoped packages
-    dynamically into `~/.config/mastack/friction.json`.
-- `models.toml`, `bin/role`, `hooks/model_roles.py`, `hooks/agent_role.py`,
-  `hooks/codex_credits.py`, `models.md`: simplified model routing to two active
-  families (`anthropic`, `google`) on `schema = 1`, retiring `sol` / `codex`
-  with zero `codex app-server` polling; added `active_families` and economy-role
-  `forbid_models` load-time validation, provider warm/reset metadata
-  (`subagent_cache_ttl_minutes`, `reset_context_tokens`,
-  `max_turns_before_handoff`), `specify` and `critique` roles, `bin/role --pair`
-  for distinct-family pairs, and immediate zero-subprocess denial of headless
-  `codex` runs in `codex_credits` (unless `MASTACK_ALLOW_CREDITS=1`).
 - **Breaking:** `bin/friction`, `hooks/friction_journal.py`,
   `hooks/friction_hook.py`: removed `bin/friction vendor` (`vendored` copies),
   prose regex detectors (`ADMISSION`, `CORRECTION`), and edit-revert diffing;
   fixed multiline `TS_ERROR` `ENAMETOOLONG` crashes and isolated hook errors;
   skipped `type-error` events inside a package's own repository (including
-  linked and deleted worktrees); parsed `<truncated N bytes>` sizes with
-  persisted command pairing across incremental T3 scans; and added a producer
-  `health` block to `bin/friction report` (`--json`).
+  linked and deleted worktrees); wired `>8K` `large-bash-output` journaling
+  across `Scanner.t3`, `Scanner.codex`, and `Scanner.claude` (with persisted
+  command pairing and `<truncated N bytes>` size parsing); added `bin/friction
+  init` (plus first-time `bin/install` provisioning), `-q`/`--quiet` on `scan`,
+  and a producer `health` block in `bin/friction report` (`--json`).
+- **Breaking:** `hooks/shell.py`, `hooks/model_roles.py`, `hooks/codex_credits.py`,
+  `models.toml`, `bin/role`, `bin/install`:
+  - Simplified model routing to two active families (`anthropic`, `google`) on
+    `schema = 1`, retiring `sol` / `codex` (`codex app-server` RPC quota
+    polling, `codex-limit.json`, `when.limit`, `tests/fake_codex.py`); added
+    `active_families` and economy-role `forbid_models` load-time validation,
+    provider warm/reset metadata (`reset_context_tokens`,
+    `max_turns_before_handoff`), `specify`/`critique` roles, `bin/role --pair`,
+    and zero-subprocess `codex_credits` denial (including `pnpm dlx`/`bunx`,
+    with scoped `MASTACK_ALLOW_CREDITS=1`).
+  - Lifted shared shell AST command/pipeline traversal (`walk_pipelines`,
+    `walk_commands`, `shell_script`) into `hooks/shell.py` across
+    `release_guard`, `codex_credits`, `simctl_boot`, `slot_label`, and
+    `docker_desktop`.
+  - Removed cross-harness PATH shims (`bin/install-shims`, `bin/shim-exec`,
+    `tests/test_shims.py`) and added idempotent legacy `# mastack-shim` cleanup
+    in `bin/install`.
+- `bin/check`, `hooks/hook_io.py`, `hooks/shell_pitfalls.py`,
+  `hooks/docker_desktop.py`, `hooks/zsh_word_split.py`, `tests/`: exempted
+  inline own-issue closing/reference keywords in commit messages without
+  skipping sibling leak checks, normalized `$HOME` shadow paths in
+  `install_test.sh`, gated macOS-only hook rules on Linux, and moved hook
+  fixture suites in-process with concurrent per-file execution in `bin/check`.
+- `models.md`, `skills/orchestrate`, `skills/cross-review`, `skills/critique`,
+  `skills/orchestration-audit`, `skills/friction-audit`, `skills/retro`,
+  `tests/test_skill_lint.py`:
+  - Kept the full 3-Tier Judgment Scout Policy rationale in `models.md` only and
+    replaced repeated `Tier 1/2/3` labels in skills with single self-contained
+    operational lines carrying concrete numeric bounds (`0` subagents or `1–3`
+    pointer-only scouts, `<= 15` calls, `<= 2,500` chars, `depth <= 1`,
+    warm-context ceilings `150K`/`185K` and `80` turns); updated
+    `tests/test_skill_lint.py` to enforce structural invariants rather than
+    duplicated taxonomy strings.
+  - Updated `implementer.md`, `reviewer-brief.md`, and `orchestrate` for batched
+    parallel whole-file reads and the canonical fenced `json` review findings
+    trailer (`lanefather review <id> --record <file> --reviewer <alias>`);
+    trimmed the redundant 8-column triage table and effort-share line from
+    `reviewer-brief.md`, and wired `cross-review` "Owner's decisions" to run
+    `scripts/friction scan --quiet` before reading `owner-turns.jsonl`.
+  - Closed the audit feedback loop: added producer `health` preflight and
+    partial-coverage reporting to `friction-audit` and `orchestration-audit`,
+    standardized the `audit` tracker label on audit-filed issues, and added a
+    `Periodic / cross-session` audit section to `retro`.
+- `SECURITY.md`, `README.md`, `evals/README.md`, `bin/sync-docs`: documented all
+  `bin/install`-registered Claude hooks (`bash_guard`, `agent_role`,
+  `friction_hook`, `lifecycle`), skill `scripts/` symlinks, `release_guard`'s
+  fail-closed and `git ls-remote origin` exceptions, and the Claude-only hook
+  scope boundary; synced `evals/README.md` with `--agent agy`, `--without-skill`,
+  and `skill_loaded`; removed unused description parsing and misleading
+  regenerate wording from `bin/sync-docs`.
 
 ## 0.6.0
 

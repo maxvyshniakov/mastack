@@ -1103,7 +1103,7 @@ def main() -> int:
     report.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="read new transcripts")
     scan.add_argument("--dry-run", action="store_true")
-    scan.add_argument("--quiet", action="store_true")
+    scan.add_argument("-q", "--quiet", action="store_true")
     scan.add_argument("--all", action="store_true")
     scan.add_argument("--since")
     plist = sub.add_parser("plist", help="print the launchd agent")

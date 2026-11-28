@@ -5,7 +5,7 @@ surrounding code, and engine; these questions cost output only (10–20%) and
 avoid forcing the orchestrator to reread the same code.
 
 Finish Part 1 before starting Part 2 (mixing them dilutes the defect hunt).
-**Tier 1 (`0` scouts, `depth <= 1`):** never spawn child subagents; verify every
+Use `0` subagents (`depth <= 1`): never spawn child subagents; verify every
 changed file and immediate caller first-hand. Batch parallel whole-file reads
 (`Read` / `read_file` up to the ~800-line tool cap, or complete structural
 blocks) rather than sequential narrow line slices or shell `cat`/`sed`/`head`/`tail`
@@ -67,12 +67,8 @@ unverified unless verified, and split into two buckets:
 
 - **Roots.** Ids sharing one cause, with the cause in a line.
 - **Top three.** Ids to fix if only three get fixed, in order.
-- **Table.** One row per id: id | severity or "lead" | file | root |
-  confidence | falsifier | size | consumer-visible (used to compare and
-  deduplicate dual-reviewer reports).
 
-End with counts by severity, the top three, and the share of effort Parts 2 and
-3 took.
+End with counts by severity and the top three.
 
 ## Part 4: Structured JSON trailer
 

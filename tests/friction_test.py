@@ -840,6 +840,30 @@ class ReportTests(FrictionCase):
         self.assertIsNone(empty_data["health"]["last_scan"])
         self.assertGreaterEqual(len(empty_data["health"]["warnings"]), 2)
 
+    def test_scan_quiet_suppresses_empty_summary_and_accepts_short_flag(self):
+        claude = self.tmp / "claude"
+        (claude / "app").mkdir(parents=True)
+        self.write_config({"sources": {
+            "claude": str(claude),
+            "codex": str(self.tmp / "codex"),
+            "t3": str(self.tmp / "t3"),
+        }})
+        session = claude / "app" / "s-quiet.jsonl"
+        session.write_text(json.dumps({
+            "type": "user",
+            "timestamp": "2026-04-16T09:00:00Z",
+            "cwd": str(self.app),
+            "message": {"role": "user", "content": "Keep the default sort order stable."},
+        }) + "\n")
+        res = self.run_friction("scan", "--quiet")
+        self.assertEqual(res.stdout, "")
+        turns_path = self.tmp / "hook-state" / "owner-turns.jsonl"
+        self.assertTrue(turns_path.is_file())
+        self.assertIn("Keep the default sort order stable.", turns_path.read_text())
+
+        res_short = self.run_friction("scan", "-q")
+        self.assertEqual(res_short.stdout, "")
+
 
 if __name__ == "__main__":
     unittest.main()

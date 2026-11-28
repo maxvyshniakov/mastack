@@ -10,7 +10,7 @@ across active providers (`claude-code`, `antigravity` / T3 Code; historical
 `codex` when present). Read-only: change no project code; route findings to
 tickets or settings.
 
-**Scouting (Tier 3).** When an audit spans `>= 2` repositories or `> 25`
+**Scouting.** When an audit spans `>= 2` repositories or `> 25`
 unknown candidate files, the audit lead may dispatch `1–3` parallel
 pointer-only `scout` subagents (`<this skill's directory>/scripts/role scout` →
 `sonnet`/`flash`, `<= 15` tool calls and `<= 2,500` chars output each,
@@ -33,7 +33,14 @@ before writing audit findings.
    lanefather stats --json [--days <N>] [--lane <id>]
    ```
 
-3. Note machine vs quota limits (Slotfather slot contention and load vs provider
+3. **Preflight producer `health` blocks first** (`tokenfather report --json`
+   `health`, `lanefather stats --json` `health`). If a telemetry pipe is broken
+   or yields zero data because of missing config/logs, halt and repair the pipe
+   before analyzing empty metrics. Always report partial-coverage shares
+   alongside conclusions (`unattributed_lane_wu_share`,
+   `unknown_cache_miss_share`, `promoted_without_finished_review_share`,
+   `unreadable_review_answers`).
+4. Note machine vs quota limits (Slotfather slot contention and load vs provider
    rate-limit hits).
 
 ## Questions
@@ -74,4 +81,4 @@ Answer each with tool numbers (never generalize from one session):
 
 1. **Window & totals:** dates, providers, landed lanes, weighted units/lane and WoW delta.
 2. **Answers:** one concise bullet or table row per question (1–8) with counts.
-3. **Actions:** concrete ticket or setting change per finding (target layer, expected saving, owner decision?).
+3. **Actions:** concrete ticket or setting change per finding (target layer, expected saving, owner decision?). Tag tracker issues created from audit findings with the `audit` label (create the label if missing).

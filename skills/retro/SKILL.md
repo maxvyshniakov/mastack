@@ -45,6 +45,21 @@ A new check counts only when it has been seen to fail on the original mistake
 and pass on the fix. Reproduce the mistake against the check before
 reporting it as done.
 
+## Periodic / cross-session
+
+When run periodically (or across multiple sessions instead of one incident),
+audit the feedback loop itself:
+
+- **Landed vs recurring `audit` issues:** list closed and open tracker issues
+  carrying the `audit` label; check whether landed fixes actually stopped
+  recurrence in later sessions, and escalate recurring classes to a stronger
+  mechanical guard.
+- **Escaped incidents:** inspect CI, gate, or production failures that audits
+  and reviews missed; trace which producer or review rule had the blind spot.
+- **Low-yield checks and questions:** flag audit questions, report fields, or
+  checks that repeatedly cost tokens or turns without changing code or catching
+  defects, and propose pruning or tightening them.
+
 ## Report
 
 Omit accomplishments and "what went well". Every bullet must name a concrete

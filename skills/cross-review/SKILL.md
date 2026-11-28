@@ -45,17 +45,17 @@ description: Use when asked for a review, or before shipping a large change. A m
 ## Review blind
 
 Pass only the diff command, spec, and standards — never the implementer's report
-or self-assessment. Reviewers are read-only, run no gates, and follow **Tier 1
-(`0` scouts, `depth <= 1`)**: never spawn child subagents; batch parallel
-whole-file reads of changed files and immediate callers first-hand. Run required
-passes in separate contexts, never merged or reranked:
+or self-assessment. Reviewers are read-only, run no gates, and use `0` subagents
+(`depth <= 1`): never spawn child subagents; batch parallel whole-file reads of
+changed files and immediate callers first-hand. Run required passes in separate
+contexts, never merged or reranked:
 
 - **Standards:** each violation with its rule, separating hard violations from
   judgment calls; skip what tooling already enforces.
 - **Spec:** missing, partial, unasked, or wrong behavior, quoting the spec line.
 
 Include [references/reviewer-brief.md](references/reviewer-brief.md) in every
-brief. With both passes, only the spec pass writes leads and the triage table.
+brief. With both passes, only the spec pass writes leads and Part 3 triage.
 Every review pass (headless or T3 `delegate_task`) must end with the brief's
 canonical fenced `json` findings trailer; save the review output to a file and
 record it via `lanefather review <id> --record <file> --reviewer <alias>`.
@@ -89,10 +89,11 @@ Before escalating a finding, lead, or question, search in authority order (use a
 1. Project docs, `AGENTS.md`, glossary, and ADRs (`docs/agents/domain.md`).
 2. Tracker, PR threads, `git log`, and `git blame` (owner commit = decision;
    agent commit = not).
-3. `$XDG_STATE_HOME/mastack/owner-turns.jsonl` (maintained by the friction
-   scanner), checking matching repo/feature context and freshness: a chat quote
-   is fresh only if newer than the latest commit touching that path or contract
-   (`git log -1 -- <path>`) and not superseded by docs or ADRs.
+3. Run `<this skill's directory>/scripts/friction scan --quiet` first, then
+   search `$XDG_STATE_HOME/mastack/owner-turns.jsonl` (maintained by the
+   friction scanner), checking matching repo/feature context and freshness: a
+   chat quote is fresh only if newer than the latest commit touching that path
+   or contract (`git log -1 -- <path>`) and not superseded by docs or ADRs.
 
 Then:
 - **Authoritative or fresh owner decision** (doc/ADR, owner commit, or fresh

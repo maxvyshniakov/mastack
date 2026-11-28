@@ -93,37 +93,44 @@ class SkillLintTests(unittest.TestCase):
             with self.subTest(alias=alias):
                 self.assertIn(alias, models_md, f"model {alias!r} used in models.toml is missing from models.md")
 
-    def test_scout_policy_batched_reads_and_review_json_trailer_contracts(self):
+    def test_scout_policy_is_canonical_in_models_md_and_bounds_stay_inline(self):
         models_md = (ROOT / "models.md").read_text()
         for marker in ("Tier 1", "Tier 2", "Tier 3", "Pointer-only"):
             self.assertIn(marker, models_md, f"models.md missing {marker!r}")
 
+        tier_re = re.compile(r"\bTier [123]\b")
+        for path in sorted(SKILLS_DIR.rglob("*.md")):
+            self.assertIsNone(
+                tier_re.search(path.read_text()),
+                f"{path.relative_to(ROOT)} duplicates Tier 1/2/3 taxonomy from models.md",
+            )
+
         orch = (SKILLS_DIR / "orchestrate" / "SKILL.md").read_text()
-        for marker in ("reset_context_tokens", "max_turns_before_handoff", "Tier 1", "Tier 2", "Tier 3", "--record"):
+        for marker in ("reset_context_tokens", "max_turns_before_handoff", "depth <= 1", "<= 15", "2,500", "--record"):
             self.assertIn(marker, orch, f"orchestrate/SKILL.md missing {marker!r}")
 
         impl = (SKILLS_DIR / "orchestrate" / "references" / "implementer.md").read_text()
-        self.assertIn("reset_context_tokens", impl)
-        self.assertIn("max_turns_before_handoff", impl)
-        self.assertIn("whole-file reads", impl)
+        for marker in ("reset_context_tokens", "max_turns_before_handoff", "whole-file reads"):
+            self.assertIn(marker, impl, f"implementer.md missing {marker!r}")
         self.assertNotIn("read only needed line ranges", impl.lower())
 
         xrev = (SKILLS_DIR / "cross-review" / "SKILL.md").read_text()
-        for marker in ("Tier 1", "--record", "--pair"):
+        for marker in ("depth <= 1", "--record", "--pair", "scripts/friction scan --quiet"):
             self.assertIn(marker, xrev, f"cross-review/SKILL.md missing {marker!r}")
 
         rbrief = (SKILLS_DIR / "cross-review" / "references" / "reviewer-brief.md").read_text()
-        for marker in ("Tier 1", "whole-file reads", "--record", '"findings"', '"verdict"', '"falsifier"'):
+        for marker in ("depth <= 1", "whole-file reads", "--record", '"findings"', '"verdict"', '"falsifier"'):
             self.assertIn(marker, rbrief, f"reviewer-brief.md missing {marker!r}")
         self.assertNotIn("Read (line ranges)", rbrief)
+        self.assertNotIn("**Table.**", rbrief)
 
         critique = (SKILLS_DIR / "critique" / "SKILL.md").read_text()
-        self.assertIn("critique --pair", critique)
-        self.assertIn("Tier 2", critique)
+        for marker in ("critique --pair", "depth <= 1"):
+            self.assertIn(marker, critique, f"critique/SKILL.md missing {marker!r}")
 
         audit = (SKILLS_DIR / "orchestration-audit" / "SKILL.md").read_text()
-        self.assertIn("Tier 3", audit)
-        self.assertIn("reset_context_tokens", audit)
+        for marker in ("depth <= 1", "<= 15", "2,500", "reset_context_tokens"):
+            self.assertIn(marker, audit, f"orchestration-audit/SKILL.md missing {marker!r}")
 
 
 if __name__ == "__main__":
