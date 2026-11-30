@@ -30,7 +30,7 @@ before writing audit findings.
 2. Pull lane, check, and review aggregates:
 
    ```bash
-   lanefather stats --json [--days <N>] [--lane <id>]
+   lanefather stats --json [--days <N> | --since <WHEN>] [--lane <id>]
    ```
 
 3. **Check producer `health` blocks before analyzing metrics** (`tokenfather report --json`

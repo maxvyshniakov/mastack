@@ -105,7 +105,9 @@ turn limits ~15 min and SSH drops kill foreground commands mid-flight).
    [reviewer brief](../cross-review/references/reviewer-brief.md), and the
    report's `Least sure` places — never the lane report or conclusions. Save the
    reviewer's output (ending in the canonical `json` findings trailer) to a file
-   and record it via `lanefather review <id> --record <file> --reviewer <alias>`.
+   and record it via `lanefather review <id> --record <file> --reviewer <alias>`
+   (use `lanefather review <id> --show --json` to inspect recorded reviews
+   without launching a model run).
    Triage finished reviews on arrival before later lands, sending check failures
    and findings once to the same implementer if still within step 3's
    `[providers.<family>]` warm window (else a fresh agent with findings and

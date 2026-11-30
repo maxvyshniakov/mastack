@@ -134,7 +134,7 @@ def lanefather_mutating(name: str, args: list[str], steps) -> bool:
         return "--start" in options
     if verb == "gc":
         return "--dry-run" not in options
-    if verb in {"show", "list", "capabilities"}:
+    if verb in {"show", "list", "capabilities", "help", "version"}:
         return False
     return project_step(name, args, steps)  # e.g. a project's explicitly declared mutating project-hook
 
