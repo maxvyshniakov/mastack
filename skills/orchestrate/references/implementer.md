@@ -19,6 +19,11 @@ only after a command fails: every help or status call rereads your whole context
 ## Build
 
 - Use `tdd`. Interfaces and test design are yours.
+- In test-hygiene burn-down tickets, never delete a gated unit test on a comment
+  alone or move its assertion into an opt-in browser script: verify the target
+  browser script is wired into the repo's `verify:browser` gate steps first, and
+  keep ungated structural contracts on a single hoisted file read (`css-file-read`
+  counts read call sites, not `it()` blocks).
 - Unsettled product question: implement the ticket's default (or today's
   behavior for anything owner-visible) and report it under `Questions`.
 - Unasked refactor (`tdd`, "Where the code goes"): do the small one inside your
