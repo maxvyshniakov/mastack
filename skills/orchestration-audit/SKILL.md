@@ -40,7 +40,8 @@ before writing audit findings.
    on non-empty totals, note `health unavailable (update fathers)`. Always report
    partial-coverage shares alongside conclusions (`unattributed_wu_pct`,
    `unknown_cache_miss_pct`, `unknown_cache_miss_wu_pct`,
-   `promoted_without_finished_review_share`, `unreadable_review_answers`).
+   `promoted_without_finished_review_share`, `unreadable_review_answers`,
+   `specifier.undeclared`).
 4. Note machine vs quota limits (Slotfather slot contention and load vs provider
    rate-limit hits).
 
@@ -68,6 +69,12 @@ Answer each with tool numbers (never generalize from one session):
    caught by` promoted to checks; 1-in-5 post-hoc audit of exempt lanes.
 8. **Parallelism bottleneck.** Machine-bound (slots, CPU/RAM) vs provider
    limit-bound.
+9. **Specifier coverage vs review churn.** Read from `lanefather stats --json`
+   `specifier`. Flag: any `undeclared` lane → turn `[lane] specifier = "required"`
+   on in that project; `waived` P1+P2 per reviewed lane at least 2× `note` (with
+   at least 5 reviewed lanes each) → tighten the threshold and sample 3 waived
+   lanes that had fix rounds; `note` no better than `waived` → inspect the
+   `specify` role or note template.
 
 ## Route each finding
 
@@ -81,5 +88,5 @@ Answer each with tool numbers (never generalize from one session):
 ## Report
 
 1. **Window & totals:** dates, providers, landed lanes, weighted units/lane and WoW delta.
-2. **Answers:** one concise bullet or table row per question (1–8) with counts.
+2. **Answers:** one concise bullet or table row per question (1–9) with counts.
 3. **Actions:** concrete ticket or setting change per finding (target layer, expected saving, owner decision?). Tag tracker issues created from audit findings with the `audit` label (create the label if missing).

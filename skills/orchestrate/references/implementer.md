@@ -15,6 +15,9 @@ only after a command fails: every help or status call rereads your whole context
 2. Your claims are the paths you expect to touch. Edit outside them only when
    the ticket needs it, and list each such file under `Outside claims`.
 3. Claim each ticket on the tracker when you start it.
+4. A `Specifier: <path>` brief: read the note before the first edit. The ticket
+   wins where they disagree; report the conflict under `Questions`. Neither form
+   on a non-fix lane is a brief defect: `Friction`.
 
 ## Build
 

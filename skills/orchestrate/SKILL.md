@@ -65,7 +65,8 @@ family's lens; no file edits):
   ticket spans multiple files/layers, changes a public/browser/a11y contract,
   or has unclear acceptance criteria (prevents wasted lane slots and review
   churn). Output ≤1 page: target files & seams, invariants & edge cases,
-  verification plan, and checkable done criteria.
+  verification plan, and checkable done criteria. Save the note to a file.
+  Every non-fix lane records the decision at `start`.
 - **Mid-flight Advisor:** Consult read-only when a lane hits a stubborn failure
   after one failed hypothesis or a non-obvious architectural trade-off, instead
   of brute-forcing trial edits. Output ≤1 page: root-cause or trade-off call,
@@ -78,15 +79,19 @@ turn limits ~15 min and SSH drops kill foreground commands mid-flight).
 
 ## Run
 
-4. **Launch lanes.** Run a just-in-time **Specifier** first when the ticket
-   meets the threshold in `## Launch`, then register each lane with `--ticket`
-   so the brief names its worktree. Point at spec, Specifier note (if any), and
-   tickets; do not paste them. Pre-fill every command with lane id and paths so
-   implementers never spend turns on `--help` or polling `lanefather list`.
+4. **Launch lanes.** Decide the **Specifier** for every non-fix lane first: run
+   it and save its note, or write the one-line reason it is not needed. Register
+   each lane with `--ticket` and `--specifier <note-file>` or
+   `--no-specifier "<reason>"` (a project with `[lane] specifier = "required"`
+   refuses neither; fix lanes take none) so the brief names its worktree. Point
+   at spec, Specifier note (if any), and tickets; do not paste them. Pre-fill
+   every command with lane id and paths so implementers never spend turns on
+   `--help` or polling `lanefather list`.
 
    ```text
    Role: implement
    Tickets: <links, in order>. Spec: <link>.
+   Specifier: <path printed by start> | none (<reason>)
    Lane <id>, registered. Base: <integration branch>. Claims: <globs>.
    Nearby lanes: <id: claims>, ...
    Worktree: <absolute path>. Branch: <lane branch>.
