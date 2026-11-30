@@ -503,13 +503,13 @@ class ScanTests(FrictionCase):
         (claude_proj / "s-big.jsonl").write_text("\n".join([
             claude_line("assistant", [
                 {"type": "tool_use", "id": "r1", "name": "Read", "input": {"file_path": f"{app}/src/panel.tsx"}},
-                {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "git diff HEAD~1"}},
-                {"type": "tool_use", "id": "b2", "name": "Bash", "input": {"command": "bun run test"}},
+                {"type": "tool_use", "id": "bash-1", "name": "Bash", "input": {"command": "git diff HEAD~1"}},
+                {"type": "tool_use", "id": "bash-2", "name": "Bash", "input": {"command": "bun run test"}},
             ], cwd=app),
             claude_line("user", [
                 {"type": "tool_result", "tool_use_id": "r1", "content": big},
-                {"type": "tool_result", "tool_use_id": "b1", "content": big},
-                {"type": "tool_result", "tool_use_id": "b2", "content": big},
+                {"type": "tool_result", "tool_use_id": "bash-1", "content": big},
+                {"type": "tool_result", "tool_use_id": "bash-2", "content": big},
             ], cwd=app),
         ]) + "\n")
         # Codex session with a large shell output.
@@ -548,9 +548,9 @@ class ScanTests(FrictionCase):
         default_claude.mkdir(parents=True)
         (default_claude / "s-nocfg.jsonl").write_text("\n".join([
             claude_line("user", "Please run the diff", cwd=app),
-            claude_line("assistant", [{"type": "tool_use", "id": "b1", "name": "Bash",
+            claude_line("assistant", [{"type": "tool_use", "id": "bash-1", "name": "Bash",
                                        "input": {"command": "git diff"}}], cwd=app),
-            claude_line("user", [{"type": "tool_result", "tool_use_id": "b1", "content": big}], cwd=app),
+            claude_line("user", [{"type": "tool_result", "tool_use_id": "bash-1", "content": big}], cwd=app),
         ]) + "\n")
         (self.config / "friction.json").unlink()
 
