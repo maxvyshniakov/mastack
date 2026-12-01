@@ -29,6 +29,10 @@ worktrees, branches, `gh`, and a notes file. Default worktree path when
    `max_turns_before_handoff` (`80`), and the next task touches the same code;
    beyond either ceiling, commit WIP and hand off to a fresh session.
    Sequence overlapping claims; land a prefactor before lanes editing around it.
+   **Batch small tickets.** Coalesce small or adjacent tickets into one lane
+   (one implementer, one blind review, one gate run) whenever the gate check
+   cost outweighs the edit size; reserve separate parallel lanes for substantial
+   independent work.
 
 ## Launch
 
@@ -111,8 +115,9 @@ turn limits ~15 min and SSH drops kill foreground commands mid-flight).
    report's `Least sure` places — never the lane report or conclusions. Save the
    reviewer's output (ending in the canonical `json` findings trailer) to a file
    and record it via `lanefather review <id> --record <file> --reviewer <alias>`
-   (use `lanefather review <id> --show --json` to inspect recorded reviews
-   without launching a model run).
+   **before** committing any fix so `--mark <n> fixed:<sha>` advances past the
+   reviewed commit (use `lanefather review <id> --show --json` to inspect
+   recorded reviews without launching a model run).
    Triage finished reviews on arrival before later lands, sending check failures
    and findings once to the same implementer if still within step 3's
    `[providers.<family>]` warm window (else a fresh agent with findings and
@@ -122,7 +127,9 @@ turn limits ~15 min and SSH drops kill foreground commands mid-flight).
    `lanefather list`.
 6. **Land** when the check is green and every finding is marked fixed or
    rejected:
-   - Merge integration tip into the lane before final check, then merge into
+   - Merge the latest integration tip into the lane **before** running the final
+     `lanefather check` so the exact merge tree matches the lane receipt and
+     `lanefather land` skips redundant post-merge smoke, then merge into
      integration. Route red smoke to the breaking lane; resolve trivial
      conflicts yourself, real ones in the lane.
    - End the merge message with `Fixes #N` so the ticket closes when it reaches
