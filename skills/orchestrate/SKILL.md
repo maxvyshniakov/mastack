@@ -64,13 +64,15 @@ two-family panels) and pass its model and reasoning option on **every** launch
 **Specifier / Advisor (read-only).** Run `scripts/role specify` (or `design`;
 pass `--exclude-family <implementer-family>` when available for a second
 family's lens; no file edits):
-- **Pre-lane Specifier (just-in-time on the live tree):** Single-module,
-  well-bounded tickets go straight to `implement`. Run a Specifier first when a
-  ticket spans multiple files/layers, changes a public/browser/a11y contract,
-  or has unclear acceptance criteria (prevents wasted lane slots and review
-  churn). Output ≤1 page: target files & seams, invariants & edge cases,
-  verification plan, and checkable done criteria. Save the note to a file.
-  Every non-fix lane records the decision at `start`.
+- **Pre-lane Specifier (current wave only, live tree):** Single-module,
+  well-bounded tickets go straight to `implement`. Run a Specifier only for
+  current-wave tickets (never 2+ waves ahead — line numbers and file sizes
+  drift) spanning multiple layers or public/browser/a11y contracts. Pre-gather
+  candidate paths, byte sizes, and call sites via `scout` or coordinator grep
+  first so `specify` starts with the full scope. Output ≤1 page (≤12 KB per
+  ticket, under `lanefather --specifier`'s 32 KiB cap): target files & seams,
+  invariants & edge cases, verification plan, and checkable done criteria. Save
+  to a file and record the decision at `start`.
 - **Mid-flight Advisor:** Consult read-only when a lane hits a stubborn failure
   after one failed hypothesis or a non-obvious architectural trade-off, instead
   of brute-forcing trial edits. Output ≤1 page: root-cause or trade-off call,
@@ -108,9 +110,11 @@ turn limits ~15 min and SSH drops kill foreground commands mid-flight).
    ```
 
 5. **Check and review before land.** On hand-back (committed tree, green focused
-   checks), start the lane check and blind
-   [cross-review](../cross-review/SKILL.md#one-round-of-fixes) together: give
-   the reviewer only the diff, ticket, standards,
+   checks), start blind
+   [cross-review](../cross-review/SKILL.md#one-round-of-fixes) first when
+   Slotfather is busy or the diff is non-trivial (overlap `lanefather check`
+   only when Slotfather is idle or the lane is review-exempt — most substantial
+   lanes take a fix round). Give the reviewer only the diff, ticket, standards,
    [reviewer brief](../cross-review/references/reviewer-brief.md), and the
    report's `Least sure` places — never the lane report or conclusions. Save the
    reviewer's output (ending in the canonical `json` findings trailer) to a file

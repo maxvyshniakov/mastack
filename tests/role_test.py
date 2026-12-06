@@ -65,12 +65,12 @@ class ResolveTests(RoleCase):
             ("visual", ["--exclude-family", "anthropic"], ("neon", "google", "high", "thought_level")),
             ("review", ["--implementer-family", "google"], ("fable", "anthropic", "high", "effort")),
             ("review", ["--implementer-family", "anthropic"], ("carbon", "google", "medium", "thought_level")),
-            ("critique", [], ("carbon", "google", "high", "thought_level")),
+            ("critique", [], ("carbon", "google", "medium", "thought_level")),
             ("critique", ["--exclude-family", "google"], ("fable", "anthropic", "high", "effort")),
-            ("specify", [], ("carbon", "google", "high", "thought_level")),
+            ("specify", [], ("carbon", "google", "medium", "thought_level")),
             ("specify", ["--exclude-family", "google"], ("fable", "anthropic", "high", "effort")),
-            ("design", [], ("carbon", "google", "high", "thought_level")),
-            ("audit", [], ("carbon", "google", "high", "thought_level")),
+            ("design", [], ("carbon", "google", "medium", "thought_level")),
+            ("audit", [], ("carbon", "google", "medium", "thought_level")),
             ("scout", [], ("sonnet", "anthropic", "medium", "effort")),
             ("scout", ["--exclude-family", "anthropic"], ("flash", "google", "medium", "thought_level")),
             ("routine", [], ("sonnet", "anthropic", "medium", "effort")),
@@ -112,7 +112,7 @@ class ResolveTests(RoleCase):
     def test_pair_resolves_two_distinct_active_families_and_exits_1_when_only_one_remains(self):
         pair = self.answer("critique", "--pair")
         self.assertEqual((pair["primary"]["model"], pair["primary"]["effort"], pair["primary"]["family"]),
-                         ("carbon", "high", "google"))
+                         ("carbon", "medium", "google"))
         self.assertEqual((pair["partner"]["model"], pair["partner"]["effort"], pair["partner"]["family"]),
                          ("fable", "high", "anthropic"))
         self.assertEqual(pair["skipped"], [])
@@ -285,10 +285,10 @@ class ResolveTests(RoleCase):
         for role, expected_model, expected_effort in (
             ("implement", "neon", "medium"),
             ("visual", "neon", "high"),
-            ("critique", "carbon", "high"),
-            ("specify", "carbon", "high"),
-            ("design", "carbon", "high"),
-            ("audit", "carbon", "high"),
+            ("critique", "carbon", "medium"),
+            ("specify", "carbon", "medium"),
+            ("design", "carbon", "medium"),
+            ("audit", "carbon", "medium"),
             ("scout", "flash", "medium"),
             ("routine", "argon", "medium"),
             ("research", "argon", "medium"),

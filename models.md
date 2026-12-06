@@ -17,10 +17,10 @@ unless `MASTACK_ALLOW_CREDITS=1` is prefixed.
 | implement | Neon, medium | Opus, medium; Argon, medium | Structural, architectural, and regular code against a spec or ticket contract. |
 | visual | Opus, high | Neon, high | UI, layout, styling, and anything judged visually (`only_families = ["anthropic", "google"]`). |
 | review | Carbon, medium | Fable, high | Independent blind cross-family review (`not_family = true`), falling back to same-family in a fresh context with a note. |
-| critique | Carbon, high | Fable, high | Challenging plans, trade-offs, and architectural proposals without executing them; Council runs both via `--pair`. |
-| specify | Carbon, high | Fable, high | Specs, pre-lane Specifier notes, and mid-flight Advisor calls. |
-| design | Carbon, high | Fable, high | Interface design, architecture synthesis, and judgment calls (alias-compatible with `specify`). |
-| audit | Carbon, high | Fable, high | Security, correctness, test, friction, and orchestration audits. |
+| critique | Carbon, medium | Fable, high | Challenging plans, trade-offs, and architectural proposals without executing them; Council runs both via `--pair`. |
+| specify | Carbon, medium | Fable, high | Specs, pre-lane Specifier notes, and mid-flight Advisor calls. |
+| design | Carbon, medium | Fable, high | Interface design, architecture synthesis, and judgment calls (alias-compatible with `specify`). |
+| audit | Carbon, medium | Fable, high | Security, correctness, test, friction, and orchestration audits. |
 | scout | Sonnet, medium | Flash, medium | Read-only repository mapping, call-site discovery, and doc/changelog verification (`forbid_models` blocks frontier/strong models). |
 | routine | Sonnet, medium | Argon, medium; Flash, medium | Token-heavy, low-risk mechanical edits, renames, running checks, and doc mirroring (`forbid_models` blocks `opus`/`neon`/`fable`/`carbon`). |
 | research | Argon, medium | Sonnet, medium; Flash, medium | Reading docs and primary sources, collecting facts and release notes (`forbid_models` blocks `opus`/`neon`/`fable`/`carbon`). |
@@ -50,9 +50,9 @@ unless `MASTACK_ALLOW_CREDITS=1` is prefixed.
   Give every delegated task the role's model explicitly.
 - **Effort is part of the choice.** Each provider names its reasoning option
   differently (`effort` for Claude, `thought_level` for Antigravity / Google).
-  Single-lane `review` uses `carbon` at `medium` or `fable` at `high`;
-  high-leverage judgment (`critique`, `specify`, `design`, `audit`) runs at
-  `high`.
+  All `carbon` roles (`review`, `critique`, `specify`, `design`, `audit`) use
+  `medium` (`high` thinking inflated session Carbon output/quota ~2x without
+  proportionate defect-catch gain); `fable` judgment roles run at `high`.
 - **Cache windows and context budgets live in `[providers.<family>]`.** Skills
   and coordinators read `cache_ttl_minutes`, `subagent_cache_ttl_minutes`,
   `warm_idle_minutes`, `warm_context_tokens`, `reset_context_tokens`, and
@@ -113,8 +113,8 @@ than two qualifying families):
 ```
 $ bin/role critique --pair
 critique (pair):
-  primary: carbon (gemini-4-carbon, google), effort high
-    delegate_task: target.model="gemini-4-carbon", target.options.thought_level="high"
+  primary: carbon (gemini-4-carbon, google), effort medium
+    delegate_task: target.model="gemini-4-carbon", target.options.thought_level="medium"
   partner: fable (claude-fable-5-2, anthropic), effort high
     run: claude -p --model claude-fable-5-2 --effort high
     review: claude -p --model claude-fable-5-2 --effort high

@@ -114,28 +114,28 @@ choices = [
 [roles.critique]
 purpose = "challenging plans, trade-offs, and architectural proposals without executing them"
 choices = [
-  { model = "carbon", effort = "high" },
+  { model = "carbon", effort = "medium" },
   { model = "fable", effort = "high" },
 ]
 
 [roles.specify]
 purpose = "specs, pre-lane Specifier notes, and mid-flight Advisor calls"
 choices = [
-  { model = "carbon", effort = "high" },
+  { model = "carbon", effort = "medium" },
   { model = "fable", effort = "high" },
 ]
 
 [roles.design]
 purpose = "interface design, architecture synthesis, and judgment calls (alias-compatible with specify)"
 choices = [
-  { model = "carbon", effort = "high" },
+  { model = "carbon", effort = "medium" },
   { model = "fable", effort = "high" },
 ]
 
 [roles.audit]
 purpose = "security, correctness, test, friction, and orchestration audits"
 choices = [
-  { model = "carbon", effort = "high" },
+  { model = "carbon", effort = "medium" },
   { model = "fable", effort = "high" },
 ]
 
