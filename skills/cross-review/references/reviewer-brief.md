@@ -6,11 +6,16 @@ avoid forcing the orchestrator to reread the same code.
 
 Finish Part 1 before starting Part 2 (mixing them dilutes the defect hunt).
 Use `0` subagents (`depth <= 1`): never spawn child subagents; verify every
-changed file and immediate caller first-hand. Batch parallel whole-file reads
-(`Read` / `read_file` up to the ~800-line tool cap, or complete structural
-blocks) rather than sequential narrow line slices or shell `cat`/`sed`/`head`/`tail`
-slicing, and scope `git diff` per file to avoid `large-bash-output` friction
-entries.
+changed file and immediate caller first-hand. Read the coordinator-supplied
+diff file (e.g. `/tmp/review-<lane>.diff`, else `git diff --stat` + whole-file
+reads) and batch parallel whole-file reads (`Read` / `read_file` up to the
+~800-line tool cap, or complete structural blocks) rather than sequential narrow
+slices or shell `cat`/`sed`/`head`/`tail`. Skip `update_steps`, coordinator
+`SKILL.md` files, and manual re-audits of mechanical gates (`file-budget`,
+`line-width`, `oxlint`, `check:changelogs`) already run by the lane gate. Cap
+live shell probes at `<= 2` batched scripts strictly for `P0`/`P1`
+browser/codec/binary assumptions (use `<main-repo>/node_modules`, since
+worktrees omit `node_modules`).
 
 ## Part 1: each finding
 

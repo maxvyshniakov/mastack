@@ -66,13 +66,12 @@ pass `--exclude-family <implementer-family>` when available for a second
 family's lens; no file edits):
 - **Pre-lane Specifier (current wave only, live tree):** Skip for simple,
   single-module, or already well-specified tickets (files, invariants, and
-  acceptance criteria clear) — send straight to `implement`. Run only for
-  under-specified current-wave tickets (never 2+ waves ahead — lines/sizes
-  drift) spanning multiple layers or public/browser/a11y contracts. Pre-gather
-  candidate paths, byte sizes, and call sites via `scout` or grep first. Output
-  ≤1 page (≤12 KB/ticket, under `lanefather --specifier`'s 32 KiB cap): target
-  files & seams, invariants & edge cases, verification plan, and done criteria.
-  Save to a file and record the decision at `start`.
+  acceptance criteria clear). Run one subsystem per Specifier only for
+  under-specified current-wave tickets (never 2+ waves ahead) spanning multiple
+  layers or public/browser/a11y contracts. Pre-gather paths, byte sizes, and
+  claims first; quote `target 6–10 KB, max 12 KB` (never `lanefather`'s 32 KiB
+  cap; trim via `edit_file`, no `update_steps`). Cover target seams, invariants,
+  verification plan, and done criteria; save and record at `start`.
 - **Mid-flight Advisor:** Consult read-only when a lane hits a stubborn failure
   after one failed hypothesis or a non-obvious architectural trade-off, instead
   of brute-forcing trial edits. Output ≤1 page: root-cause or trade-off call,
@@ -113,22 +112,20 @@ turn limits ~15 min and SSH drops kill foreground commands mid-flight).
    checks), start blind
    [cross-review](../cross-review/SKILL.md#one-round-of-fixes) first when
    Slotfather is busy or the diff is non-trivial (overlap `lanefather check`
-   only when Slotfather is idle or the lane is review-exempt — most substantial
-   lanes take a fix round). Give the reviewer only the diff, ticket, standards,
-   [reviewer brief](../cross-review/references/reviewer-brief.md), and the
-   report's `Least sure` places — never the lane report or conclusions. Save the
-   reviewer's output (ending in the canonical `json` findings trailer) to a file
-   and record it via `lanefather review <id> --record <file> --reviewer <alias>`
-   **before** committing any fix so `--mark <n> fixed:<sha>` advances past the
-   reviewed commit (use `lanefather review <id> --show --json` to inspect
-   recorded reviews without launching a model run).
-   Triage finished reviews on arrival before later lands, sending check failures
-   and findings once to the same implementer if still within step 3's
-   `[providers.<family>]` warm window (else a fresh agent with findings and
-   diff); it fixes, final check runs once, and you land. When fixing small
-   findings yourself, run targeted local `lint` + touched unit test (<10s)
-   before `lanefather check`. Wait for completion notices; never poll
-   `lanefather list`.
+   only when idle or review-exempt — most substantial lanes take a fix round).
+   Pre-write `git diff <base>...HEAD` to `/tmp/review-<lane>.diff` and give the
+   reviewer only that diff path, `tip`/`tree` SHA, ticket text (no `gh`), file
+   sizes, enforced gates, standards,
+   [reviewer brief](../cross-review/references/reviewer-brief.md), and
+   `Least sure` places — never the lane report. Save the output (canonical
+   `json` trailer) and run `lanefather review <id> --record <file> --reviewer
+   <alias>` **before** committing fixes so `--mark <n> fixed:<sha>` advances
+   past the reviewed commit (`--show --json` inspects without running a model).
+   Triage on arrival before later lands, sending check failures and findings
+   once to the same implementer if within step 3's warm window (else fresh with
+   findings and diff); it fixes, final check runs once, and you land. When
+   fixing small findings yourself, run local `lint` + touched unit test (<10s)
+   before `lanefather check`. Wait for notices; never poll `lanefather list`.
 6. **Land** when the check is green and every finding is marked fixed or
    rejected:
    - Merge the latest integration tip into the lane **before** running the final
