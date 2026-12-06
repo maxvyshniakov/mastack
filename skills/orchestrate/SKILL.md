@@ -64,15 +64,15 @@ two-family panels) and pass its model and reasoning option on **every** launch
 **Specifier / Advisor (read-only).** Run `scripts/role specify` (or `design`;
 pass `--exclude-family <implementer-family>` when available for a second
 family's lens; no file edits):
-- **Pre-lane Specifier (current wave only, live tree):** Single-module,
-  well-bounded tickets go straight to `implement`. Run a Specifier only for
-  current-wave tickets (never 2+ waves ahead — line numbers and file sizes
+- **Pre-lane Specifier (current wave only, live tree):** Skip for simple,
+  single-module, or already well-specified tickets (files, invariants, and
+  acceptance criteria clear) — send straight to `implement`. Run only for
+  under-specified current-wave tickets (never 2+ waves ahead — lines/sizes
   drift) spanning multiple layers or public/browser/a11y contracts. Pre-gather
-  candidate paths, byte sizes, and call sites via `scout` or coordinator grep
-  first so `specify` starts with the full scope. Output ≤1 page (≤12 KB per
-  ticket, under `lanefather --specifier`'s 32 KiB cap): target files & seams,
-  invariants & edge cases, verification plan, and checkable done criteria. Save
-  to a file and record the decision at `start`.
+  candidate paths, byte sizes, and call sites via `scout` or grep first. Output
+  ≤1 page (≤12 KB/ticket, under `lanefather --specifier`'s 32 KiB cap): target
+  files & seams, invariants & edge cases, verification plan, and done criteria.
+  Save to a file and record the decision at `start`.
 - **Mid-flight Advisor:** Consult read-only when a lane hits a stubborn failure
   after one failed hypothesis or a non-obvious architectural trade-off, instead
   of brute-forcing trial edits. Output ≤1 page: root-cause or trade-off call,
