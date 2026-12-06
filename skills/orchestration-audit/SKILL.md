@@ -42,7 +42,14 @@ before writing audit findings.
    `unknown_cache_miss_pct`, `unknown_cache_miss_wu_pct`,
    `promoted_without_finished_review_share`, `unreadable_review_answers`,
    `specifier.undeclared`).
-4. Note machine vs quota limits (Slotfather slot contention and load vs provider
+4. **Top-transcript spot check (hidden waste).** Inspect the **3 highest-`output_tokens`
+   sessions** of the window directly (and, on a spike or brief change, run a
+   read-only self-audit of those transcripts with the same model at `medium`) to
+   catch waste invisible to aggregates: full-file `write_file` rewrites,
+   `output.txt` truncation spill-reads, consecutive failing live-probe commands,
+   `update_steps` churn in headless children, and `SKILL.md` / mechanical-gate
+   re-audits.
+5. Note machine vs quota limits (Slotfather slot contention and load vs provider
    rate-limit hits).
 
 ## Questions
@@ -64,17 +71,21 @@ Answer each with tool numbers (never generalize from one session):
 6. **Orchestration mechanics.** Claim-conflict serialization, batch sizes
    (target 3–5 lanes), stale worktrees, `Garden` yield (kept vs dropped
    follow-ups), and owner questions history already answered.
-7. **Review calibration (`cross-review`).** Findings/lane and rejected share by
-   reviewer family and implementer model/effort; recurring `should have been
-   caught by` promoted to checks; 1-in-5 post-hoc audit of exempt lanes.
+7. **Review & effort calibration (`cross-review`).** Findings/lane, findings per
+   100k output tokens, `by_model_effort` WU share (`high` vs `medium`), and
+   rejected share by reviewer family and implementer model/effort; recurring
+   `should have been caught by` promoted to checks; 1-in-5 post-hoc audit of
+   exempt lanes.
 8. **Parallelism bottleneck.** Machine-bound (slots, CPU/RAM) vs provider
    limit-bound.
-9. **Specifier coverage vs review churn.** Read from `lanefather stats --json`
-   `specifier`. Flag: any `undeclared` lane → turn `[lane] specifier = "required"`
-   on in that project; `waived` P1+P2 per reviewed lane at least 2× `note` (with
-   at least 5 reviewed lanes each) → tighten the threshold and sample 3 waived
-   lanes that had fix rounds; `note` no better than `waived` → inspect the
-   `specify` role or note template.
+9. **Specifier cost & coverage vs review churn.** Read `lanefather stats --json`
+   `specifier` alongside `specify` WU/token share and tickets-per-specifier run.
+   Flag: any `undeclared` lane → turn `[lane] specifier = "required"` on in that
+   project; `waived` P1+P2 per reviewed lane at least 2× `note` (with at least 5
+   reviewed lanes each) → tighten the threshold and sample 3 waived lanes that
+   had fix rounds; `note` no better than `waived` or `specify` burning excessive
+   WU (e.g., multi-wave/multi-subsystem batches or well-specified tickets) →
+   tighten the `specify` threshold or note template.
 
 ## Route each finding
 
