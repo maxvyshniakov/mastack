@@ -107,4 +107,6 @@ Answer each with tool numbers (never generalize from one session):
    saving` → target layer, flagging owner-gated decisions). Outline-budget any
    audit report file to `<= 13 KB` on its first `write_file` (never
    `Overwrite: true` trim loops). Tag tracker issues created from audit findings
-   with the `audit` label (create the label if missing).
+   with the `audit` label (create the label if missing), and stamp today's ISO
+   date (`YYYY-MM-DD`) under `"orchestration-audit"` in
+   `${XDG_STATE_HOME:-$HOME/.local/state}/mastack/audits.json`.

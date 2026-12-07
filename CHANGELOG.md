@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `skills/orchestrate`, `skills/orchestration-audit`, `skills/test-audit`:
+  keep orchestrating across waves after pushing each 3–5 lane batch instead of
+  stopping for a finish report while ready tickets remain, and track canonical
+  last-run dates in `${XDG_STATE_HOME:-$HOME/.local/state}/mastack/audits.json`.
 - **Breaking:** `bin/friction`, `hooks/friction_journal.py`,
   `hooks/friction_hook.py`: removed `bin/friction vendor` (`vendored` copies),
   prose regex detectors (`ADMISSION`, `CORRECTION`), and edit-revert diffing;

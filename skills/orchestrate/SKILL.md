@@ -156,10 +156,11 @@ turn limits ~15 min and SSH drops kill foreground commands mid-flight).
 
 8. **Gate once per batch** on the batch tip (not per lane); bisect red suites
    across merges. Move to the everyday branch only when green and all reviews
-   are resolved; push small batches (3–5 lanes) to the everyday branch per
-   `docs/agents/publishing.md` ([push](../push/SKILL.md)) and report in one line
-   (no owner wait unless `publishing.md` says so). Release branches, releases,
-   guarded publishes, another project's tracker, and premature closes remain
+   are resolved; push small batches (3–5 lanes) per `docs/agents/publishing.md`
+   ([push](../push/SKILL.md)), report in one line (no owner wait unless
+   `publishing.md` says so), and **immediately recompute the frontier for the
+   next wave** while ready tickets remain. Release branches, releases, guarded
+   publishes, another project's tracker, and premature closes remain
    owner-authorized per `publishing.md` and [release](../release/SKILL.md).
    Cross-cutting migrations use
    [collect-all verification](references/batch-verification.md#cross-cutting-verification).
@@ -172,29 +173,23 @@ turn limits ~15 min and SSH drops kill foreground commands mid-flight).
 
 ## Finish
 
-Reconcile tickets and accepted requirements with commits and checks,
+Enter `Finish` only when the ready frontier is empty, remaining tickets are
+owner-blocked, the user stops, or step 3's handoff ceiling (`<= 80` turns /
+`reset_context_tokens`) is reached — not after one 3–5 lane batch. Reconcile
+tickets and accepted requirements with commits and checks,
 [read back tracker changes](references/batch-verification.md#tracker-readback),
 and clean up lanes and worktrees ([cleanup](../cleanup/SKILL.md)).
 
-Route non-code report lines before the batch report:
-
+Route non-code report lines before the final report:
 - `Least sure`: to the lane's reviewer (step 5), else check yourself.
-- `Decisions` (`[owner-visible]`): surface every changed user-facing default in
-  the batch report so the owner sees it without hunting through commit bodies.
-- `Garden` and review `Follow-ups`: fold `small` same-root items into the fix
-  round; deduplicate `lane` items against open issues and file with their
-  `Proof / Direction / Verify` body; drop noise. Record `Garden yield` (kept vs
-  dropped) in the batch report.
-- `Friction`: fix owned brief/doc/skill now and warn running lanes; file tool
-  defects in the tool's tracker.
+- `Decisions` (`[owner-visible]`): surface every changed user-facing default in the final report.
+- `Garden` and review `Follow-ups`: fold `small` same-root items into the fix round; deduplicate `lane` items against open issues and file (`Proof / Direction / Verify`); drop noise. Record `Garden yield` (kept vs dropped).
+- `Friction`: fix owned brief/doc/skill now and warn running lanes; file tool defects in the tool's tracker.
 - `Upstream`: file in owned dependency tracker; draft for owner elsewhere.
-- Review's "should have been caught by": promote recurring classes to a check or
-  reviewer rule, not just a ticket.
+- Review's "should have been caught by": promote recurring classes to a check or reviewer rule, not just a ticket.
 
-End the batch report with routing counts, the last run dates of
-`orchestration-audit` (weekly) and `test-audit` (monthly) — running any overdue
-audit or saying why not — and a prioritized **Proposals** section (`what we do`
-→ `what finding/problem it addresses` → `expected impact`, separating ready work
-from owner-gated actions) without waiting to be asked. After a release or
-default-branch promote, comment the version or main SHA on each closed ticket
-(`Fixes #N`).
+End the final report with routing counts, `orchestration-audit` (weekly) and
+`test-audit` (monthly) dates from `${XDG_STATE_HOME:-$HOME/.local/state}/mastack/audits.json`
+(run any overdue audit or say why not), and prioritized **Proposals** (`what` →
+`problem` → `impact`, ready vs owner-gated). After a release or default-branch
+promote, comment the version or main SHA on each closed ticket (`Fixes #N`).
