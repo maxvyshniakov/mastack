@@ -50,7 +50,9 @@ before writing audit findings.
    `update_steps` churn in headless children, and `SKILL.md` / mechanical-gate
    re-audits.
 5. Note machine vs quota limits (Slotfather slot contention and load vs provider
-   rate-limit hits).
+   rate-limit hits), and run `~/mastack/bin/role --pins` to flag any stale local
+   role pins (>30 days old, removed from `models.toml`, or superseded by newer
+   defaults).
 
 ## Questions
 

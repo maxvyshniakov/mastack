@@ -138,6 +138,16 @@ class AgentRoleTests(unittest.TestCase):
         updated = out["hookSpecificOutput"]["updatedInput"]
         self.assertEqual((updated["model"], updated["effort"]), ("claude-custom-1", "low"))
 
+    def test_honors_local_claude_role_pin(self):
+        (self.config / "role-pins.json").write_text(
+            json.dumps({"v": 1, "pins": {"implement": {"model": "sonnet", "effort": "high", "set_at": "2026-12-07"}}}),
+            encoding="utf-8",
+        )
+        out = self.launch({"description": "lane x", "prompt": "Role: implement"})
+        self.assertIsNotNone(out)
+        updated = out["hookSpecificOutput"]["updatedInput"]
+        self.assertEqual((updated["model"], updated["effort"]), (model_id("sonnet"), "high"))
+
     def test_register_adds_updates_and_uninstalls_agent_hook_idempotently(self):
         ours = {register.command(), register.agent_role_command()}
         report: list[str] = []

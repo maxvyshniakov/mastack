@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """Which model takes a role now, by models.toml (offline, zero subprocesses).
 
-    bin/role <role> [--implementer-family F] [--family F] [--exclude-family F] [--pair] [--json]
+    bin/role <role> [--implementer-family F] [--family F] [--exclude-family F] [--pair] [--no-pins] [--json]
+    bin/role --pin <role> <model> [effort] [--force]
+    bin/role --unpin <role> | --unpin-all | --pins [--json]
 
-Takes the role's first choice whose conditions hold (`when.not_family`, the role's `only_families`)
-and prints its model, id, family and effort, each headless command of its `[cli.*]` with {id} and {effort} filled
-(or its `delegate_task` target and option for Antigravity / T3 Code), its note, and why every earlier choice was
-skipped. With `--pair`, resolves a `(primary, partner)` pair from two distinct active families (exiting 1 if fewer
-than two families qualify).
+Takes a machine-local role pin (from ~/.config/mastack/role-pins.json, preserved across mastack updates) when
+present and valid, else the role's first choice in models.toml whose conditions hold (`when.not_family`, the role's
+`only_families`) and prints its model, id, family and effort, each headless command of its `[cli.*]` with {id} and
+{effort} filled (or its `delegate_task` target and option for Antigravity / T3 Code), its note, and why every earlier
+choice was skipped. With `--pair`, resolves a `(primary, partner)` pair from two distinct active families (exiting 1 if
+fewer than two families qualify).
 `--implementer-family` is the family of the model whose work is reviewed; `not_family` is not met without it.
 `--family` restricts selection to one provider family (e.g. `google`, `anthropic`); `--exclude-family`
 (repeatable) skips families whose quota is exhausted or unavailable.
 
-MASTACK_MODELS names another table.
+MASTACK_MODELS names another table; MASTACK_ROLE_PINS names another local pins file.
 
 Exit 0 with a choice (or pair), 1 when no choice (or second family for `--pair`) qualifies, 2 when the table or the
 role cannot be read.
@@ -40,10 +43,23 @@ def main() -> int:
                         help="target harness for launch output (filters incompatible choices)")
     parser.add_argument("--cooldown", nargs=2, metavar=("FAMILY", "DURATION"),
                         help="mark FAMILY unavailable for DURATION (e.g. 2h, 30m, 0 to clear)")
+    parser.add_argument("--pin", nargs="+", action="append", metavar="ARG",
+                        help="persist a local role pin: --pin ROLE MODEL [EFFORT] (repeatable)")
+    parser.add_argument("--force", action="store_true",
+                        help="with --pin, allow models blocked by forbid_models/only_families/active_families")
+    parser.add_argument("--unpin", action="append", metavar="ROLE", default=[],
+                        help="remove a local role pin (repeatable)")
+    parser.add_argument("--unpin-all", action="store_true",
+                        help="remove all local role pins")
+    parser.add_argument("--pins", action="store_true",
+                        help="list active local role pins")
+    parser.add_argument("--no-pins", action="store_true",
+                        help="ignore local role pins and evaluate raw models.toml defaults")
     parser.add_argument("--pair", action="store_true",
                         help="resolve a (primary, partner) pair from two distinct active families")
     parser.add_argument("--json", action="store_true", help="print the answer as JSON")
     args = parser.parse_args()
+    mutated = False
     if args.cooldown:
         fam, dur = args.cooldown
         try:
@@ -56,9 +72,52 @@ def main() -> int:
             print(f"cooldown cleared: {fam}")
         else:
             print(f"cooldown set: {fam} until {int(until)}")
+        mutated = True
+    if args.unpin_all:
+        removed = model_roles.clear_pin(None)
+        if removed:
+            print(f"pins cleared: {', '.join(removed)}")
+        else:
+            print("no role pins to clear")
+        mutated = True
+    for unpin_role in args.unpin:
+        removed = model_roles.clear_pin(unpin_role)
+        if removed:
+            print(f"pin cleared: {unpin_role}")
+        else:
+            print(f"no pin set for role: {unpin_role}")
+        mutated = True
+    if args.pin:
+        try:
+            table = model_roles.load()
+            for spec in args.pin:
+                if len(spec) not in (2, 3):
+                    raise ValueError(f"--pin expects ROLE MODEL [EFFORT], got: {' '.join(spec)}")
+                pin_role, pin_model = spec[0], spec[1]
+                pin_effort = spec[2] if len(spec) == 3 else None
+                rec = model_roles.set_pin(pin_role, pin_model, pin_effort, table=table, force=args.force)
+                forced_note = " [forced]" if rec.get("forced") else ""
+                print(f"pinned {pin_role}: {rec['model']} (effort {rec['effort']}, set {rec['set_at']}){forced_note}")
+        except (ValueError, model_roles.TableError) as error:
+            print(f"role: {error}", file=sys.stderr)
+            return 2
+        mutated = True
+    if args.pins:
+        try:
+            table = model_roles.load()
+        except model_roles.TableError as error:
+            print(f"role: {error}", file=sys.stderr)
+            return 2
+        rows = model_roles.pins_summary(table)
+        if args.json:
+            print(json.dumps({"path": str(model_roles.pins_path()), "pins": rows}, indent=2))
+        else:
+            print(model_roles.describe_pins(rows))
         if not args.role:
             return 0
     if not args.role:
+        if mutated:
+            return 0
         parser.error("the following arguments are required: role")
     try:
         table = model_roles.load()
@@ -66,13 +125,13 @@ def main() -> int:
             primary, partner, skipped, quotas = model_roles.resolve_pair(
                 table, args.role, args.implementer_family,
                 family=args.family, exclude_families=args.exclude_family,
-                harness=args.harness,
+                harness=args.harness, ignore_pins=args.no_pins,
             )
         else:
             choice, skipped, quotas = model_roles.resolve(
                 table, args.role, args.implementer_family,
                 family=args.family, exclude_families=args.exclude_family,
-                harness=args.harness,
+                harness=args.harness, ignore_pins=args.no_pins,
             )
     except model_roles.TableError as error:
         print(f"role: {error}", file=sys.stderr)

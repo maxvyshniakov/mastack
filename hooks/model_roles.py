@@ -15,6 +15,7 @@ import re
 import shlex
 import time
 from dataclasses import asdict, dataclass
+from datetime import date, datetime
 from pathlib import Path
 
 import hook_io
@@ -39,6 +40,8 @@ class Choice:
     argv: dict
     note: str | None
     option: str = "effort"
+    source: str = "table"
+    pin_set_at: str | None = None
 
 
 # ---- the table ----------------------------------------------------------------------------------------------------
@@ -181,7 +184,190 @@ def provider_metadata(table: dict, family: str) -> dict:
 # ---- deciding -----------------------------------------------------------------------------------------------------
 
 HEALTH_FILE = "provider-health.json"
+PINS_FILE = "role-pins.json"
+PIN_STALE_DAYS = 30
 DURATION_RE = re.compile(r"^(\d+)([smhd]?)$")
+
+
+def pins_path() -> Path:
+    configured = os.environ.get("MASTACK_ROLE_PINS")
+    if isinstance(configured, str) and configured.strip():
+        return Path(os.path.expanduser(configured.strip()))
+    return hook_io.config_dir() / PINS_FILE
+
+
+def load_pins(path: Path | None = None) -> dict[str, dict]:
+    """Read local machine role pins (outside git, never touched by `mastack` updates)."""
+    target = path or pins_path()
+    data = hook_io.read_json(str(target))
+    raw_pins = data.get("pins") if isinstance(data.get("pins"), dict) else {}
+    found: dict[str, dict] = {}
+    for role, entry in raw_pins.items():
+        if not isinstance(role, str) or not role.strip() or not isinstance(entry, dict):
+            continue
+        model = entry.get("model")
+        if not isinstance(model, str) or not model.strip():
+            continue
+        raw_effort = entry.get("effort")
+        effort = raw_effort.strip() if isinstance(raw_effort, str) and raw_effort.strip() else None
+        raw_set_at = entry.get("set_at")
+        set_at = raw_set_at.strip() if isinstance(raw_set_at, str) and raw_set_at.strip() else ""
+        pin_entry: dict = {"model": model.strip(), "set_at": set_at}
+        if effort is not None:
+            pin_entry["effort"] = effort
+        if entry.get("forced") is True:
+            pin_entry["forced"] = True
+        found[role.strip()] = pin_entry
+    return found
+
+
+def _write_pins(pins: dict[str, dict], path: Path | None = None) -> None:
+    target = path or pins_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"v": 1, "pins": pins}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, target)
+
+
+def _default_pin_effort(entry: dict, model_name: str) -> str:
+    for choice in entry.get("choices") or []:
+        if isinstance(choice, dict) and choice.get("model") == model_name:
+            eff = choice.get("effort")
+            if isinstance(eff, str) and eff.strip():
+                return eff.strip()
+    for choice in entry.get("choices") or []:
+        if isinstance(choice, dict):
+            eff = choice.get("effort")
+            if isinstance(eff, str) and eff.strip():
+                return eff.strip()
+    return "medium"
+
+
+def set_pin(role: str, model: str, effort: str | None = None, *, table: dict,
+            force: bool = False, today: str | None = None, path: Path | None = None) -> dict:
+    """Persist a machine-local model pin for `role` outside git so updates to `mastack` keep it."""
+    entry = role_of(table, role)
+    model_info = model_of(table, model)
+    active = active_families(table)
+    if not force:
+        forbidden = forbid_models(role, entry, table)
+        if model in forbidden:
+            raise ValueError(
+                f"model `{model}` is forbidden for role `{role}` "
+                f"(forbid_models: {', '.join(sorted(forbidden))}); pass --force to override"
+            )
+        only = entry.get("only_families")
+        if isinstance(only, list) and model_info["family"] not in only:
+            raise ValueError(
+                f"role `{role}` takes only {', '.join(only)}, not `{model}` ({model_info['family']}); "
+                "pass --force to override"
+            )
+        if active is not None and model_info["family"] not in active:
+            raise ValueError(
+                f"model `{model}` is in inactive family `{model_info['family']}` "
+                f"(active_families: {', '.join(active)}); pass --force to override"
+            )
+    if effort is not None:
+        cleaned_effort = effort.strip()
+        if not cleaned_effort or any(ch.isspace() for ch in cleaned_effort):
+            raise ValueError(f"bad effort {effort!r} (expected e.g. low, medium, high)")
+    else:
+        cleaned_effort = _default_pin_effort(entry, model)
+    set_at = today or date.today().isoformat()
+    pins = load_pins(path)
+    record: dict = {"model": model, "effort": cleaned_effort, "set_at": set_at}
+    if force:
+        record["forced"] = True
+    pins[role] = record
+    _write_pins(pins, path)
+    return record
+
+
+def clear_pin(role: str | None = None, *, path: Path | None = None) -> list[str]:
+    """Remove one pinned role (or all pins when `role is None`). Returns removed role names."""
+    pins = load_pins(path)
+    if role is None:
+        removed = sorted(pins)
+        if removed:
+            _write_pins({}, path)
+        return removed
+    if role in pins:
+        pins.pop(role)
+        _write_pins(pins, path)
+        return [role]
+    return []
+
+
+def pin_age_days(set_at: str, today: date | None = None) -> int | None:
+    if not set_at:
+        return None
+    try:
+        parsed = datetime.strptime(set_at, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+    return max(0, ((today or date.today()) - parsed).days)
+
+
+def pins_summary(table: dict, *, today: date | None = None, path: Path | None = None) -> list[dict]:
+    """Describe every local pin with catalog status and staleness flags."""
+    pins = load_pins(path)
+    rows: list[dict] = []
+    for role in sorted(pins):
+        pin = pins[role]
+        model_name = pin["model"]
+        set_at = pin.get("set_at") or ""
+        age = pin_age_days(set_at, today=today)
+        model_info = table.get("models", {}).get(model_name)
+        valid_model = (
+            isinstance(model_info, dict)
+            and all(isinstance(model_info.get(k), str) for k in ("id", "family", "cli"))
+        )
+        valid_role = isinstance(table.get("roles", {}).get(role), dict)
+        effort = pin.get("effort") or (_default_pin_effort(table["roles"][role], model_name) if valid_role else "medium")
+        default_model = None
+        if valid_role:
+            choices = table["roles"][role].get("choices") or []
+            if choices and isinstance(choices[0], dict):
+                default_model = choices[0].get("model")
+        warnings: list[str] = []
+        if not valid_role:
+            warnings.append("role no longer in models.toml")
+        if not valid_model:
+            warnings.append("model no longer in models.toml")
+        if age is not None and age > PIN_STALE_DAYS:
+            warnings.append(f"pin is {age}d old (>{PIN_STALE_DAYS}d)")
+        rows.append({
+            "role": role,
+            "model": model_name,
+            "id": model_info["id"] if valid_model else None,
+            "family": model_info["family"] if valid_model else None,
+            "effort": effort,
+            "set_at": set_at or None,
+            "age_days": age,
+            "forced": bool(pin.get("forced")),
+            "table_default": default_model,
+            "warnings": warnings,
+        })
+    return rows
+
+
+def describe_pins(rows: list[dict], path: Path | None = None) -> str:
+    target = path or pins_path()
+    if not rows:
+        return f"no role pins set ({target})"
+    lines = [f"role pins ({target}):"]
+    for row in rows:
+        ident = f"{row['id']}, {row['family']}" if row["id"] else "MISSING"
+        meta = [f"effort {row['effort']}"]
+        if row["set_at"]:
+            meta.append(f"set {row['set_at']}")
+        if row["forced"]:
+            meta.append("forced")
+        if row["table_default"] and row["table_default"] != row["model"]:
+            meta.append(f"table default: {row['table_default']}")
+        suffix = f" [WARN: {'; '.join(row['warnings'])}]" if row["warnings"] else ""
+        lines.append(f"  {row['role']}: {row['model']} ({ident}), {', '.join(meta)}{suffix}")
+    return "\n".join(lines)
 
 
 def parse_duration(spec: str) -> int:
@@ -227,13 +413,64 @@ def set_cooldown(family: str, duration: str, now: float | None = None, table: di
 
 def resolve(table: dict, role: str, implementer_family: str | None = None,
             family: str | None = None, exclude_families: set[str] | list[str] | tuple[str, ...] | None = None,
-            harness: str = "auto"):
+            harness: str = "auto", *, ignore_pins: bool = False):
     """(the winning Choice or None, [{model, reason}] for each choice skipped before it, {})."""
     entry = role_of(table, role)
     only = entry.get("only_families")
     excluded = set(exclude_families or ())
     cooldowns = load_cooldowns()
     skipped = []
+    if not ignore_pins:
+        pin = load_pins().get(role)
+        if pin is not None:
+            pin_model = pin["model"]
+            set_at = pin.get("set_at") or ""
+            label = f"{pin_model} (pin {set_at})" if set_at else f"{pin_model} (pin)"
+            raw_model = table.get("models", {}).get(pin_model)
+            if not isinstance(raw_model, dict) or not all(
+                isinstance(raw_model.get(k), str) for k in ("id", "family", "cli")
+            ):
+                skipped.append({"model": pin_model, "reason": f"{label}: model no longer in models.toml"})
+            else:
+                pin_effort = pin.get("effort") or _default_pin_effort(entry, pin_model)
+                forced = pin.get("forced") is True
+                forbidden = forbid_models(role, entry, table)
+                pin_reason = None
+                if not forced and pin_model in forbidden:
+                    pin_reason = f"forbidden by forbid_models ({', '.join(sorted(forbidden))})"
+                elif not forced and isinstance(only, list) and raw_model["family"] not in only:
+                    pin_reason = f"the {role} role takes only {', '.join(only)}"
+                elif family is not None and raw_model["family"] != family:
+                    pin_reason = f"family is {raw_model['family']}, requested {family}"
+                elif raw_model["family"] in excluded:
+                    pin_reason = f"family {raw_model['family']} excluded"
+                elif raw_model["family"] in cooldowns:
+                    mins = max(1, int((cooldowns[raw_model["family"]] - time.time()) / 60))
+                    pin_reason = f"family {raw_model['family']} in cooldown (~{mins}m left)"
+                elif harness in ("claude", "codex") and raw_model["cli"] == "antigravity":
+                    pin_reason = f"requires delegate_task (unavailable in {harness} harness)"
+                if pin_reason:
+                    skipped.append({"model": pin_model, "reason": f"{label}: {pin_reason}"})
+                else:
+                    pin_note = None
+                    if implementer_family is not None and raw_model["family"] == implementer_family and role == "review":
+                        pin_note = "pinned same family as the implementer: fresh context only, say so in the report"
+                    return (
+                        Choice(
+                            pin_model,
+                            raw_model["id"],
+                            raw_model["family"],
+                            raw_model["cli"],
+                            pin_effort,
+                            commands(table, raw_model, pin_effort),
+                            pin_note,
+                            effort_option(table, raw_model),
+                            source="pin",
+                            pin_set_at=set_at or None,
+                        ),
+                        skipped,
+                        {},
+                    )
     for choice in entry["choices"]:
         if not isinstance(choice, dict):
             raise TableError(f"a choice of `{role}` is not a table: {choice!r}")
@@ -267,7 +504,7 @@ def resolve(table: dict, role: str, implementer_family: str | None = None,
 
 def resolve_pair(table: dict, role: str, implementer_family: str | None = None,
                  family: str | None = None, exclude_families: set[str] | list[str] | tuple[str, ...] | None = None,
-                 harness: str = "auto"):
+                 harness: str = "auto", *, ignore_pins: bool = False):
     """Resolve (primary, partner, skipped, {}) from two distinct active families.
 
     `partner` is None when cooldowns, exclusions, or table choices leave fewer than two qualifying families."""
@@ -275,17 +512,19 @@ def resolve_pair(table: dict, role: str, implementer_family: str | None = None,
     primary, primary_skipped, _ = resolve(
         table, role, implementer_family=implementer_family,
         family=family, exclude_families=caller_excluded, harness=harness,
+        ignore_pins=ignore_pins,
     )
     if primary is None:
         return None, None, primary_skipped, {}
     partner, partner_skipped, _ = resolve(
         table, role, implementer_family=implementer_family,
         family=None, exclude_families=caller_excluded | {primary.family}, harness=harness,
+        ignore_pins=ignore_pins,
     )
     seen = {(s["model"], s["reason"]) for s in primary_skipped}
     skipped = list(primary_skipped)
     for item in partner_skipped:
-        if primary.family not in caller_excluded and item["reason"] == f"{item['model']}: family {primary.family} excluded":
+        if primary.family not in caller_excluded and item["reason"].endswith(f": family {primary.family} excluded"):
             continue
         key = (item["model"], item["reason"])
         if key not in seen:
@@ -336,6 +575,9 @@ def _choice_lines(choice: Choice, harness: str = "auto", indent: str = "  ") -> 
             )
         elif not choice.argv and choice.option:
             lines.append(f"{indent}option: {choice.option}={choice.effort}")
+    if choice.source == "pin":
+        when = f" (set {choice.pin_set_at})" if choice.pin_set_at else ""
+        lines.append(f"{indent}source: pin{when}")
     if choice.note:
         lines.append(f"{indent}note: {choice.note}")
     return lines

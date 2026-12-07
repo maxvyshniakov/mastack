@@ -360,6 +360,77 @@ class ResolveTests(RoleCase):
                 self.assertTrue(proc.stderr.strip())
 
 
+class RolePinTests(RoleCase):
+    def test_pin_persists_across_calls_honors_guardrails_and_falls_back_cleanly(self):
+        # Pin implement -> opus high and review -> carbon medium in one call.
+        proc = self.role("--pin", "implement", "opus", "high", "--pin", "review", "carbon", "medium")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("pinned implement: opus (effort high", proc.stdout)
+        self.assertIn("pinned review: carbon (effort medium", proc.stdout)
+        self.assertTrue((self.config_dir / "role-pins.json").is_file())
+
+        # Pin overrides models.toml default (neon/medium) and reports source="pin".
+        ans = self.answer("implement")
+        self.assertEqual((ans["model"], ans["effort"], ans["source"]), ("opus", "high", "pin"))
+        self.assertTrue(ans["pin_set_at"])
+        text = self.role("implement").stdout
+        self.assertIn("source: pin (set ", text)
+
+        # --no-pins ignores local pins and resolves raw models.toml default.
+        raw = self.answer("implement", "--no-pins")
+        self.assertEqual((raw["model"], raw["effort"], raw["source"]), ("neon", "medium", "table"))
+
+        # Pinned review on same family as implementer honors the pin and emits the same-family note.
+        rev = self.answer("review", "--implementer-family", "google")
+        self.assertEqual((rev["model"], rev["effort"], rev["source"]), ("carbon", "medium", "pin"))
+        self.assertIn("pinned same family as the implementer", rev["note"])
+
+        # --pair uses pinned primary and pairs with a second distinct family cleanly.
+        pair = self.answer("review", "--pair")
+        self.assertEqual((pair["primary"]["model"], pair["primary"]["source"]), ("carbon", "pin"))
+        self.assertEqual((pair["partner"]["model"], pair["partner"]["family"]), ("fable", "anthropic"))
+
+        # Cooldown on pinned family gracefully falls back to table choice with skip reason.
+        self.assertEqual(self.role("--cooldown", "anthropic", "2h").returncode, 0)
+        fallback = self.answer("implement")
+        self.assertEqual((fallback["model"], fallback["source"]), ("neon", "table"))
+        self.assertTrue(any("in cooldown" in s["reason"] for s in fallback["skipped"]))
+        self.assertEqual(self.role("--cooldown", "anthropic", "0").returncode, 0)
+
+        # forbid_models blocks pinning a forbidden model unless --force is given.
+        denied = self.role("--pin", "review", "neon", "medium")
+        self.assertEqual(denied.returncode, 2)
+        self.assertIn("forbidden", denied.stderr)
+        forced = self.role("--pin", "review", "neon", "medium", "--force")
+        self.assertEqual(forced.returncode, 0, forced.stderr)
+        self.assertIn("[forced]", forced.stdout)
+        self.assertEqual(self.answer("review")["model"], "neon")
+
+        # --pins lists active pins in text and JSON, and flags stale/missing pins.
+        pins_json = json.loads(self.role("--pins", "--json").stdout)
+        self.assertEqual({row["role"] for row in pins_json["pins"]}, {"implement", "review"})
+        pins_file = self.config_dir / "role-pins.json"
+        data = json.loads(pins_file.read_text(encoding="utf-8"))
+        data["pins"]["implement"]["set_at"] = "2020-01-01"
+        data["pins"]["scout"] = {"model": "retired-model", "effort": "medium", "set_at": "2026-01-01"}
+        pins_file.write_text(json.dumps(data), encoding="utf-8")
+
+        stale_json = json.loads(self.role("--pins", "--json").stdout)
+        by_role = {row["role"]: row for row in stale_json["pins"]}
+        self.assertTrue(any("old" in w for w in by_role["implement"]["warnings"]))
+        self.assertTrue(any("no longer in models.toml" in w for w in by_role["scout"]["warnings"]))
+        # Missing pinned model falls back cleanly to models.toml default.
+        scout = self.answer("scout")
+        self.assertEqual((scout["model"], scout["source"]), ("sonnet", "table"))
+        self.assertTrue(any("no longer in models.toml" in s["reason"] for s in scout["skipped"]))
+
+        # --unpin removes one role; --unpin-all clears the rest.
+        self.assertEqual(self.role("--unpin", "implement").returncode, 0)
+        self.assertEqual(self.answer("implement")["model"], "neon")
+        self.assertEqual(self.role("--unpin-all").returncode, 0)
+        self.assertEqual(json.loads(self.role("--pins", "--json").stdout)["pins"], [])
+
+
 class SkillTests(unittest.TestCase):
     def test_every_skill_that_picks_a_model_runs_role_through_its_own_link(self):
         """`<this skill's directory>/scripts/role` works whether the path is resolved physically or by text, as an

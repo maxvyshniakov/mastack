@@ -36,7 +36,10 @@ worktrees, branches, `gh`, and a notes file. Default worktree path when
 Run `<this skill's directory>/scripts/role <role>` (with
 `[--harness auto|claude|t3]`, `--family`, `--exclude-family`, or `--pair` for
 two-family panels) and pass its model and reasoning option on **every** launch
-(implement, fix rounds, scouting):
+(implement, fix rounds, scouting). When the owner chooses or changes role models
+in a session (unless explicitly "only for this task"), persist them via
+`scripts/role --pin <role> <model> [effort]` so future sessions and `mastack`
+updates keep them, and report active pins (`scripts/role --pins`):
 
 - **Claude Code (`Agent`)**: pass `model` and `effort`; include `Role: <role>`
   so `hooks/agent_role.py` fills them if omitted.

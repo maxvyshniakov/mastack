@@ -58,6 +58,15 @@ unless `MASTACK_ALLOW_CREDITS=1` is prefixed.
   `warm_idle_minutes`, `warm_context_tokens`, `reset_context_tokens`, and
   `max_turns_before_handoff` per active provider instead of assuming one
   provider's TTL or compaction ceiling.
+- **Machine-local role pins survive `mastack` updates.** Active model choices
+  selected by the owner in a session persist outside Git in
+  `~/.config/mastack/role-pins.json` (`MASTACK_ROLE_PINS`) via
+  `bin/role --pin <role> <model> [effort]` (`--unpin`, `--unpin-all`,
+  `--pins`, `--no-pins`). `bin/role` and `hooks/agent_role.py` check local pins
+  before falling back to `models.toml`, while still honoring `forbid_models`,
+  `only_families`, cooldowns, harness compatibility, and `--family`/`--exclude-family`
+  flags (pass `--force` to pin a forbidden/disallowed model intentionally).
+  `bin/role --pins` flags pins older than 30 days or referencing removed models.
 
 ## Judgment scout policy
 
