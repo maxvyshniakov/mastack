@@ -23,16 +23,13 @@ worktrees, branches, `gh`, and a notes file. Default worktree path when
 2. Create an integration branch in its own worktree. Only you write to it, and
    only you move the main branches (via the promote tool if one exists).
 3. **Budget lanes.** Run fewer lanes when usage limits are low. Reuse a warm
-   agent only when idle time stays within `warm_idle_minutes` (`50m`), last-turn
-   context stays at or below `reset_context_tokens` (`150K` Anthropic, `185K`
-   Google) under `[providers.<family>]` in `models.toml`, total turns stay below
-   `max_turns_before_handoff` (`80`), and the next task touches the same code;
-   beyond either ceiling, commit WIP and hand off to a fresh session.
-   Sequence overlapping claims; land a prefactor before lanes editing around it.
-   **Batch small tickets.** Coalesce small or adjacent tickets into one lane
-   (one implementer, one blind review, one gate run) whenever the gate check
-   cost outweighs the edit size; reserve separate parallel lanes for substantial
-   independent work.
+   agent only within `warm_idle_minutes` (`50m`), `<= reset_context_tokens`
+   (`150K` Anthropic, `185K` Google in `models.toml`), `< max_turns_before_handoff`
+   (`80`), and same-code scope; beyond either ceiling, commit WIP and start fresh.
+   Run the coordinator at `medium` and hand off between waves at `<= 80` turns
+   or `reset_context_tokens`. Sequence overlapping claims; land a prefactor
+   first. **Batch small tickets** into one lane whenever gate cost outweighs
+   edit size; keep separate parallel lanes for substantial independent work.
 
 ## Launch
 
@@ -65,13 +62,13 @@ two-family panels) and pass its model and reasoning option on **every** launch
 pass `--exclude-family <implementer-family>` when available for a second
 family's lens; no file edits):
 - **Pre-lane Specifier (current wave only, live tree):** Skip for simple,
-  single-module, or already well-specified tickets (files, invariants, and
-  acceptance criteria clear). Run one subsystem per Specifier only for
-  under-specified current-wave tickets (never 2+ waves ahead) spanning multiple
-  layers or public/browser/a11y contracts. Pre-gather paths, byte sizes, and
-  claims first; quote `target 6–10 KB, max 12 KB` (never `lanefather`'s 32 KiB
-  cap; trim via `edit_file`, no `update_steps`). Cover target seams, invariants,
-  verification plan, and done criteria; save and record at `start`.
+  single-module, or already well-specified tickets. Run one subsystem per
+  Specifier only for under-specified current-wave tickets (never 2+ waves ahead)
+  spanning multiple layers or public/browser/a11y contracts. Pre-gather paths,
+  byte sizes, claims, and `/tmp` issue text; cap at `<= 20` tool calls and
+  outline-budget the first `write_file` to `<= 9 KB` (`target 6–9 KB, max 12 KB`;
+  never `Overwrite: true` trim loops — trim once via `edit_file` if needed; no
+  `update_steps`). Cover seams, invariants, verification, and done criteria.
 - **Mid-flight Advisor:** Consult read-only when a lane hits a stubborn failure
   after one failed hypothesis or a non-obvious architectural trade-off, instead
   of brute-forcing trial edits. Output ≤1 page: root-cause or trade-off call,
@@ -191,7 +188,10 @@ Route non-code report lines before the batch report:
 - Review's "should have been caught by": promote recurring classes to a check or
   reviewer rule, not just a ticket.
 
-End the batch report with routing counts and the last run dates of
-`orchestration-audit` (weekly) and `test-audit` (monthly); run any overdue audit
-or say why not. After a release or default-branch promote, comment the version
-or main SHA on each closed ticket (`Fixes #N`).
+End the batch report with routing counts, the last run dates of
+`orchestration-audit` (weekly) and `test-audit` (monthly) — running any overdue
+audit or saying why not — and a prioritized **Proposals** section (`what we do`
+→ `what finding/problem it addresses` → `expected impact`, separating ready work
+from owner-gated actions) without waiting to be asked. After a release or
+default-branch promote, comment the version or main SHA on each closed ticket
+(`Fixes #N`).

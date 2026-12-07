@@ -66,5 +66,8 @@ Omit accomplishments and "what went well". Every bullet must name a concrete
 artifact to change — hook, check, test, reviewer rule, doc, or skill; an
 unowned "be more careful next time" is not a finding. List findings in order of
 how likely they are to recur, each with the evidence from the session, the
-layer, the change, and whether it is done and proven or proposed. Propose;
-change shared configuration or global rules only with the user's go-ahead.
+layer, the change, and whether it is done and proven or proposed. End with a
+prioritized **Proposals** section (`what we do` → `what failure/waste it
+addresses` → `expected effect`, separating ready work from owner-gated global
+changes) without waiting to be asked. Change shared configuration or global
+rules only with the user's go-ahead.

@@ -69,7 +69,11 @@ Also list what is already done well, so a fix does not remove it.
   down, and a deliberate exception carries a marked reason on the line. A new
   warning nobody must fix stops being read.
 
+- **Proposals (always include without being asked):** prioritized concrete next
+  steps (`what we do` → `what finding/cost it addresses` → `measured or
+  estimated gain`), separating ready tickets from owner decisions (deleting a
+  conversion, a perf budget). Outline-budget any report file to `<= 13 KB` on
+  its first `write_file` (never `Overwrite: true` trim loops).
+
 Each finding is a hypothesis until its ticket reproduces it; tag audit-created
-tracker issues with the `audit` label (create the label if missing), and send
-owner rules or data (deleting a conversion, a perf budget) to the owner as
-questions.
+tracker issues with the `audit` label (create the label if missing).

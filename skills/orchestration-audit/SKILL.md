@@ -100,4 +100,9 @@ Answer each with tool numbers (never generalize from one session):
 
 1. **Window & totals:** dates, providers, landed lanes, weighted units/lane and WoW delta.
 2. **Answers:** one concise bullet or table row per question (1–9) with counts.
-3. **Actions:** concrete ticket or setting change per finding (target layer, expected saving, owner decision?). Tag tracker issues created from audit findings with the `audit` label (create the label if missing).
+3. **Proposals (always include without being asked):** prioritized concrete
+   actions (`what we do` → `what finding/metric it addresses` → `expected
+   saving` → target layer, flagging owner-gated decisions). Outline-budget any
+   audit report file to `<= 13 KB` on its first `write_file` (never
+   `Overwrite: true` trim loops). Tag tracker issues created from audit findings
+   with the `audit` label (create the label if missing).
