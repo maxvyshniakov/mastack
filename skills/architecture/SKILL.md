@@ -50,12 +50,21 @@ callers cross the same surface.
    single field with one writer is fine.
 6. **Single-owner writes and leaked seams.** Flag two modules writing the same
    external sink without a single owner or lease, or reaching into another
-   module's private state instead of an explicit interface. For web UI code,
+   module's private state instead of an explicit interface. Before adding a
+   shared owner, lease, or lock, check whether per-actor storage (separate
+   file, key, or branch, merged on read) removes the sharing. For web UI code,
    also check [references/web-ui.md](references/web-ui.md).
 7. **Resource symmetry and hot-path cost.** Every acquired resource (listener,
    observer, timer, subprocess, lock, abort handle) tears down symmetrically on
    close, re-entry, and interruption. On hot paths, flag hidden O(N) scans or
    expensive synchronous reads behind a cheap-looking interface.
+8. **Boundary leaks and non-idempotent steps.** Flag untyped external inputs
+   re-validated inside core modules instead of parsed once at the boundary into
+   domain types, transport or framework types leaking through public
+   interfaces, and commands, retries, or lifecycle steps that fail the
+   run-twice / crash-at-any-step check (non-atomic writes, unidentifiable stale
+   crash leftovers, or steps assuming prior intent instead of reading current
+   state).
 
 Present candidates: files, problem, proposed change, benefit (locality, leverage,
 tests), strength (strong, worth exploring, speculative). Ask which to explore
@@ -69,7 +78,9 @@ Design two or three radically different interfaces (minimal entry points; most
 common caller trivial; ports and adapters): spawn parallel `specify` subagents
 (`<this skill's directory>/scripts/role specify`) for public, persistent, or core cross-cutting seams, and
 sketch the contrasts inline yourself for local internal seams (parallel frontier
-subagents reread the repo per launch). Compare on depth, locality and seam
+subagents reread the repo per launch). If parallel `specify` designs diverge on
+problem shape rather than trade-offs, the contract is under-specified — settle
+scope before hybridizing. Compare on depth, locality and seam
 placement, and recommend one, hybrid if better. Tests move to the new interface;
 delete the old shallow tests they replace. A rejected candidate with a lasting
 reason becomes an ADR, so the next survey does not suggest it again.

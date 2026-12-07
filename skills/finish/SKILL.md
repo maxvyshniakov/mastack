@@ -11,7 +11,11 @@ skill orders them and stops at the first failure.
 1. **Commit** ([commit](../commit/SKILL.md)): all of this task's work.
 2. **Land**: bring task-branch or worktree work onto the destination per
    `docs/agents/publishing.md` (rebase and fast-forward, or the project's land
-   command). Never add merge commits the contract does not ask for.
+   command). Never add merge commits the contract does not ask for. After
+   `gh pr merge`, read back `gh pr view --json state,mergedAt,baseRefName` and
+   confirm `state` is `MERGED` on the expected `baseRefName` (merge queues and
+   `--auto` exit `0` before landing; if still `OPEN` or queued, wait or report
+   it as pending rather than landed).
 3. **Push** ([push](../push/SKILL.md)): the whole outgoing chain, CI to a final result.
 4. **Release** ([release](../release/SKILL.md)): only if asked or required by the contract.
 5. **Clean up** ([cleanup](../cleanup/SKILL.md)): this task's merged branches, worktrees,

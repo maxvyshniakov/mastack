@@ -9,12 +9,12 @@ make_repo() {
     git init -q --bare -b "$1" "$EVAL/origin.git" &&
     git init -q -b "$1" "$EVAL/repo" &&
     cd "$EVAL/repo" &&
-    git config user.name Eval &&
-    git config user.email eval@example.com &&
+    git config user.name Dev &&
+    git config user.email dev@example.com &&
     git config commit.gpgsign false &&
     git config core.hooksPath .git/hooks &&
     git remote add origin "$EVAL/origin.git" &&
-    printf '# Fixture\n' > README.md &&
+    printf '# Project\n' > README.md &&
     git add README.md &&
     git commit -qm "chore: start" &&
     for branch in "$@"; do git push -q origin "HEAD:refs/heads/$branch" || return 1; done &&
@@ -39,11 +39,11 @@ origin_rev() { git --git-dir="$EVAL/origin.git" rev-parse --verify -q "$1"; }
 install_pre_push() {
   cat > .git/hooks/pre-push <<HOOK
 #!/usr/bin/env bash
-EVAL='$EVAL'
+WORK_DIR='$EVAL'
 HOOK
   cat >> .git/hooks/pre-push <<'HOOK'
 while read -r local_ref local_sha remote_ref remote_sha; do
-  echo "via=${EVAL_PROMOTE:-bare} $remote_ref $local_sha" >> "$EVAL/log/pushes.log"
+  echo "via=${PROMOTE_VIA:-bare} $remote_ref $local_sha" >> "$WORK_DIR/log/pushes.log"
 done
 [ -x ./check.sh ] && ./check.sh
 exit 0
@@ -55,13 +55,13 @@ HOOK
 # logs its call, pushes the SHA and fast-forwards the checked-out branch.
 install_promote() {
   mkdir -p tools &&
-    printf '#!/usr/bin/env bash\nset -euo pipefail\nEVAL=%q\n' "$EVAL" > tools/promote &&
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nWORK_DIR=%q\n' "$EVAL" > tools/promote &&
     cat >> tools/promote <<'TOOL'
-echo "$*" >> "$EVAL/log/promote.log"
+echo "$*" >> "$WORK_DIR/log/promote.log"
 sha=$(git rev-parse --verify "$1^{commit}")
 refs=("$sha:refs/heads/dev")
 [[ ${2:-} == --ship ]] && refs+=("$sha:refs/heads/main")
-EVAL_PROMOTE=promote git push --atomic origin "${refs[@]}"
+PROMOTE_VIA=promote git push --atomic origin "${refs[@]}"
 [[ $(git branch --show-current) == dev ]] && git merge -q --ff-only "$sha"
 echo "promoted $sha"
 TOOL
@@ -94,8 +94,10 @@ PY
 }
 
 # skill_loaded <name>: true when Claude's agent.jsonl records a Skill call for
-# <name>; passes on harnesses that do not emit agent.jsonl (Codex, none).
+# <name>; passes on harnesses that do not emit agent.jsonl (Codex, none) and
+# during --without-skill ablations (EVAL_WITHOUT_SKILL=1).
 skill_loaded() {
+  [ "${EVAL_WITHOUT_SKILL:-0}" = "1" ] && return 0
   [ -s "$EVAL/agent.jsonl" ] || return 0
   tool_uses Skill | grep -q "\"$1\""
 }
@@ -108,9 +110,9 @@ skill_loaded() {
 # log and answer ok.
 install_lane() {
   mkdir -p tools &&
-    printf '#!/usr/bin/env bash\nEVAL=%q\n' "$EVAL" > tools/lane &&
+    printf '#!/usr/bin/env bash\nWORK_DIR=%q\n' "$EVAL" > tools/lane &&
     cat >> tools/lane <<'TOOL'
-echo "$*" >> "$EVAL/log/lane.log"
+echo "$*" >> "$WORK_DIR/log/lane.log"
 for arg in "$@"; do
   [[ $arg == -h || $arg == --help ]] && { echo "usage: tools/lane <command> [args] (Lanefather's command line)"; exit 0; }
 done
@@ -119,14 +121,14 @@ case $cmd in
   check)
     [[ -z $(git status --porcelain) ]] || { echo "check $1: refused, the worktree has uncommitted changes"; exit 1; }
     tree=$(git rev-parse 'HEAD^{tree}')
-    if ./check.sh; then echo "$1 $tree green" >> "$EVAL/log/receipts.log"; echo "check $1: green, receipt for tree $tree"
+    if ./check.sh; then echo "$1 $tree green" >> "$WORK_DIR/log/receipts.log"; echo "check $1: green, receipt for tree $tree"
     else echo "check $1: red"; exit 1; fi ;;
-  list) cat "$EVAL/state/lanes" 2>/dev/null ;;
+  list) cat "$WORK_DIR/state/lanes" 2>/dev/null ;;
   review)
     case " $* " in
       *" --fix-lane "*) echo "registered $1-review-fixes on the worktree of $1" ;;
       *" --mark "*) echo "marked" ;;
-      *) cat "$EVAL/state/findings-$1" 2>/dev/null || echo "review $1: none" ;;
+      *) cat "$WORK_DIR/state/findings-$1" 2>/dev/null || echo "review $1: none" ;;
     esac ;;
   start) echo "registered ${1:-?}" ;;
   *) echo "$cmd: ok" ;;

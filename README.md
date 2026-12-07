@@ -7,7 +7,9 @@ report, and what never to do. Every rule earned its place — many of them
 through an incident.
 
 The design and thinking skills distil and sharpen ideas from
-[Matt Pocock's skills](https://github.com/mattpocock/skills). The delivery and
+[Matt Pocock's skills](https://github.com/mattpocock/skills), and the
+performance-vetting, blast-radius, and eval-blinding practices draw on
+[Lauren Tan's pstack](https://github.com/cursor/plugins/tree/main/pstack). The delivery and
 shipping skills encode a disciplined multi-agent workflow: **one worktree per
 agent**, blind independent review, a promote tool that owns the main branches,
 and CI followed to a final result. A set of Bash and lifecycle hooks turns
@@ -23,7 +25,7 @@ when an incident proves it wrong. Take what fits, adapt the rest.
 
 - **Built for strong modern models — zero hand-holding.** Lines are pruned by
   the *no-op test* ("would a strong model do this without being told?"), backed
-  by scenario evals (6 skills, runnable with `--without-skill`). No textbook
+  by scenario evals (7 skills, runnable with `--without-skill` and `--repeat`). No textbook
   "what is Red-Green-Refactor" filler: `tdd` goes straight to public seams,
   independent expected values, the cheapest layer (`model` / `render` /
   `browser` / `process`), zero sleeps, and non-tautological assertions.
@@ -95,9 +97,9 @@ flowchart TD
   subgraph build ["Build & Blind Review"]
     orch["orchestrate (parallel worktree lanes)"] --> loop["tdd / debug + Garden leads"]
     loop --> lane_commit["commit on lane branch"]
-    lane_commit --> review["cross-review (blind)"]
+    lane_commit --> review["blind-review"]
     review -.->|"1 fix round"| loop
-    lane_commit -.->|"UI / explicit rating"| checks["browser-verify / rate"]
+    lane_commit -.->|"UI / perf / rating"| checks["browser-verify / benchmark / rate"]
     review --> land["land to integration + batch gate"]
   end
 
@@ -128,9 +130,10 @@ flowchart TD
 - **Build & Check**: `orchestrate` runs tickets in parallel worktree lanes (or a
   single session runs `tdd` and `debug` directly), emitting warm-context
   `Garden` leads alongside the diff. A bug with no clean seam is an
-  `architecture` finding. `cross-review` checks blind with a dedicated review
+  `architecture` finding. `blind-review` checks blind with a dedicated review
   model and allows one fix round; `browser-verify` proves UI across Chromium, Firefox,
-  WebKit, and Safari; `rate` drives work to 10/10 against a fixed rubric with
+  WebKit, and Safari; `benchmark` vets performance measurements and runs
+  frozen-harness hillclimb loops; `rate` drives work to 10/10 against a fixed rubric with
   blind re-scoring.
 - **Ship**: `finish` chains `commit`, `push`, `release`, and `cleanup` in order,
   stopping on first failure and reporting risk and what stays unverified.
@@ -156,7 +159,8 @@ flowchart TD
 | [orchestrate](skills/orchestrate/SKILL.md) | Parallel lanes, blind review, one gate per batch |
 | [tdd](skills/tdd/SKILL.md) | Red-green slices at public seams |
 | [debug](skills/debug/SKILL.md) | Reproduce first, falsifiable hypotheses, fix the class |
-| [cross-review](skills/cross-review/SKILL.md) | Blind two-axis review by another model family |
+| [benchmark](skills/benchmark/SKILL.md) | Vet performance numbers and run frozen-harness hillclimb loops |
+| [blind-review](skills/blind-review/SKILL.md) | Blind two-axis review by a fresh judgment model |
 | [browser-verify](skills/browser-verify/SKILL.md) | A UI change proven in every engine, off the owner's screen |
 | [rate](skills/rate/SKILL.md) | A fixed rubric, fixes, a blind re-score until 10/10 |
 | [commit](skills/commit/SKILL.md) | Staging and committing only this task's files |
@@ -172,7 +176,7 @@ flowchart TD
 | [agent-docs](skills/agent-docs/SKILL.md) | Writing and auditing what agents read |
 | [friction-audit](skills/friction-audit/SKILL.md) | What confuses agents in a package, and the layer that fixes it |
 | [test-audit](skills/test-audit/SKILL.md) | Tests that cost time or confidence, and the change for each |
-| [orchestration-audit](skills/orchestration-audit/SKILL.md) | Token burn, orchestration mechanics and cross-review yield across providers |
+| [orchestration-audit](skills/orchestration-audit/SKILL.md) | Token burn, orchestration mechanics and blind-review yield across providers |
 | [friction](skills/friction/SKILL.md) | `/friction <text>`: log the owner's correction of package usage (user-invoked) |
 | [video-feedback](skills/video-feedback/SKILL.md) | Recorded feedback to timestamped, verified requirements |
 
@@ -188,7 +192,7 @@ because the model matches requests against them.
 - **OS & runtime:** macOS or Linux with Git, Bash, and Python 3.11+. Safari
   checks in `browser-verify` are macOS-only.
 - **GitHub CLI:** `gh`, signed in, for skills that read or write issues, pull
-  requests, and CI (`push`, `status`, `orchestrate`, `cross-review`,
+  requests, and CI (`push`, `status`, `orchestrate`, `blind-review`,
   `babysit-pr`).
 - **Optional:** the public [`fathers`](https://github.com/maxvyshniakov/fathers)
   suite ([`slotfather`](https://github.com/maxvyshniakov/fathers/tree/main/slotfather)
@@ -257,7 +261,7 @@ Before installing:
 
 - **A few skills.** `--only` picks them. These work in any repository without
   project files: `critique`, `grill-me`, `prototype`, `research`, `tdd`,
-  `debug`, `rate`, `handoff`, `retro`, `agent-docs`, `video-feedback`. The
+  `debug`, `benchmark`, `rate`, `handoff`, `retro`, `agent-docs`, `video-feedback`. The
   shipping skills (`commit`, `push`, `release`, `finish`, `cleanup`,
   `orchestrate`, `status`) pay off once the project has the
   [contract files](#project-contract).
@@ -285,8 +289,7 @@ repository's own [docs/agents/](docs/agents/) is a small example.
 `bin/role <role>` evaluates local role pins, `active_families`, and temporary
 cooldowns (`--cooldown`) and prints the model, effort,
 and headless command (from `[cli.*]` or T3 Code `delegate_task`); skills that
-start another model (`cross-review`, `orchestrate`, `research`, `rate`,
-`critique`, `architecture`) run it. [models.md](models.md) explains the rationale. The model IDs
+start another model run it via their own `scripts/role` symlink. [models.md](models.md) explains the rationale. The model IDs
 are the author's; edit the table, not the skills, to use yours.
 
 ## Hooks
@@ -441,7 +444,7 @@ new repo-kit format, copy that file and update the hash.
   Codex sessions, and T3 Code / Antigravity `transcript.jsonl` files since its
   last run, logs `type-error` and `large-bash-output` events, and indexes owner
   messages into `$XDG_STATE_HOME/mastack/owner-turns.jsonl` (searched by
-  `cross-review` "Owner's decisions"). `--dry-run` prints them and writes
+  `blind-review` "Owner's decisions"). `--dry-run` prints them and writes
   nothing.
 - **Report & producer health**: `bin/friction report` (`--json`) ranks package
   friction separately from `large-bash-output` tool noise and surfaces producer
@@ -496,8 +499,12 @@ another language. See [evals/README.md](evals/README.md).
 
 MIT. See [LICENSE](LICENSE). Ideas in `grill-me`, `roadmap`, `prototype`,
 `research`, `to-spec`, `orchestrate`, `architecture`, `tdd`, `debug`,
-`cross-review`, `agent-docs` and `retro` come from
-[Matt Pocock's skills](https://github.com/mattpocock/skills), also MIT; the
-texts here are rewritten, and his notice is in
+`blind-review`, `agent-docs` and `retro` come from
+[Matt Pocock's skills](https://github.com/mattpocock/skills), also MIT, and
+ideas in `benchmark`, `tdd`, `architecture`, `debug`, `blind-review`,
+`grill-me`, `research`, `agent-docs`, `retro`, `friction-audit`,
+`orchestrate`, `babysit-pr`, `browser-verify`, `finish`, and `bin/eval` draw on
+[Lauren Tan's pstack](https://github.com/cursor/plugins/tree/main/pstack), also
+MIT; the texts here are rewritten, and both notices are in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) with the tools the pack runs
 but does not ship.

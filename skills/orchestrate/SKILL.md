@@ -107,14 +107,14 @@ turn limits ~15 min and SSH drops kill foreground commands mid-flight).
    ```
 
 5. **Check and review before land.** On hand-back (committed tree, green focused
-   checks), start blind
-   [cross-review](../cross-review/SKILL.md#one-round-of-fixes) first when
+   checks), start
+   [blind-review](../blind-review/SKILL.md#one-round-of-fixes) first when
    Slotfather is busy or the diff is non-trivial (overlap `lanefather check`
    only when idle or review-exempt — most substantial lanes take a fix round).
    Pre-write `git diff <base>...HEAD` to `/tmp/review-<lane>.diff` and give the
    reviewer only that diff path, `tip`/`tree` SHA, ticket text (no `gh`), file
    sizes, enforced gates, standards,
-   [reviewer brief](../cross-review/references/reviewer-brief.md), and
+   [reviewer brief](../blind-review/references/reviewer-brief.md), and
    `Least sure` places — never the lane report. Save the output (canonical
    `json` trailer) and run `lanefather review <id> --record <file> --reviewer
    <alias>` **before** committing fixes so `--mark <n> fixed:<sha>` advances
@@ -142,7 +142,7 @@ turn limits ~15 min and SSH drops kill foreground commands mid-flight).
      `start <fix-id> --fix-of A,B,C`), never plain `start` (which loops
      reviews), reusing the warm implementer per `[providers.<family>]` else
      starting fresh with findings and diff. On any stray fix-round review,
-     follow [One round of fixes](../cross-review/SKILL.md#one-round-of-fixes)
+     follow [One round of fixes](../blind-review/SKILL.md#one-round-of-fixes)
      (reject findings as `fix round, not reviewed again (one review per lane)`;
      only a coordinator-verified P0 with a failing falsifier gets a fix via the
      fix-round path, with no further review).
@@ -163,7 +163,7 @@ turn limits ~15 min and SSH drops kill foreground commands mid-flight).
    Cross-cutting migrations use
    [collect-all verification](references/batch-verification.md#cross-cutting-verification).
 9. **Questions.** Filter every implementer `Questions` item and reviewer lead
-   through [Owner's decisions](../cross-review/SKILL.md#owners-decisions) —
+   through [Owner's decisions](../blind-review/SKILL.md#owners-decisions) —
    never copy reviewer `W*` leads mechanically into a questions list; record
    owner answers on the spec issue.
 10. **After a limit stop**, resume only agents one step from done; commit the

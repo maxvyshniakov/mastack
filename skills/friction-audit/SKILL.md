@@ -31,7 +31,8 @@ Start with the **friction journal**, then inspect the rest with a read-only
 - **Agent transcripts** touching the package: ignored lint messages, added
   suppressions, questions asked, hand-rebuilt features, and user corrections.
 - **Consumer code**: overrides and `!important`, internal selectors, component
-  wrappers, local copies, suppressions, unmarked `UPSTREAM(...)` workarounds.
+  wrappers, local copies, suppressions, unmarked `UPSTREAM(...)` workarounds,
+  and dead legacy patterns that agents copy from nearby files.
 - **Bug history**: fixed changelog entries and closed issues grouped by kind — a
   recurring kind is a missing guard, not bad luck.
 
@@ -53,7 +54,8 @@ class, pick the layer that would change agent behavior, cheapest that works:
 | Consumer skill | A judgment call no check can make |
 
 Lint warnings that agents see in every session stop working; prefer a ratchet
-(new violations fail, old ones are listed with reasons) over more warnings.
+(new violations fail, old ones are listed with reasons) over more warnings, and
+delete dead legacy examples so a locally right change stays repo-right.
 
 ## Report
 

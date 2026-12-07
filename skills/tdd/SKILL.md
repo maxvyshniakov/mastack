@@ -32,14 +32,17 @@ table), batch related cases or a parameterized table into one RED/GREEN cycle.
    typo or setup error.
 2. **Green.** Write the minimum to pass. No speculative features.
 3. Next slice. Refactor inside the loop only to fit the change in; propose
-   wider refactors in the report.
+   wider refactors in the report. Before a behavior-preserving structural
+   refactor whose behavior is not already covered by existing tests, add a
+   characterization test first (`typecheck` and lint are not a behavior pin).
 
 ## Tests worth keeping
 
 - Observe outcomes through the caller's durable contract (return values,
-  events, rendered output, or persisted rows/files when durability, schema
-  migration, or cross-process state is the contract) — never private methods,
-  internal call counts, or private internal tables.
+  error types or codes callers branch on rather than prose messages, events,
+  rendered output, or persisted rows/files when durability, schema migration,
+  or cross-process state is the contract) — never private methods, internal
+  call counts, or private internal tables.
 - Derive expected values from an independent source (literal, worked example,
   spec); asserting a recomputation of the code passes by construction.
 - Match doubles to [architecture](../architecture/SKILL.md#design-it-twice)
@@ -72,8 +75,9 @@ Every test runs on every gate for as long as it exists, so its cost counts.
 - **No fixed sleeps.** Fake or inject the clock, or wait for the condition or
   event. To prove something did not happen, advance an injected/faked clock
   past the spec's threshold or flush the event/queue that would have carried
-  it. A sleep is too slow idle, too short under load, and passes "nothing
-  happened" whenever the system is slow.
+  it, and pair every "never happens" assertion with a positive case where it
+  does happen. A sleep is too slow idle, too short under load, and passes
+  "nothing happened" whenever the system is slow.
 - **Timing asserts only in the perf suite.** Elsewhere assert event order or
   injected values (wall time tracks machine load, not code); a generous hang
   deadline is fine.

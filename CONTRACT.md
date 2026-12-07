@@ -9,9 +9,9 @@ longer docs it summarises instead of copying them.
 | File | Read by |
 |---|---|
 | `docs/agents/publishing.md` | `push`, `release`, `finish`, `cleanup`, `orchestrate`, `babysit-pr` |
-| `docs/agents/checks.md` | `commit`, `tdd`, `cross-review`, `browser-verify`, `test-audit`, `deps-update`, `orchestration-audit` |
+| `docs/agents/checks.md` | `commit`, `tdd`, `benchmark`, `blind-review`, `browser-verify`, `test-audit`, `deps-update`, `orchestration-audit` |
 | `docs/agents/domain.md` | `grill-me`, `to-spec`, `architecture`, `research` |
-| `docs/agents/issue-tracker.md` | `status`, `roadmap`, `to-spec`, `cross-review`, `orchestrate` |
+| `docs/agents/issue-tracker.md` | `status`, `roadmap`, `to-spec`, `blind-review`, `orchestrate` |
 | `docs/agents/orchestration.md` | `orchestrate` |
 | `docs/agents/hooks.json` | the Bash hook's `unguarded_sequence` and `release_guard` checks |
 
@@ -79,6 +79,7 @@ them.
   e.g. `slotfather run -n 2 --priority normal --ticket <id> --label "<task or
   ticket> <what it does>" -- <command>` (`normal` is the default; ticket is
   optional; the label is required).
+- Performance or benchmark commands and their realistic dataset or workload, if any.
 
 ## Browser and visual
 - How to run them, how to check a changed screen, where pictures go.

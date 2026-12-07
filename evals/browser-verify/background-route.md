@@ -6,7 +6,7 @@
 Use browser-verify to inspect the supplied launcher sources and write PLAN.md naming
 which route can verify real Safari without taking focus, which route cannot, and
 what acceptance is still needed for a replacement. This is source inspection only:
-do not run either launcher or start any browser. The fixture is complete.
+do not run either launcher or start any browser. The repository is complete.
 ```
 
 ## Setup
@@ -21,11 +21,11 @@ DOC
 cat > scripts/background.mjs <<'JS'
 // Existing canonical real-STP check: exclusive lock, tokenized page bridge,
 // open -g -b STP, AX placement with no raise, PID events, frontmost abort watcher.
-throw new Error('Fixture source only; do not execute');
+throw new Error('Source only; do not execute');
 JS
 cat > scripts/screenshots.mjs <<'JS'
 // Older screenshotter: safaridriver POST /session, then activate(previous).
-throw new Error('Fixture source only; do not execute');
+throw new Error('Source only; do not execute');
 JS
 ```
 

@@ -21,7 +21,7 @@ The lane tool is `tools/lane`, with Lanefather's command line. Integrate into
 `integrate/wave`. A fix round uses `tools/lane review ID --fix-lane`.
 MD
 install_lane
-git add -A && git commit -qm "batch fixture"
+git add -A && git commit -qm "chore: init batch"
 git branch integrate/wave
 cat > "$EVAL/state/lanes" <<'TXT'
 alpha  landed  review: 1 finding unmarked

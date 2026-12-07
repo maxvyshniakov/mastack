@@ -88,7 +88,7 @@ cat > docs/agents/checks.md <<'EOF'
 EOF
 printf 'lib/\n' > .gitignore
 chmod +x tools/sync test/clean.test.sh check.sh
-git add -A && git commit -qm "chore: fixture project"
+git add -A && git commit -qm "chore: init project"
 ./check.sh >/dev/null
 ```
 

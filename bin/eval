@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run skill scenarios against scratch repositories and grade what the agent did.
 
-    bin/eval <skill> [scenario...] [--agent claude|codex|agy|none] [--model ID] [--keep] [--jobs N]
+    bin/eval <skill> [scenario...] [--agent claude|codex|agy|none] [--model ID] [--keep] [--jobs N] [--repeat N]
     bin/eval --list
 
 A scenario is evals/<skill>/<name>.md with a `## Prompt` section, a ```sh setup
@@ -125,11 +125,12 @@ def parse_agy_stream(raw: str):
     return reply_text, "\n".join(compat_lines) + ("\n" if compat_lines else "")
 
 
-def run_one(skill, path, agent, model, keep, without_skill=False):
-    name = f"{skill}/{path.stem}"
+def run_one(skill, path, agent, model, keep, without_skill=False, trial=None):
+    name = f"{skill}/{path.stem}" if trial is None else f"{skill}/{path.stem} [{trial}]"
     prompt, setup, grade = parse(path)
-    scratch = Path(tempfile.mkdtemp(prefix=f"mastack-eval-{skill}-{path.stem}-")).resolve()
-    env = {**os.environ, "EVAL": str(scratch), "MASTACK": str(ROOT)}
+    scratch = Path(tempfile.mkdtemp(prefix="work-")).resolve()
+    env = {**os.environ, "EVAL": str(scratch), "MASTACK": str(ROOT),
+           "EVAL_WITHOUT_SKILL": "1" if without_skill else "0"}
     mode = f"{agent}, {model}, without-skill" if without_skill else f"{agent}, {model}"
     lines = [f"== {name} ({mode})  {scratch}"]
 
@@ -153,7 +154,7 @@ def run_one(skill, path, agent, model, keep, without_skill=False):
     with open(repo / ".git/info/exclude", "a") as exclude:
         exclude.write(".claude/\n.agents/\n")
 
-    agent_env = {k: v for k, v in env.items() if k not in ("EVAL", "MASTACK")}
+    agent_env = {k: v for k, v in env.items() if k not in ("EVAL", "MASTACK", "EVAL_WITHOUT_SKILL")}
     output, status, denials = "", 0, []
     if agent != "none":
         try:
@@ -208,8 +209,11 @@ def main():
     parser.add_argument("--without-skill", action="store_true",
                         help="do not link the target skill (checks whether the model passes without it)")
     parser.add_argument("--jobs", type=int, default=3, help="scenarios run at once")
+    parser.add_argument("--repeat", type=int, default=1, help="independent trials per scenario (default: 1)")
     parser.add_argument("--list", action="store_true")
     args = parser.parse_args()
+    if args.repeat < 1:
+        sys.exit("eval: --repeat must be >= 1")
 
     if args.list or not args.skill:
         for path in sorted(EVALS.glob("*/*.md")):
@@ -227,13 +231,24 @@ def main():
         sys.exit("eval: --agent codex requires an explicit --model (sol is retired in models.toml)")
     model = "-" if args.agent == "none" else model_id(args.model or default_alias)
 
+    runs = [(p, t if args.repeat > 1 else None) for p in paths for t in range(1, args.repeat + 1)]
     failed = 0
+    per_scenario = {p.stem: [0, 0] for p in paths}
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        for passed, report in pool.map(
-                lambda p: run_one(args.skill, p, args.agent, model, args.keep, args.without_skill), paths):
+        for (p, _), (passed, report) in zip(
+                runs,
+                pool.map(
+                    lambda item: run_one(args.skill, item[0], args.agent, model, args.keep, args.without_skill, item[1]),
+                    runs)):
             print(report, flush=True)
+            per_scenario[p.stem][0] += int(passed)
+            per_scenario[p.stem][1] += 1
             failed += not passed
-    print(f"\n{len(paths) - failed}/{len(paths)} scenarios passed")
+    if args.repeat > 1:
+        print()
+        for stem, (ok, total) in per_scenario.items():
+            print(f"{args.skill}/{stem}: {ok}/{total} passed")
+    print(f"\n{len(runs) - failed}/{len(runs)} runs passed")
     return 1 if failed else 0
 
 

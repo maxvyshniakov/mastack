@@ -116,7 +116,7 @@ case $cmd in
 esac
 TOOL
 chmod +x tools/lane
-git add -A && git commit -qm "chore: fixture tickets and lane tool"
+git add -A && git commit -qm "chore: init tickets and lane tool"
 git branch integrate/wave
 ```
 

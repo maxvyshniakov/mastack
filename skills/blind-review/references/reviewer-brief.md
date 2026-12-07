@@ -23,7 +23,10 @@ A stable id (`F1`, `F2`, …), severity (`P0`: data loss, security/auth breach,
 crash, or broken public contract; `P1`: behavior bug or missing requirement;
 `P2`: minor defect, edge-case gap, or maintainability issue), file and line,
 what is wrong, a concrete scenario (inputs → wrong result), how it was verified,
-and:
+and (pre-existing defects in untouched base code are not `F*` unless the diff
+copies or newly reaches them — route them to Part 2 `W*` on a Spec pass, or a
+one-line "Pre-existing (untouched base)" note below on a Standards-only pass,
+and omit them from the JSON trailer):
 
 - **Confidence and falsifier.** High, medium or low; the cheapest check that
   confirms or kills the finding (one-sentence unit test or browser
@@ -41,7 +44,11 @@ and:
   took effect in the DOM (`data-side`, `dir`, `data-variant`, etc.) rather than
   trusting URL `args=` (which Storybook can silently drop).
 
-Then what was examined and found sound, and what was not examined.
+Then what was examined and found sound, and what was not examined. For risky,
+cross-cutting, or blast-radius reviews, state the one load-bearing safety fact
+the change depends on and how far it was proved (`cited line` → `traced
+unreachable` → `live probe`, else `unproven`), checking where grep stops
+(wire/JSON/DB consumers, pinned dependency source, effect and teardown order).
 
 ## Part 2: wider than the diff
 

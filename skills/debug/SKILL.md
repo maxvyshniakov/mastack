@@ -1,9 +1,13 @@
 ---
 name: debug
-description: Use for bugs, regressions, failing or flaky tests, slowness, and audit findings to verify. Reproduce first; fix with a regression test.
+description: Use for bugs, regressions, failing or flaky tests, and audit findings to verify. Reproduce first; fix with a regression test.
 ---
 
 # Debug
+
+For runtime performance measurements or code slowness, use
+[benchmark](../benchmark/SKILL.md) first; return here once profiling isolates a
+functional bug.
 
 ## 1. A loop that goes red
 
@@ -12,7 +16,8 @@ the real code path and asserting the user's symptom (failing seam test, script
 against a server, CLI diff, browser script, replay, or bisect; pin time, seed
 randomness, isolate the filesystem).
 
-Run it and show it red on this exact symptom. For flakes, raise the reproduction
+Run it and show it red on this exact symptom. When a check fails unexpectedly
+or passes too easily, suspect the observation method before the system. For flakes, raise the reproduction
 rate (loops, parallel runs, stress) until debuggable. For physical devices or
 unobservable UI, a repeatable capture or procedure is the signal; state its limits.
 
@@ -27,9 +32,17 @@ required to stay red.
 
 Write competing hypotheses (three to five for a hard bug), each with a
 prediction: "if X, changing Y makes it vanish" (one that predicts nothing is a
-guess). Show the ranked list; the user may rule some out at once. Probe one
-variable per step; prefix temporary logs so one grep removes them. For
-performance bugs, measure a baseline before changing anything.
+guess). Before altering a mysterious guard, threshold, or workaround, trace its
+introducing commit and PR history (`git log -S`/`-L`), separating author record
+from your own inference. Show the ranked list; the user may rule some out at
+once. Probe one variable per step; prefix temporary logs so one grep removes
+them.
+
+**Premise circuit-breaker.** If two or more fixes sharing one premise fail the
+same gate, stop writing fixes: write the shared premise in one sentence and run
+a discriminating observation inspecting the failure distribution before trying
+another fix (inside an [orchestrate](../orchestrate/SKILL.md) lane, follow its
+mid-flight Advisor rule instead of waiting for a second failed fix).
 
 ## 3. Fix
 
@@ -38,8 +51,10 @@ where the real bug pattern happens. No such seam is an
 [architecture](../architecture/SKILL.md) finding: record it instead of writing a
 test that cannot fail.
 
-Name the defect class, not just this instance. Search for siblings in other
-paths and fix the class with a check or test that turns the next instance red.
+Name the defect class, not just this instance. Ask whether the triggering state
+is legitimate: if it should never exist, a guard, retry, or clamp hides the
+producer bug — fix the producer instead. Search for siblings in other paths and
+fix the class with a check or test that turns the next instance red.
 
 ## 4. Close
 

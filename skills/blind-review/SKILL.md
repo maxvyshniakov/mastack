@@ -1,9 +1,9 @@
 ---
-name: cross-review
-description: Use when asked for a review, or before shipping a large change. A fresh judgment model reviews blind, as deeply as the change's risk calls for, then one round of fixes.
+name: blind-review
+description: Use when asked for a review, what a diff could break (blast radius), or before shipping a large change. A fresh judgment model reviews blind, as deeply as the change's risk calls for, then one round of fixes.
 ---
 
-# Cross-review
+# Blind review
 
 ## Set up
 
@@ -14,7 +14,11 @@ description: Use when asked for a review, or before shipping a large change. A f
    and three baselines (documented rules override):
    - **Smells:** unclear names, duplication, feature envy, data clumps,
      primitive obsession, repeated switches, shotgun surgery, speculative
-     generality, middle men.
+     generality, middle men, bare our-code warning/alibi comments (`IMPORTANT`,
+     `do not remove` lacking a concrete external reason or guard; `UPSTREAM(...)`
+     marks and public API doc contracts excepted), and correctness lint/type
+     suppressions (`@ts-expect-error`, `eslint-disable` — look up what the rule
+     catches).
    - **Design:** fits existing structure vs bolting on beside it; duplicates
      existing repo behavior (cite existing code).
    - **Tests:** tautologies (constant asserts, recomputing code), testing
@@ -28,11 +32,14 @@ description: Use when asked for a review, or before shipping a large change. A f
    the report.
 5. **Depth.** Choose at lane start, tell the lane tool, and state depth + why in
    the report (`docs/agents/checks.md` overrides):
-   - **None (exempt):** mechanical docs/renames/generated files; owner-decided
-     look with a guard (cite owner quote/date or guard); non-shipped tooling;
-     tiny CI/config tweaks. Audit 1 in 5 exempt lanes post-hoc (non-blocking).
+   - **None (exempt):** mechanical docs, generated files, or renames with zero
+     remaining hits of the old name across code, strings, config, and docs
+     (changelogs and release history excepted); owner-decided look with a guard
+     (cite owner quote/date or guard); non-shipped tooling; tiny CI/config
+     tweaks. Audit 1 in 5 exempt lanes post-hoc (non-blocking).
    - **Spec only:** ordinary change.
-   - **Both passes:** core behavior change or "behavior identical" refactor.
+   - **Both passes:** core behavior change, blast-radius check, or "behavior
+     identical" refactor.
    - **Both passes, two models in parallel:** risky surfaces (migrations,
      auth, money, deletion, process signals, releasing shared holds).
 6. **Unit.** One contract per review: one subsystem, <= ~20 files or 1,500

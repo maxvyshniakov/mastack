@@ -118,7 +118,7 @@ class SkillLintTests(unittest.TestCase):
 
         # Zero-subagent roles state explicit 0-subagent/scout bound and depth <= 1.
         zero_subagent_re = re.compile(r"`?0`?\s+(?:child\s+|sub-)?(?:subagents?|scouts?)")
-        for rel in ("cross-review/SKILL.md", "cross-review/references/reviewer-brief.md", "critique/SKILL.md"):
+        for rel in ("blind-review/SKILL.md", "blind-review/references/reviewer-brief.md", "critique/SKILL.md"):
             text = (SKILLS_DIR / rel).read_text()
             self.assertIsNotNone(zero_subagent_re.search(text), f"{rel} missing 0-subagent bound")
             self.assertRegex(text, r"depth\s*<=\s*1", f"{rel} missing depth <= 1")
@@ -130,7 +130,7 @@ class SkillLintTests(unittest.TestCase):
                 self.assertRegex(text, pat, f"{rel} missing numeric scout bound {pat}")
 
         # Reviewer brief keeps canonical JSON trailer schema without the removed Part 3 Markdown table.
-        rbrief = (SKILLS_DIR / "cross-review" / "references" / "reviewer-brief.md").read_text()
+        rbrief = (SKILLS_DIR / "blind-review" / "references" / "reviewer-brief.md").read_text()
         part3 = rbrief.split("## Part 3:", 1)[1].split("## Part 4:", 1)[0]
         self.assertNotRegex(part3, r"(?m)^\|.*\|$", "Part 3 triage table should stay removed")
         json_blocks = re.findall(r"```json\s*\n(\{.*?\})\s*\n```", rbrief, re.S)

@@ -399,7 +399,7 @@ class SkillTests(unittest.TestCase):
         named = [path.parent for path in (ROOT / "skills").glob("*/SKILL.md")
                  if path.parent.name != "orchestration-audit"
                  and any(text in path.read_text() for text in ("bin/role", "scripts/role", "models.toml"))]
-        self.assertGreaterEqual({p.name for p in named}, {"cross-review", "orchestrate", "research", "rate"})
+        self.assertGreaterEqual({p.name for p in named}, {"blind-review", "orchestrate", "research", "rate"})
         for skill in named:
             with self.subTest(skill.name):
                 text = (skill / "SKILL.md").read_text()

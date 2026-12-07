@@ -33,6 +33,12 @@ only after a command fails: every help or status call rereads your whole context
   claims; put a larger one under `Questions` or `Garden`.
 - Keep the diff to your tickets; other lanes edit nearby files on parallel
   branches.
+- Never relax a gate, budget, or allowlist or soft-fail a check to get green
+  without coordinator sign-off: leave the gate red and hand back under
+  `Questions:` with the evidence and proposed change.
+- For repetitive multi-site mechanical edits, prove one unit by hand, then
+  write a rerunnable script or codemod and rerun it on that unit so the tool
+  itself is reviewable.
 - Batch parallel whole-file reads (up to the ~800-line tool cap) or complete
   structural blocks instead of sequential narrow `Read` line slices or shell
   `sed`/`head`/`tail`/`cat` file slicing (every extra turn resends the whole

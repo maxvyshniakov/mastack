@@ -9,13 +9,14 @@ where the report itself is the requirement.
 bin/eval --list
 bin/eval push                                # every push scenario, with Claude (Opus)
 bin/eval push --without-skill                # no-op check without linking the target skill
+bin/eval push --repeat 3                     # 3 independent trials per scenario
 bin/eval commit mixed-file --keep            # one scenario, keep the scratch directory
 bin/eval push --agent agy                    # the same scenarios with Antigravity (Neon)
 bin/eval push --agent codex --model <id>     # Codex requires an explicit --model
 ```
 
-The runner covers 6 skills (`browser-verify`, `commit`, `deps-update`,
-`orchestrate`, `push`, `rate`). It links every mastack skill (except the target
+The runner covers 7 skills (`benchmark`, `browser-verify`, `commit`,
+`deps-update`, `orchestrate`, `push`, `rate`). It links every mastack skill (except the target
 skill under `--without-skill`) into the scratch repository's `.claude/skills`
 and `.agents/skills`, and runs Claude with project settings only, so user-level
 hooks and skills do not decide the result. Execution mode per harness: Claude runs
@@ -46,6 +47,12 @@ failed scenario (`agent.log`, `out.txt`, `log/`, `repo/`).
   has no earlier conversation.
 - Some prompts are in Russian on purpose: a skill must trigger from a request
   in the user's own language, while its description stays in English.
+- **Lexical blinding and negative controls:** keep prompts, fixture paths,
+  commit authors, and repo names free of meta cues (`eval`, `rubric`, `judge`,
+  `benchmark` outside the domain, or "list which skills you used"). Include
+  negative-control scenarios when a skill edit could over-trigger on unrelated
+  work, and pre-register the pass bar (with `--repeat N` when variance matters)
+  before running `--without-skill` ablations.
 
 ## When to run
 

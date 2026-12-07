@@ -29,7 +29,10 @@ description: Use when writing, editing or auditing agent instructions (AGENTS.md
   (`SKILL.md` body, `AGENTS.md`; ≤200 lines) and move branch-only detail to a
   linked reference one level deep (references do not link to other references).
 - **Mechanical rule, mechanical check.** A fixed pattern belongs in a lint
-  rule, hook or test, not in prose.
+  rule, hook or test, not in prose. Delete replaced prose only after proving
+  the check bites ([retro](../retro/SKILL.md#prove-it-bites)) — never drop an
+  operational or security guardrail on a sketched check — and leave no
+  duplicate prose beside an active check.
 
 ## Auditing
 

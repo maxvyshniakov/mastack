@@ -1,0 +1,3 @@
+interface:
+  display_name: "Benchmark"
+  short_description: "Vet performance numbers and run frozen-harness hillclimb loops"

@@ -32,8 +32,13 @@ repository (code, open issues, recent history). Never ask the user a fact you
 could find. Put every real choice to them with your recommendation; do not
 reopen settled decisions or turn delegated technical details into approval gates.
 
-Test claims against the code. When the user's description disagrees with the
-code, say so with `file:line`.
+Test claims against the code and commit/PR history, separating author record
+from your own inference. When the user's description disagrees with the code,
+say so with `file:line`. Route empirically testable forks to a quick probe or
+[prototype](../prototype/SKILL.md) instead of asking the user to guess. When a
+vague request fits two or three problem shapes or lacks standard vocabulary,
+disambiguate them and add canonical prior-art terms (plus where analogies break)
+to the glossary.
 
 ## Write it down as you go
 
@@ -53,8 +58,10 @@ important first (one idea each) with an empty answer slot under each.
 
 ## Done
 
-When all decisions in scope are settled, summarize them and ask the user to
-confirm. For expensive or architectural plans, offer one blind two-model
+When all decisions in scope are settled, summarize them — including the
+external check (*what, other than you or me, will show the result is right*) —
+and ask the user to confirm. For expensive or architectural plans, offer one
+blind two-model
 [critique](../critique/SKILL.md#council-two-model-critique) (council mode)
 before [to-spec](../to-spec/SKILL.md) so independent models check the plan
 against the raw repository. Wait for confirmation unless building was already asked.

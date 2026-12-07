@@ -12,6 +12,9 @@ and keep working while it reads.
 The brief names:
 
 - **The question**, and the decision it feeds, so the agent knows what matters.
+  For problem-framing questions feeding [grill-me](../grill-me/SKILL.md), return
+  canonical expert terms from confirmed primary sources (and where neighboring
+  analogies break).
 - **Sources to prefer**: official docs, source code at a pinned version or
   commit, specs, changelogs, first-party APIs, maintainer issue threads. Use
   secondary write-ups only to locate a primary source.

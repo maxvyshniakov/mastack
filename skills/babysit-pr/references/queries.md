@@ -23,13 +23,15 @@ query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){
 PR-level comments, labels and review state:
 
 ```sh
-gh pr view N --repo OWNER/REPO --json labels,reviewDecision,comments,reviews,headRefOid
+gh pr view N --repo OWNER/REPO --json mergeable,mergeStateStatus,labels,reviewDecision,comments,reviews,headRefOid
 ```
 
 Reply in a review thread (the id is a comment's `databaseId`):
 
 ```sh
-gh api -X POST repos/OWNER/REPO/pulls/N/comments/COMMENT_ID/replies -f body='...'
+gh api -X POST repos/OWNER/REPO/pulls/N/comments/COMMENT_ID/replies -F body=@- <<'EOF'
+...
+EOF
 ```
 
 A bot that edits one summary comment per review: take the comment with the

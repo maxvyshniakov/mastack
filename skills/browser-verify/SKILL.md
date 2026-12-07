@@ -36,7 +36,9 @@ WKWebView separately from the Safari application.
 
 Leave the owner's focus untouched: native routes launch without activation,
 monitor frontmost state, and abort on activation (returning focus afterward is
-recovery, not proof). Close only the browser, watcher and server owned by this run.
+recovery, not proof). Preflight that the target port serves this worktree's
+build, close only the browser, watcher and server owned by this run, and
+confirm proof files survive teardown.
 
 ## 4. Wait for the page, not for time
 
@@ -53,6 +55,9 @@ Done means numbers and a picture from each engine:
 - when driving parameterized URL `args=`, verify the resulting DOM state
   (`data-side`, `dir`, `data-variant`) since Storybook drops mistyped args silently;
 - one screenshot per engine, width and theme.
+
+Before a visual migration, capture and freeze the baseline first (if the
+baseline itself looks wrong, stop and ask).
 
 A difference with equal computed values is paint: isolate layers (hide a child,
 sample pixels) and check assets before CSS — a decoder can drop alpha when

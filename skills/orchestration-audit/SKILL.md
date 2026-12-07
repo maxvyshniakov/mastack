@@ -1,6 +1,6 @@
 ---
 name: orchestration-audit
-description: Use weekly, after a usage-limit spike, or before changing workflow settings (models per role, parallelism, checks, review depth). Audits token burn, orchestration mechanics, and cross-review yield across active providers, routing each finding to the layer that fixes it.
+description: Use weekly, after a usage-limit spike, or before changing workflow settings (models per role, parallelism, checks, review depth). Audits token burn, orchestration mechanics, and blind-review yield across active providers, routing each finding to the layer that fixes it.
 ---
 
 # Orchestration audit
@@ -73,7 +73,7 @@ Answer each with tool numbers (never generalize from one session):
 6. **Orchestration mechanics.** Claim-conflict serialization, batch sizes
    (target 3–5 lanes), stale worktrees, `Garden` yield (kept vs dropped
    follow-ups), and owner questions history already answered.
-7. **Review & effort calibration (`cross-review`).** Findings/lane, findings per
+7. **Review & effort calibration (`blind-review`).** Findings/lane, findings per
    100k output tokens, `by_model_effort` WU share (`high` vs `medium`), and
    rejected share by reviewer family and implementer model/effort; recurring
    `should have been caught by` promoted to checks; 1-in-5 post-hoc audit of

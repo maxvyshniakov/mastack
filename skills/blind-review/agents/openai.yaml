@@ -1,0 +1,3 @@
+interface:
+  display_name: "Blind review"
+  short_description: "Blind two-axis review by a fresh judgment model"

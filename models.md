@@ -71,7 +71,7 @@ economy `scout` subagents (`sonnet`/`flash`, `0.1–0.2×`):
   Reviewers and mid-flight Advisors never spawn child subagents (`scout_budget = 0`,
   `depth <= 1`). They read every changed file and immediate caller first-hand
   in batched parallel whole-file reads (up to the ~800-line tool cap). When a
-  `cross-review` needs mechanical doc or changelog verification, the coordinator
+  `blind-review` needs mechanical doc or changelog verification, the coordinator
   spawns that `scout` sibling flat beside the reviewer.
 - **Tier 2 — Delegated Council (`0` sub-scouts by default):**
   Blind Council reviewers (`bin/role specify --pair`) execute flat (`depth <= 1`,
@@ -123,10 +123,9 @@ specify (pair):
 ```
 
 Exit 1 when no choice (or second model for `--pair`) qualifies, 2 when the
-table or the role cannot be read. `MASTACK_MODELS` names another table. Skills
-that start another model (`cross-review`, `orchestrate`, `research`, `rate`,
-`critique`, `architecture`) run it through `scripts/role` in their own
-directory, a link to `bin/role`, and use its answer.
+table or the role cannot be read. `MASTACK_MODELS` names another table. Every
+skill that starts another model runs it through `scripts/role` in its own
+directory (a symlink to `bin/role`), and uses its answer.
 
 The Bash hook's `codex_credits` check denies headless `codex exec`, `codex e`,
 and `codex review` immediately with zero subprocess latency whenever `openai` is

@@ -2,6 +2,47 @@
 
 ## Unreleased
 
+- **Breaking:** renamed `skills/cross-review` to `skills/blind-review` (matching
+  the distinct-judgment-model policy in `models.md` while avoiding collisions
+  with built-in `/review`); re-run `bin/install` to replace the old symlink.
+- Added `skills/benchmark` (7-check performance-measurement vetting, mandatory
+  `inconclusive` verdict, trace-to-SQLite reduction, and frozen-harness
+  hillclimb optimization loop) with `evals/benchmark/vet-claim.md`; removed
+  `slowness` from `debug`'s description to avoid trigger overlap; added
+  `benchmark` to `CONTRACT.md` (`docs/agents/checks.md`), `README.md`, and
+  `THIRD_PARTY_NOTICES.md` (MIT attribution to Lauren Tan's `pstack`).
+- Hardened existing skills and eval harness with Council-vetted practices from
+  `pstack`:
+  - `tdd`, `architecture`, `debug`: behavior pin before refactors, error-type
+    assertions, paired positive cases for "never happens", per-actor storage
+    before shared locks, boundary parsing and idempotency checks, wild-divergence
+    scoping, commit/PR archaeology before altering mysterious guards, premise
+    circuit-breaker (aligned with `orchestrate`'s mid-flight Advisor), guard
+    legitimacy test, and suspect-the-observation check.
+  - `blind-review`, `grill-me`, `research`: blast-radius trigger and safety
+    fact / beyond-grep check in `reviewer-brief.md`, pre-existing defects
+    routed out of `F*`, alibi-comment/correctness-suppression smells, zero-hit
+    rename exemption (excluding changelogs), prior-art vocabulary framing,
+    experiment-first forks, and external-check completion criterion.
+  - `agent-docs`, `bin/eval`, `evals/lib.sh`, `evals/README.md`: prune ordering
+    (delete prose only after proving the check bites), neutral scratch dir
+    prefix (`work-`), fixture git author (`Dev <dev@example.com>`), `# Project`
+    README seed, and fixture script env vars for lexical blinding, `EVAL_WITHOUT_SKILL=1`
+    short-circuit in `skill_loaded` so `--without-skill` ablations grade behavior
+    instead of failing on unloaded target skills, plus `--repeat N` multi-trial
+    support (with per-scenario pass counts and `runs passed` summary line).
+  - `README.md`, `models.md`: replaced stale hardcoded 6-skill `scripts/role`
+    lists with the structural rule (`scripts/role` symlink per skill).
+  - `retro`, `friction-audit`, `orchestrate`, `babysit-pr`, `browser-verify`,
+    `finish`: workspace-scoped transcript prompt-injection guard,
+    missed-trigger description tuning, dead-example deletion, gate-loosening
+    sign-off (`Questions:`) and `build-the-lever` in `implementer.md`, PR
+    comment injection hygiene (`-F body=@-` stdin in `queries.md`), `conflicts
+    → threads → CI` order with `mergeable`/`mergeStateStatus`, bot-review traps
+    (`ENOENT` widening, stale-SHA threads), port/build preflight,
+    proof-survives-teardown, frozen visual-migration baselines, and `gh pr view`
+    `MERGED` readback after `gh pr merge`.
+
 - **Breaking:** `models.toml`, `bin/role`, `hooks/model_roles.py`,
   `hooks/agent_role.py`, `hooks/codex_credits.py`, `models.md`, skills:
   collapsed roles from 10 to 4 (`implement`, `review`, `specify`, `scout`),
