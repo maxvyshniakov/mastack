@@ -14,45 +14,39 @@ unless `MASTACK_ALLOW_CREDITS=1` is prefixed.
 
 | Role | First choice | Fallbacks | Why |
 |---|---|---|---|
-| implement | Neon, medium | Opus, medium; Argon, medium | Structural, architectural, and regular code against a spec or ticket contract. |
-| visual | Opus, high | Neon, high | UI, layout, styling, and anything judged visually (`only_families = ["anthropic", "google"]`). |
-| review | Carbon, medium | Fable, high | Independent blind cross-family review (`not_family = true`), falling back to same-family in a fresh context with a note. |
-| critique | Carbon, medium | Fable, high | Challenging plans, trade-offs, and architectural proposals without executing them; Council runs both via `--pair`. |
-| specify | Carbon, medium | Fable, high | Specs, pre-lane Specifier notes, and mid-flight Advisor calls. |
-| design | Carbon, medium | Fable, high | Interface design, architecture synthesis, and judgment calls (alias-compatible with `specify`). |
-| audit | Carbon, medium | Fable, high | Security, correctness, test, friction, and orchestration audits. |
-| scout | Sonnet, medium | Flash, medium | Read-only repository mapping, call-site discovery, and doc/changelog verification (`forbid_models` blocks frontier/strong models). |
-| routine | Sonnet, medium | Argon, medium; Flash, medium | Token-heavy, low-risk mechanical edits, renames, running checks, and doc mirroring (`forbid_models` blocks `opus`/`neon`/`fable`/`carbon`). |
-| research | Argon, medium | Sonnet, medium; Flash, medium | Reading docs and primary sources, collecting facts and release notes (`forbid_models` blocks `opus`/`neon`/`fable`/`carbon`). |
+| implement | Neon, medium | Opus, medium; Argon, medium | Structural, architectural, UI, and regular code against a spec or ticket contract. |
+| review | Carbon, medium | Fable, high | Independent blind review of finished work (`forbid_models` blocks implementer/economy models). |
+| specify | Carbon, medium | Fable, high | Specs, pre-lane Specifier notes, interface design, critiques, audits, and mid-flight Advisor calls. |
+| scout | Sonnet, medium | Flash, medium; Argon, medium | Read-only repository mapping, call-site discovery, research, doc verification, and low-risk mechanical work (`forbid_models` blocks `opus`/`neon`/`fable`/`carbon`). |
 
 ## Rules behind the table
 
 - **Two active families (`anthropic`, `google`).** Every model in
   `[roles.*.choices]` must belong to `active_families`; placing an inactive
   family in a role raises `TableError` at load time.
-- **Review crosses families.** Two models of one family miss the same things.
-  `--implementer-family google` routes review to plain `fable` (`high`, no
-  extra brief guard); `--implementer-family anthropic` routes review to `carbon`
-  (`medium`). When no other family is available, a same-family reviewer in a
-  fresh context is the fallback, and the report says so.
+- **Review uses a distinct judgment model, not vendor-family gymnastics.**
+  Models from the same vendor (`carbon` vs `neon`, `fable` vs `opus`) have
+  distinct training and strengths, so `review` picks directly from its judgment
+  choices (`carbon`, `fable`) and forbids implementer/economy models via
+  `forbid_models`.
 - **Review is bounded.** One review, one round of fixes, every finding marked
   fixed or rejected. A strong reviewer can find something forever; a second
   round rarely pays for itself.
-- **Both lenses for dangerous surfaces and Council critiques.** Migrations,
+- **Two models for dangerous surfaces and Council critiques.** Migrations,
   auth, money, deletion, and Council plan critiques use `bin/role <role> --pair`
-  to resolve a `(primary, partner)` pair from two distinct active families.
-- **Economy roles forbid frontier models.** `scout`, `routine`, and `research`
-  declare `forbid_models = ["opus", "neon", "fable", "carbon"]`, enforced at
-  table load time so cheap mechanical work never silently drifts onto `0.8–1.0×`
-  models.
+  to resolve a `(primary, partner)` pair of two distinct models.
+- **Economy role forbids frontier models.** `scout` declares
+  `forbid_models = ["opus", "neon", "fable", "carbon"]`, enforced at table load
+  time so cheap mapping, research, and mechanical work never silently drifts
+  onto `0.8–1.0×` models.
 - **Subagents name their model.** A subagent inherits the session's model unless
   told otherwise, so a dozen research agents on the frontier model is waste.
   Give every delegated task the role's model explicitly.
 - **Effort is part of the choice.** Each provider names its reasoning option
   differently (`effort` for Claude, `thought_level` for Antigravity / Google).
-  All `carbon` roles (`review`, `critique`, `specify`, `design`, `audit`) use
-  `medium` (`high` thinking inflated session Carbon output/quota ~2x without
-  proportionate defect-catch gain); `fable` judgment roles run at `high`.
+  All `carbon` roles (`review`, `specify`) use `medium` (`high` thinking
+  inflated session Carbon output/quota ~2x without proportionate defect-catch
+  gain); `fable` judgment roles run at `high`.
 - **Cache windows and context budgets live in `[providers.<family>]`.** Skills
   and coordinators read `cache_ttl_minutes`, `subagent_cache_ttl_minutes`,
   `warm_idle_minutes`, `warm_context_tokens`, `reset_context_tokens`, and
@@ -64,8 +58,8 @@ unless `MASTACK_ALLOW_CREDITS=1` is prefixed.
   `bin/role --pin <role> <model> [effort]` (`--unpin`, `--unpin-all`,
   `--pins`, `--no-pins`). `bin/role` and `hooks/agent_role.py` check local pins
   before falling back to `models.toml`, while still honoring `forbid_models`,
-  `only_families`, cooldowns, harness compatibility, and `--family`/`--exclude-family`
-  flags (pass `--force` to pin a forbidden/disallowed model intentionally).
+  cooldowns, harness compatibility, and `--family`/`--exclude-family` flags
+  (pass `--force` to pin a forbidden/inactive model intentionally).
   `bin/role --pins` flags pins older than 30 days or referencing removed models.
 
 ## Judgment scout policy
@@ -79,12 +73,12 @@ economy `scout` subagents (`sonnet`/`flash`, `0.1–0.2×`):
   in batched parallel whole-file reads (up to the ~800-line tool cap). When a
   `cross-review` needs mechanical doc or changelog verification, the coordinator
   spawns that `scout` sibling flat beside the reviewer.
-- **Tier 2 — Delegated Council `critique` (`0` sub-scouts by default):**
-  Blind Council reviewers (`bin/role critique --pair`) execute flat (`depth <= 1`,
+- **Tier 2 — Delegated Council (`0` sub-scouts by default):**
+  Blind Council reviewers (`bin/role specify --pair`) execute flat (`depth <= 1`,
   `0` child subagents) and verify codebase claims first-hand in batched reads so
   two Council members never duplicate scouting passes or filter subtle seams
   through lossy summaries.
-- **Tier 3 — Wide `specify` / `design` / `audit` (`1–3` pointer-only scouts):**
+- **Tier 3 — Wide `specify` (`1–3` pointer-only scouts):**
   Only when target files are unknown across `>= 2` repositories or `> 25`
   candidate files (or when a brief explicitly grants `Scout budget: 1..3`), a
   judgment lead may dispatch `1–3` parallel `scout` subagents (`bin/role scout`,
@@ -99,29 +93,28 @@ economy `scout` subagents (`sonnet`/`flash`, `0.1–0.2×`):
 
 ## Running a role
 
-`bin/role <role> [--implementer-family F] [--family F] [--exclude-family F] [--pair] [--json]`
-decides, so nobody reads the table by eye: it takes the role's first choice
-whose conditions hold and prints the model, id, family, effort, each command of
+`bin/role <role> [--family F] [--exclude-family F] [--pair] [--no-pins] [--json]`
+decides, so nobody reads the table by eye: it takes the role's first available
+choice (or local pin) and prints the model, id, family, effort, each command of
 its `[cli.*]` with `{id}` and `{effort}` filled (or the `delegate_task` target
 and `thought_level` option for Antigravity), its note, and why every earlier
 choice was skipped:
 
 ```
-$ bin/role review --implementer-family anthropic
+$ bin/role review
 review: carbon (gemini-4-carbon, google), effort medium
   delegate_task: target.model="gemini-4-carbon", target.options.thought_level="medium"
 ```
 
-With `--exclude-family google` as well, it falls back to same-family `fable`
-with the fresh-context note.
+With `--exclude-family google`, it falls back to `fable` (`high`).
 
-For Council critiques or two-family panels, `--pair` resolves two distinct
-active families in one call (exiting `1` if cooldowns or exclusions leave fewer
-than two qualifying families):
+For Council critiques or two-model panels, `--pair` resolves two distinct
+models in one call (exiting `1` if cooldowns or exclusions leave fewer than two
+qualifying models):
 
 ```
-$ bin/role critique --pair
-critique (pair):
+$ bin/role specify --pair
+specify (pair):
   primary: carbon (gemini-4-carbon, google), effort medium
     delegate_task: target.model="gemini-4-carbon", target.options.thought_level="medium"
   partner: fable (claude-fable-5-2, anthropic), effort high
@@ -129,11 +122,10 @@ critique (pair):
     review: claude -p --model claude-fable-5-2 --effort high
 ```
 
-`not_family` is not met without `--implementer-family`, and the answer then
-carries a caution. Exit 1 when no choice (or second family for `--pair`)
-qualifies, 2 when the table or the role cannot be read. `MASTACK_MODELS` names
-another table. Skills that start another model (`cross-review`, `orchestrate`,
-`research`, `rate`, `critique`) run it through `scripts/role` in their own
+Exit 1 when no choice (or second model for `--pair`) qualifies, 2 when the
+table or the role cannot be read. `MASTACK_MODELS` names another table. Skills
+that start another model (`cross-review`, `orchestrate`, `research`, `rate`,
+`critique`, `architecture`) run it through `scripts/role` in their own
 directory, a link to `bin/role`, and use its answer.
 
 The Bash hook's `codex_credits` check denies headless `codex exec`, `codex e`,

@@ -9,7 +9,7 @@ through an incident.
 The design and thinking skills distil and sharpen ideas from
 [Matt Pocock's skills](https://github.com/mattpocock/skills). The delivery and
 shipping skills encode a disciplined multi-agent workflow: **one worktree per
-agent**, blind cross-family review, a promote tool that owns the main branches,
+agent**, blind independent review, a promote tool that owns the main branches,
 and CI followed to a final result. A set of Bash and lifecycle hooks turns
 mechanical rules into hard checks instead of hoping a model remembers prose.
 
@@ -33,9 +33,8 @@ when an incident proves it wrong. Take what fits, adapt the rest.
   reviewers (`Part 2: Follow-ups` — repeating defect classes, symmetry gaps,
   wrong-layer patches) surface systemic problems while their context is already
   warm, structured as `Proof / Direction / Verify` so the next agent starts warm.
-- **Blind cross-family review with falsifiers and no patch code.** Another model
-  family reviews blind (`models.toml` + `bin/role` routing across active
-  model families). Every
+- **Blind independent review with falsifiers and no patch code.** A dedicated
+  judgment model reviews blind (`models.toml` + `bin/role` routing). Every
   finding carries a concrete **falsifier** (run first as a failing test; if it
   passes, auto-reject) and **fix direction without patch code** (preventing
   symptom-anchoring), capped at one fix round per lane.
@@ -96,7 +95,7 @@ flowchart TD
   subgraph build ["Build & Blind Review"]
     orch["orchestrate (parallel worktree lanes)"] --> loop["tdd / debug + Garden leads"]
     loop --> lane_commit["commit on lane branch"]
-    lane_commit --> review["cross-review (blind, other family)"]
+    lane_commit --> review["cross-review (blind)"]
     review -.->|"1 fix round"| loop
     lane_commit -.->|"UI / explicit rating"| checks["browser-verify / rate"]
     review --> land["land to integration + batch gate"]
@@ -122,15 +121,15 @@ flowchart TD
 
 - **Design & Plan**: `grill-me` settles an idea one question at a time with
   recommendations, updating the glossary and ADRs; `prototype` and `research`
-  answer questions talk cannot; `critique` gives a verdict (or cross-family
+  answer questions talk cannot; `critique` gives a verdict (or two-model
   council) without executing. Multi-session work starts in `roadmap` (a map of
   decision tickets), checks boundaries with `architecture`, and joins at
   `to-spec` to produce contract tickets.
 - **Build & Check**: `orchestrate` runs tickets in parallel worktree lanes (or a
   single session runs `tdd` and `debug` directly), emitting warm-context
   `Garden` leads alongside the diff. A bug with no clean seam is an
-  `architecture` finding. `cross-review` checks blind with another model family
-  and allows one fix round; `browser-verify` proves UI across Chromium, Firefox,
+  `architecture` finding. `cross-review` checks blind with a dedicated review
+  model and allows one fix round; `browser-verify` proves UI across Chromium, Firefox,
   WebKit, and Safari; `rate` drives work to 10/10 against a fixed rubric with
   blind re-scoring.
 - **Ship**: `finish` chains `commit`, `push`, `release`, and `cleanup` in order,
@@ -281,15 +280,13 @@ repository's own [docs/agents/](docs/agents/) is a small example.
 
 ## Models
 
-[models.toml](models.toml) maps roles (`design`, `implement`, `visual`,
-`review`, `routine`, `scout`, `research`, `audit`, `specify`, `critique`) to an
-ordered list of models with effort and conditions — for example, "a reviewer of
-another family than the implementer, skipping models on cooldown".
-`bin/role <role>` evaluates `active_families`, `when` rules, and temporary
+[models.toml](models.toml) maps four roles (`implement`, `review`, `specify`,
+`scout`) to an ordered list of models with effort and `forbid_models` guards.
+`bin/role <role>` evaluates local role pins, `active_families`, and temporary
 cooldowns (`--cooldown`) and prints the model, effort,
 and headless command (from `[cli.*]` or T3 Code `delegate_task`); skills that
 start another model (`cross-review`, `orchestrate`, `research`, `rate`,
-`critique`) run it. [models.md](models.md) explains the rationale. The model IDs
+`critique`, `architecture`) run it. [models.md](models.md) explains the rationale. The model IDs
 are the author's; edit the table, not the skills, to use yours.
 
 ## Hooks

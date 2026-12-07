@@ -74,16 +74,13 @@ class SkillLintTests(unittest.TestCase):
                 self.assertIsNone(REPO_ISSUE_RE.search(line), f"{path.relative_to(ROOT)}:{lineno}: raw issue ref")
                 self.assertIsNone(GITHUB_ISSUE_URL_RE.search(line), f"{path.relative_to(ROOT)}:{lineno}: raw issue URL")
 
-    def test_models_toml_review_cross_family_precedes_same_family_fallback(self):
+    def test_models_toml_has_four_roles_without_retired_family_conditions(self):
         table = tomllib.loads((ROOT / "models.toml").read_text())
-        seen_unconditional = False
-        for choice in table["roles"]["review"]["choices"]:
-            when = choice.get("when") or {}
-            if when.get("not_family"):
-                self.assertFalse(seen_unconditional,
-                                 f"not_family choice {choice['model']} appears below unconditional fallback")
-            elif not when:
-                seen_unconditional = True
+        self.assertEqual(set(table["roles"]), {"implement", "review", "specify", "scout"})
+        for role_name, entry in table["roles"].items():
+            self.assertNotIn("only_families", entry, f"{role_name} should not use retired only_families")
+            for choice in entry["choices"]:
+                self.assertNotIn("when", choice, f"{role_name} should not use retired when conditions")
 
     def test_models_md_names_every_model_used_in_roles(self):
         table = tomllib.loads((ROOT / "models.toml").read_text())

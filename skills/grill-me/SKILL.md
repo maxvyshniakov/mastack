@@ -54,7 +54,7 @@ important first (one idea each) with an empty answer slot under each.
 ## Done
 
 When all decisions in scope are settled, summarize them and ask the user to
-confirm. For expensive or architectural plans, offer one blind cross-family
-[critique](../critique/SKILL.md#council-cross-family-critique) (council mode)
-before [to-spec](../to-spec/SKILL.md) so another model family checks the plan
+confirm. For expensive or architectural plans, offer one blind two-model
+[critique](../critique/SKILL.md#council-two-model-critique) (council mode)
+before [to-spec](../to-spec/SKILL.md) so independent models check the plan
 against the raw repository. Wait for confirmation unless building was already asked.

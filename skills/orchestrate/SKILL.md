@@ -35,7 +35,7 @@ worktrees, branches, `gh`, and a notes file. Default worktree path when
 
 Run `<this skill's directory>/scripts/role <role>` (with
 `[--harness auto|claude|t3]`, `--family`, `--exclude-family`, or `--pair` for
-two-family panels) and pass its model and reasoning option on **every** launch
+two-model panels) and pass its model and reasoning option on **every** launch
 (implement, fix rounds, scouting). When the owner chooses or changes role models
 in a session (unless explicitly "only for this task"), persist them via
 `scripts/role --pin <role> <model> [effort]` so future sessions and `mastack`
@@ -55,15 +55,13 @@ updates keep them, and report active pins (`scripts/role --pins`):
   (`depth <= 1`); verify changed files and immediate callers first-hand in
   batched whole-file reads (coordinator runs any doc/changelog `scout` sibling
   flat beside the reviewer).
-- Wide `specify` / `design` / `audit` (`>= 2` repos or `> 25` unknown files, or
+- Wide `specify` (`>= 2` repos or `> 25` unknown files, or
   brief grants `Scout budget: 1..3`): `1–3` parallel pointer-only scouts
   returning `file:line` & symbol manifests only (no verdicts/proposals);
   judgment lead must batch-read load-bearing seams first-hand before writing
   decisions or findings.
 
-**Specifier / Advisor (read-only).** Run `scripts/role specify` (or `design`;
-pass `--exclude-family <implementer-family>` when available for a second
-family's lens; no file edits):
+**Specifier / Advisor (read-only).** Run `scripts/role specify` (no file edits):
 - **Pre-lane Specifier (current wave only, live tree):** Skip for simple,
   single-module, or already well-specified tickets. Run one subsystem per
   Specifier only for under-specified current-wave tickets (never 2+ waves ahead)

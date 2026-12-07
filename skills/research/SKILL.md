@@ -6,7 +6,7 @@ description: Use when a decision needs facts from outside the repository. A back
 # Research
 
 Hand the reading to a background agent using
-`<this skill's directory>/scripts/role research [--harness auto|claude|codex|t3]`,
+`<this skill's directory>/scripts/role scout [--harness auto|claude|codex|t3]`,
 and keep working while it reads.
 
 The brief names:

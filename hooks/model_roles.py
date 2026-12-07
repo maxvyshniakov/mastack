@@ -2,10 +2,8 @@
 
 `bin/role` prints it; the codex_credits check reads active_families and the fallback from it.
 
-A role lists choices in order; the first whose conditions all hold wins:
-
-    when.not_family the choice's family differs from the implementer's (unknown family: not met)
-    only_families   (on the role) choices of other families never qualify
+A role lists choices in order; the first available choice wins (honoring local role pins,
+`forbid_models`, provider cooldowns, harness compatibility, and `--family`/`--exclude-family`).
 """
 from __future__ import annotations
 
@@ -22,8 +20,6 @@ import hook_io
 
 ROOT = Path(__file__).resolve().parent.parent
 TABLE = ROOT / "models.toml"
-CONDITIONS = {"not_family"}
-UNKNOWN_FAMILY = "implementer family not given (pass --implementer-family)"
 
 
 class TableError(Exception):
@@ -103,27 +99,21 @@ def forbid_models(role: str, entry: dict, table: dict | None = None) -> set[str]
 
 
 def validate(table: dict) -> None:
-    """Validate active_families, forbid_models, only_families, and role choice references at load time."""
+    """Validate active_families, forbid_models, and role choice references at load time."""
     active = active_families(table)
     for role_name, entry in table["roles"].items():
         if not isinstance(entry, dict) or not isinstance(entry.get("choices"), list):
             raise TableError(f"role `{role_name}` must be a table with a `choices` list")
         if "only_families" in entry:
-            only = entry["only_families"]
-            if not isinstance(only, list) or not only or not all(isinstance(f, str) and f.strip() for f in only):
-                raise TableError(f"`only_families` in role `{role_name}` must be a non-empty list of family names")
-            if active is not None and not (set(only) & set(active)):
-                raise TableError(
-                    f"`only_families` in role `{role_name}` ({', '.join(only)}) has no overlap with "
-                    f"active_families ({', '.join(active)})"
-                )
+            raise TableError(f"`only_families` in role `{role_name}` is retired; use `active_families`")
         forbidden = forbid_models(role_name, entry, table)
         for choice in entry["choices"]:
             if not isinstance(choice, dict):
                 raise TableError(f"a choice of `{role_name}` is not a table: {choice!r}")
+            if "when" in choice:
+                raise TableError(f"`when` in role `{role_name}` is retired: {choice!r}")
             name = choice.get("model")
             model = model_of(table, name)
-            conditions(choice)
             if active is not None and model["family"] not in active:
                 raise TableError(
                     f"role `{role_name}` names model `{name}` in inactive family `{model['family']}` "
@@ -148,13 +138,6 @@ def model_of(table: dict, name) -> dict:
     if not isinstance(model, dict) or not all(isinstance(model.get(k), str) for k in ("id", "family", "cli")):
         raise TableError(f"the table names model `{name}`, which [models] does not define with id, family and cli")
     return model
-
-
-def conditions(choice: dict) -> dict:
-    when = choice.get("when") or {}
-    if not isinstance(when, dict) or set(when) - CONDITIONS:
-        raise TableError(f"unknown condition in {choice}: only {', '.join(sorted(CONDITIONS))} are defined")
-    return when
 
 
 def commands(table: dict, model: dict, effort: str) -> dict:
@@ -255,12 +238,6 @@ def set_pin(role: str, model: str, effort: str | None = None, *, table: dict,
             raise ValueError(
                 f"model `{model}` is forbidden for role `{role}` "
                 f"(forbid_models: {', '.join(sorted(forbidden))}); pass --force to override"
-            )
-        only = entry.get("only_families")
-        if isinstance(only, list) and model_info["family"] not in only:
-            raise ValueError(
-                f"role `{role}` takes only {', '.join(only)}, not `{model}` ({model_info['family']}); "
-                "pass --force to override"
             )
         if active is not None and model_info["family"] not in active:
             raise ValueError(
@@ -411,13 +388,14 @@ def set_cooldown(family: str, duration: str, now: float | None = None, table: di
     return until
 
 
-def resolve(table: dict, role: str, implementer_family: str | None = None,
+def resolve(table: dict, role: str,
             family: str | None = None, exclude_families: set[str] | list[str] | tuple[str, ...] | None = None,
-            harness: str = "auto", *, ignore_pins: bool = False):
+            harness: str = "auto", *, ignore_pins: bool = False,
+            exclude_models: set[str] | list[str] | tuple[str, ...] | None = None):
     """(the winning Choice or None, [{model, reason}] for each choice skipped before it, {})."""
     entry = role_of(table, role)
-    only = entry.get("only_families")
     excluded = set(exclude_families or ())
+    excluded_models = set(exclude_models or ())
     cooldowns = load_cooldowns()
     skipped = []
     if not ignore_pins:
@@ -436,10 +414,10 @@ def resolve(table: dict, role: str, implementer_family: str | None = None,
                 forced = pin.get("forced") is True
                 forbidden = forbid_models(role, entry, table)
                 pin_reason = None
-                if not forced and pin_model in forbidden:
+                if pin_model in excluded_models:
+                    pin_reason = f"model {pin_model} excluded"
+                elif not forced and pin_model in forbidden:
                     pin_reason = f"forbidden by forbid_models ({', '.join(sorted(forbidden))})"
-                elif not forced and isinstance(only, list) and raw_model["family"] not in only:
-                    pin_reason = f"the {role} role takes only {', '.join(only)}"
                 elif family is not None and raw_model["family"] != family:
                     pin_reason = f"family is {raw_model['family']}, requested {family}"
                 elif raw_model["family"] in excluded:
@@ -452,9 +430,6 @@ def resolve(table: dict, role: str, implementer_family: str | None = None,
                 if pin_reason:
                     skipped.append({"model": pin_model, "reason": f"{label}: {pin_reason}"})
                 else:
-                    pin_note = None
-                    if implementer_family is not None and raw_model["family"] == implementer_family and role == "review":
-                        pin_note = "pinned same family as the implementer: fresh context only, say so in the report"
                     return (
                         Choice(
                             pin_model,
@@ -463,7 +438,7 @@ def resolve(table: dict, role: str, implementer_family: str | None = None,
                             raw_model["cli"],
                             pin_effort,
                             commands(table, raw_model, pin_effort),
-                            pin_note,
+                            None,
                             effort_option(table, raw_model),
                             source="pin",
                             pin_set_at=set_at or None,
@@ -474,13 +449,14 @@ def resolve(table: dict, role: str, implementer_family: str | None = None,
     for choice in entry["choices"]:
         if not isinstance(choice, dict):
             raise TableError(f"a choice of `{role}` is not a table: {choice!r}")
+        if "when" in choice:
+            raise TableError(f"`when` in role `{role}` is retired: {choice!r}")
         name = choice.get("model")
         model = model_of(table, name)
-        when = conditions(choice)
         effort = str(choice.get("effort") or "medium")
         reason = None
-        if isinstance(only, list) and model["family"] not in only:
-            reason = f"the {role} role takes only {', '.join(only)}"
+        if name in excluded_models:
+            reason = f"model {name} excluded"
         elif family is not None and model["family"] != family:
             reason = f"family is {model['family']}, requested {family}"
         elif model["family"] in excluded:
@@ -490,10 +466,6 @@ def resolve(table: dict, role: str, implementer_family: str | None = None,
             reason = f"family {model['family']} in cooldown (~{mins}m left)"
         elif harness in ("claude", "codex") and model["cli"] == "antigravity":
             reason = f"requires delegate_task (unavailable in {harness} harness)"
-        elif when.get("not_family") and implementer_family is None:
-            reason = UNKNOWN_FAMILY
-        elif when.get("not_family") and model["family"] == implementer_family:
-            reason = f"same family as the implementer ({implementer_family})"
         if reason:
             skipped.append({"model": name, "reason": f"{name}: {reason}"})
             continue
@@ -502,44 +474,35 @@ def resolve(table: dict, role: str, implementer_family: str | None = None,
     return None, skipped, {}
 
 
-def resolve_pair(table: dict, role: str, implementer_family: str | None = None,
+def resolve_pair(table: dict, role: str,
                  family: str | None = None, exclude_families: set[str] | list[str] | tuple[str, ...] | None = None,
                  harness: str = "auto", *, ignore_pins: bool = False):
-    """Resolve (primary, partner, skipped, {}) from two distinct active families.
+    """Resolve (primary, partner, skipped, {}) from two distinct models.
 
-    `partner` is None when cooldowns, exclusions, or table choices leave fewer than two qualifying families."""
+    `partner` is None when cooldowns, exclusions, or table choices leave fewer than two qualifying models."""
     caller_excluded = set(exclude_families or ())
     primary, primary_skipped, _ = resolve(
-        table, role, implementer_family=implementer_family,
+        table, role,
         family=family, exclude_families=caller_excluded, harness=harness,
         ignore_pins=ignore_pins,
     )
     if primary is None:
         return None, None, primary_skipped, {}
     partner, partner_skipped, _ = resolve(
-        table, role, implementer_family=implementer_family,
-        family=None, exclude_families=caller_excluded | {primary.family}, harness=harness,
-        ignore_pins=ignore_pins,
+        table, role,
+        family=None, exclude_families=caller_excluded, harness=harness,
+        ignore_pins=ignore_pins, exclude_models={primary.model},
     )
     seen = {(s["model"], s["reason"]) for s in primary_skipped}
     skipped = list(primary_skipped)
     for item in partner_skipped:
-        if primary.family not in caller_excluded and item["reason"].endswith(f": family {primary.family} excluded"):
+        if item["reason"].endswith(f": model {primary.model} excluded"):
             continue
         key = (item["model"], item["reason"])
         if key not in seen:
             seen.add(key)
             skipped.append(item)
     return primary, partner, skipped, {}
-
-
-def caution(skipped: list) -> str | None:
-    """A warning when a choice was skipped only because the implementer's family is unknown: the winner's note
-    (such as "same family as the implementer") may then not hold."""
-    if any(entry["reason"].endswith(UNKNOWN_FAMILY) for entry in skipped):
-        return f"{UNKNOWN_FAMILY}: choices that need another family were skipped, so a note about the family " \
-               "may not apply"
-    return None
 
 
 T3_DRIVER = {"claude": "claudeAgent", "codex": "codex", "antigravity": "antigravity"}
@@ -588,8 +551,6 @@ def describe(role: str, choice: Choice | None, skipped: list, harness: str = "au
     if choice:
         lines.append(f"{role}: {choice.model} ({choice.id}, {choice.family}), effort {choice.effort}")
         lines += _choice_lines(choice, harness=harness, indent="  ")
-        if caution(skipped):
-            lines.append(f"  caution: {caution(skipped)}")
     else:
         lines.append(f"{role}: no choice qualifies")
     if skipped:
@@ -598,15 +559,12 @@ def describe(role: str, choice: Choice | None, skipped: list, harness: str = "au
     return "\n".join(lines)
 
 
-def _missing_family_error(primary: Choice, families: list[str] | None = None) -> str:
-    missing = [f for f in (families or []) if f != primary.family]
-    if missing:
-        return f"no second family qualifies (missing {', '.join(missing)}; only {primary.family} available)"
-    return f"no second family qualifies (only {primary.family} available)"
+def _missing_partner_error(primary: Choice) -> str:
+    return f"no second model qualifies (only {primary.model} available)"
 
 
 def describe_pair(role: str, primary: Choice | None, partner: Choice | None, skipped: list,
-                  harness: str = "auto", families: list[str] | None = None) -> str:
+                  harness: str = "auto") -> str:
     lines = []
     if primary and partner:
         lines.append(f"{role} (pair):")
@@ -614,14 +572,12 @@ def describe_pair(role: str, primary: Choice | None, partner: Choice | None, ski
         lines += _choice_lines(primary, harness=harness, indent="    ")
         lines.append(f"  partner: {partner.model} ({partner.id}, {partner.family}), effort {partner.effort}")
         lines += _choice_lines(partner, harness=harness, indent="    ")
-        if caution(skipped):
-            lines.append(f"  caution: {caution(skipped)}")
     elif primary:
-        lines.append(f"{role} (pair): {_missing_family_error(primary, families)}; need two distinct active families")
+        lines.append(f"{role} (pair): {_missing_partner_error(primary)}; need two distinct models")
         lines.append(f"  primary: {primary.model} ({primary.id}, {primary.family}), effort {primary.effort}")
         lines += _choice_lines(primary, harness=harness, indent="    ")
     else:
-        lines.append(f"{role} (pair): no choice qualifies (need two distinct active families)")
+        lines.append(f"{role} (pair): no choice qualifies (need two distinct models)")
     if skipped:
         lines.append("skipped:")
         lines += [f"  {entry['reason']}" for entry in skipped]
@@ -641,11 +597,11 @@ def as_json(role: str, choice: Choice | None, skipped: list, quotas: dict | None
             harness: str = "auto") -> dict:
     answer = asdict(choice) if choice else {"error": "no choice qualifies"}
     extra = {"launch": launch_payload(choice, harness)} if choice and harness != "auto" else {}
-    return {"role": role, **answer, **extra, "caution": caution(skipped), "skipped": skipped, "quotas": {}}
+    return {"role": role, **answer, **extra, "skipped": skipped, "quotas": {}}
 
 
 def as_pair_json(role: str, primary: Choice | None, partner: Choice | None, skipped: list,
-                 quotas: dict | None = None, harness: str = "auto", families: list[str] | None = None) -> dict:
+                 quotas: dict | None = None, harness: str = "auto") -> dict:
     result: dict = {
         "role": role,
         "primary": _choice_json(primary, harness),
@@ -654,8 +610,7 @@ def as_pair_json(role: str, primary: Choice | None, partner: Choice | None, skip
     if primary is None:
         result["error"] = "no choice qualifies"
     elif partner is None:
-        result["error"] = _missing_family_error(primary, families)
-    result["caution"] = caution(skipped)
+        result["error"] = _missing_partner_error(primary)
     result["skipped"] = skipped
     result["quotas"] = {}
     return result

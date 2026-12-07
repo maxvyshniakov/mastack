@@ -35,7 +35,7 @@ review = ["codex", "review", "-c", "model=\\"{id}\\""]
 
 [roles.review]
 choices = [
-  { model = "sol", effort = "medium", when = { not_family = true } },
+  { model = "sol", effort = "medium" },
   { model = "opus", effort = "medium" },
 ]
 '''

@@ -34,8 +34,8 @@ verification.
 
 ## 4. Re-score blind
 
-The author of the fixes never grades them. A fresh cross-family agent (resolved
-via `<this skill's directory>/scripts/role review --implementer-family <family>`)
+The author of the fixes never grades them. A fresh blind reviewer (resolved
+via `<this skill's directory>/scripts/role review`)
 gets only the artifact, the fixed rubric, and the evidence commands — never the
 fix list or old scores. Its score is the result.
 
@@ -47,7 +47,7 @@ Stop when any of these holds:
 - for each remaining point, the price (time, complexity, trade-offs) is named
   and the user decided it is not worth it;
 - 3 autonomous fix and blind re-score rounds have run (each re-score spawns a
-  fresh cross-family agent) — pause, report the current blind score,
+  fresh blind reviewer) — pause, report the current blind score,
   per-criterion movement, and the concrete price of remaining points so the
   user decides whether to continue.
 

@@ -1,6 +1,6 @@
 ---
 name: cross-review
-description: Use when asked for a review, or before shipping a large change. A model of another family reviews blind, as deeply as the change's risk calls for, then one round of fixes.
+description: Use when asked for a review, or before shipping a large change. A fresh judgment model reviews blind, as deeply as the change's risk calls for, then one round of fixes.
 ---
 
 # Cross-review
@@ -21,11 +21,11 @@ description: Use when asked for a review, or before shipping a large change. A m
      mocks/fakes over real behavior, wrong layer, fixed sleeps or wall-clock
      asserts outside perf suites, duplicate rule tests.
 4. **Reviewer.** Use the Review model in `docs/agents/checks.md`, else run
-   `<this skill's directory>/scripts/role review --implementer-family <family>`
-   (or `--pair` for two-family panels; never read `models.toml` by eye; only
-   `role` evaluates `active_families` and cooldowns). Launch per
-   [orchestrate Launch](../orchestrate/SKILL.md#launch) and include its
-   note/caution in the report.
+   `<this skill's directory>/scripts/role review` (or `--pair` for two-model
+   panels; never read `models.toml` by eye; only `role` evaluates local pins,
+   `active_families`, and cooldowns). Launch per
+   [orchestrate Launch](../orchestrate/SKILL.md#launch) and include its note in
+   the report.
 5. **Depth.** Choose at lane start, tell the lane tool, and state depth + why in
    the report (`docs/agents/checks.md` overrides):
    - **None (exempt):** mechanical docs/renames/generated files; owner-decided
@@ -33,14 +33,14 @@ description: Use when asked for a review, or before shipping a large change. A m
      tiny CI/config tweaks. Audit 1 in 5 exempt lanes post-hoc (non-blocking).
    - **Spec only:** ordinary change.
    - **Both passes:** core behavior change or "behavior identical" refactor.
-   - **Both passes, two families in parallel:** risky surfaces (migrations,
+   - **Both passes, two models in parallel:** risky surfaces (migrations,
      auth, money, deletion, process signals, releasing shared holds).
 6. **Unit.** One contract per review: one subsystem, <= ~20 files or 1,500
    changed lines. Split larger diffs by subsystem into parallel reviews (each
    gets full file list and shared seams). Batch small unreviewed lanes of one
    subsystem into one diff. When doc/changelog claims need mechanical
    verification, the **coordinator** spawns a flat sibling `scout` pass beside
-   the reviewer. A second reviewer must be another family, not a repeat run.
+   the reviewer. A second reviewer must be a different model, not a repeat run.
 
 ## Review blind
 

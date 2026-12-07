@@ -22,17 +22,16 @@ implementing.
 Verify code or world claims before judging them, and state what you could not
 verify. Three strong points beat ten weak ones; skip flattery and hedging.
 
-## Council (cross-family critique)
+## Council (two-model critique)
 
 Use for expensive, hard-to-reverse, or architectural plans (or when the user
 asks for second opinions from other models):
 
-1. Launch two read-only frontier models from **different families** in parallel,
-   resolved in one call via `<this skill's directory>/scripts/role critique --pair`
-   (or `audit --pair` for security/correctness; pass `--exclude-family` if a
-   provider is unavailable). Outside T3 Code where `delegate_task` is
-   unavailable for a second family, fall back to one fresh cross-family `review`
-   role or solo critique.
+1. Launch two distinct read-only judgment models in parallel, resolved in one
+   call via `<this skill's directory>/scripts/role specify --pair` (pass
+   `--exclude-family` if a provider is unavailable). Outside T3 Code where
+   `delegate_task` is unavailable for a second model, fall back to one fresh
+   `review` role or solo critique.
 2. Keep each reviewer **blind** and flat (`0` subagents, `depth <= 1`):
    pass only the settled decisions, open questions, and repository path — never
    your own justifications, scout summaries, or the other reviewer's output.

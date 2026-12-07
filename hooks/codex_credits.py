@@ -203,7 +203,7 @@ def _format_fallback(table: dict) -> str:
     import model_roles
     role = str(model_roles.ROOT / "bin" / "role")
     try:
-        choice, _, _ = model_roles.resolve(table, "review", None)
+        choice, _, _ = model_roles.resolve(table, "review")
     except model_roles.TableError:
         choice = None
     if not choice:
@@ -215,8 +215,7 @@ def _format_fallback(table: dict) -> str:
         via = f' via delegate_task (target.model="{choice.id}", target.options.{choice.option}="{choice.effort}")'
     else:
         via = ""
-    return (f"`{role} review` picks {choice.model} ({choice.id}), effort {choice.effort}{via}; "
-            "with `--implementer-family <family>` it may pick another")
+    return f"`{role} review` picks {choice.model} ({choice.id}), effort {choice.effort}{via}"
 
 
 def retired_refusal(table: dict, blocked: list[str]) -> str:

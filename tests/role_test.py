@@ -61,22 +61,12 @@ class ResolveTests(RoleCase):
         expected = [
             ("implement", [], ("neon", "google", "medium", "thought_level")),
             ("implement", ["--exclude-family", "google"], ("opus", "anthropic", "medium", "effort")),
-            ("visual", [], ("opus", "anthropic", "high", "effort")),
-            ("visual", ["--exclude-family", "anthropic"], ("neon", "google", "high", "thought_level")),
-            ("review", ["--implementer-family", "google"], ("fable", "anthropic", "high", "effort")),
-            ("review", ["--implementer-family", "anthropic"], ("carbon", "google", "medium", "thought_level")),
-            ("critique", [], ("carbon", "google", "medium", "thought_level")),
-            ("critique", ["--exclude-family", "google"], ("fable", "anthropic", "high", "effort")),
+            ("review", [], ("carbon", "google", "medium", "thought_level")),
+            ("review", ["--exclude-family", "google"], ("fable", "anthropic", "high", "effort")),
             ("specify", [], ("carbon", "google", "medium", "thought_level")),
             ("specify", ["--exclude-family", "google"], ("fable", "anthropic", "high", "effort")),
-            ("design", [], ("carbon", "google", "medium", "thought_level")),
-            ("audit", [], ("carbon", "google", "medium", "thought_level")),
             ("scout", [], ("sonnet", "anthropic", "medium", "effort")),
             ("scout", ["--exclude-family", "anthropic"], ("flash", "google", "medium", "thought_level")),
-            ("routine", [], ("sonnet", "anthropic", "medium", "effort")),
-            ("routine", ["--exclude-family", "anthropic"], ("argon", "google", "medium", "thought_level")),
-            ("research", [], ("argon", "google", "medium", "thought_level")),
-            ("research", ["--exclude-family", "google"], ("sonnet", "anthropic", "medium", "effort")),
         ]
         for role_name, extra_args, want in expected:
             with self.subTest(role=role_name, extra=extra_args):
@@ -84,33 +74,27 @@ class ResolveTests(RoleCase):
                 self.assertEqual((ans["model"], ans["family"], ans["effort"], ans["option"]), want)
                 self.assertEqual(ans["quotas"], {})
 
-    def test_cross_family_review_and_same_family_fallback(self):
-        ans_google = self.answer("review", "--implementer-family", "google")
-        self.assertEqual((ans_google["model"], ans_google["id"], ans_google["family"], ans_google["effort"],
-                          ans_google["note"]),
-                         ("fable", model_id("fable"), "anthropic", "high", None))
-        self.assertIn("carbon: same family as the implementer (google)", ans_google["skipped"][0]["reason"])
-        self.assertEqual(ans_google["argv"]["review"],
-                         ["claude", "-p", "--model", model_id("fable"), "--effort", "high"])
-
-        ans_anth = self.answer("review", "--implementer-family", "anthropic")
-        self.assertEqual((ans_anth["model"], ans_anth["id"], ans_anth["family"], ans_anth["effort"],
-                          ans_anth["note"]),
+    def test_review_picks_primary_and_falls_back_on_exclude_family(self):
+        ans_default = self.answer("review")
+        self.assertEqual((ans_default["model"], ans_default["id"], ans_default["family"], ans_default["effort"],
+                          ans_default["note"]),
                          ("carbon", model_id("carbon"), "google", "medium", None))
 
-        proc = self.role("review", "--implementer-family", "anthropic", "--exclude-family", "google")
+        proc = self.role("review", "--exclude-family", "google")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         out = proc.stdout
         self.assertIn(model_id("fable"), out)
-        self.assertIn("same family as the implementer: fresh context only", out)
         self.assertIn(f"claude -p --model {model_id('fable')} --effort high", out)
 
-        ans_same_google = self.answer("review", "--implementer-family", "google", "--exclude-family", "anthropic")
-        self.assertEqual(ans_same_google["model"], "carbon")
-        self.assertIn("same family as the implementer", ans_same_google["note"])
+        ans_anth = self.answer("review", "--exclude-family", "google")
+        self.assertEqual((ans_anth["model"], ans_anth["id"], ans_anth["family"], ans_anth["effort"],
+                          ans_anth["note"]),
+                         ("fable", model_id("fable"), "anthropic", "high", None))
+        self.assertEqual(ans_anth["argv"]["review"],
+                         ["claude", "-p", "--model", model_id("fable"), "--effort", "high"])
 
-    def test_pair_resolves_two_distinct_active_families_and_exits_1_when_only_one_remains(self):
-        pair = self.answer("critique", "--pair")
+    def test_pair_resolves_two_distinct_models_and_exits_1_when_only_one_remains(self):
+        pair = self.answer("specify", "--pair")
         self.assertEqual((pair["primary"]["model"], pair["primary"]["effort"], pair["primary"]["family"]),
                          ("carbon", "medium", "google"))
         self.assertEqual((pair["partner"]["model"], pair["partner"]["effort"], pair["partner"]["family"]),
@@ -119,43 +103,44 @@ class ResolveTests(RoleCase):
         self.assertEqual(pair["quotas"], {})
         self.assertNotIn("error", pair)
 
-        proc_text = self.role("critique", "--pair")
+        proc_text = self.role("specify", "--pair")
         self.assertEqual(proc_text.returncode, 0, proc_text.stderr)
-        self.assertIn("critique (pair):", proc_text.stdout)
+        self.assertIn("specify (pair):", proc_text.stdout)
         self.assertIn("primary: carbon", proc_text.stdout)
         self.assertIn("partner: fable", proc_text.stdout)
 
-        pair_t3 = self.answer("critique", "--pair", "--harness", "t3")
+        pair_t3 = self.answer("specify", "--pair", "--harness", "t3")
         self.assertEqual(pair_t3["primary"]["launch"]["target"]["driverKind"], "antigravity")
         self.assertEqual(pair_t3["partner"]["launch"]["target"]["driverKind"], "claudeAgent")
 
-        pair_google = self.answer("critique", "--pair", "--family", "google")
+        pair_google = self.answer("specify", "--pair", "--family", "google")
         self.assertEqual((pair_google["primary"]["model"], pair_google["primary"]["family"]), ("carbon", "google"))
         self.assertEqual((pair_google["partner"]["model"], pair_google["partner"]["family"]), ("fable", "anthropic"))
 
-        pair_anth = self.answer("critique", "--pair", "--family", "anthropic")
+        pair_anth = self.answer("specify", "--pair", "--family", "anthropic")
         self.assertEqual((pair_anth["primary"]["model"], pair_anth["primary"]["family"]), ("fable", "anthropic"))
         self.assertEqual((pair_anth["partner"]["model"], pair_anth["partner"]["family"]), ("carbon", "google"))
 
-        proc_missing = self.role("critique", "--pair", "--exclude-family", "google", "--json")
+        # Two distinct models of the same family can pair when available (e.g. scout on google: flash + argon).
+        same_fam_pair = self.answer("scout", "--pair", "--exclude-family", "anthropic")
+        self.assertEqual((same_fam_pair["primary"]["model"], same_fam_pair["partner"]["model"]), ("flash", "argon"))
+
+        proc_missing = self.role("specify", "--pair", "--exclude-family", "google", "--json")
         self.assertEqual(proc_missing.returncode, 1)
         missing = json.loads(proc_missing.stdout)
         self.assertEqual(missing["primary"]["model"], "fable")
         self.assertIsNone(missing["partner"])
         self.assertEqual(missing["quotas"], {})
-        self.assertIn("no second family qualifies", missing["error"])
-        self.assertIn("missing google", missing["error"])
-        self.assertIn("anthropic", missing["error"])
+        self.assertIn("no second model qualifies", missing["error"])
+        self.assertIn("only fable available", missing["error"])
 
-        proc_missing_text = self.role("critique", "--pair", "--exclude-family", "google")
+        proc_missing_text = self.role("specify", "--pair", "--exclude-family", "google")
         self.assertEqual(proc_missing_text.returncode, 1)
-        self.assertIn("missing google", proc_missing_text.stdout)
+        self.assertIn("no second model qualifies", proc_missing_text.stdout)
 
-        rev_pair = self.answer("review", "--pair", "--implementer-family", "google")
-        self.assertEqual((rev_pair["primary"]["model"], rev_pair["primary"]["family"], rev_pair["primary"]["note"]),
-                         ("fable", "anthropic", None))
-        self.assertEqual((rev_pair["partner"]["model"], rev_pair["partner"]["family"]), ("carbon", "google"))
-        self.assertIn("same family as the implementer", rev_pair["partner"]["note"])
+        rev_pair = self.answer("review", "--pair")
+        self.assertEqual((rev_pair["primary"]["model"], rev_pair["primary"]["family"]), ("carbon", "google"))
+        self.assertEqual((rev_pair["partner"]["model"], rev_pair["partner"]["family"]), ("fable", "anthropic"))
 
     def test_load_time_validation_enforces_active_families_and_forbid_models(self):
         bad_forbid = self.table(
@@ -210,25 +195,27 @@ class ResolveTests(RoleCase):
         bad_only = self.table(
             'schema = 1\nactive_families = ["anthropic"]\n'
             '[models.opus]\nid = "claude-opus-test"\nfamily = "anthropic"\ncli = "claude"\n'
-            '[roles.visual]\nonly_families = ["google"]\nchoices = [{ model = "opus", effort = "high" }]\n'
+            '[roles.implement]\nonly_families = ["anthropic"]\nchoices = [{ model = "opus", effort = "high" }]\n'
         )
-        proc = self.role("visual", MASTACK_MODELS=bad_only)
+        proc = self.role("implement", MASTACK_MODELS=bad_only)
         self.assertEqual(proc.returncode, 2)
-        self.assertIn("only_families", proc.stderr)
+        self.assertIn("retired", proc.stderr)
 
-    def test_retired_when_limit_condition_is_rejected(self):
-        path = self.table(
-            TABLE_HEAD + '[roles.routine]\nchoices = [\n'
-            '  { model = "sol", effort = "medium", when = { limit = { codex_weekly = 15 } } },\n'
-            '  { model = "opus", effort = "medium" },\n]\n'
-        )
-        proc = self.role("routine", MASTACK_MODELS=path)
-        self.assertEqual(proc.returncode, 2)
-        self.assertIn("unknown condition", proc.stderr)
+    def test_retired_when_conditions_are_rejected(self):
+        for cond in ('{ limit = { codex_weekly = 15 } }', '{ not_family = true }'):
+            with self.subTest(cond=cond):
+                path = self.table(
+                    TABLE_HEAD + '[roles.review]\nchoices = [\n'
+                    f'  {{ model = "opus", effort = "medium", when = {cond} }},\n]\n'
+                )
+                proc = self.role("review", MASTACK_MODELS=path)
+                self.assertEqual(proc.returncode, 2)
+                self.assertIn("retired", proc.stderr)
 
-    def test_schema_is_1_and_has_no_retired_codex_or_inert_prose_fields(self):
+    def test_schema_is_1_and_has_exactly_four_roles_without_retired_fields(self):
         self.assertEqual(TABLE["schema"], 1)
         self.assertEqual(TABLE["active_families"], ["anthropic", "google"])
+        self.assertEqual(set(TABLE["roles"]), {"implement", "review", "specify", "scout"})
         self.assertNotIn("sol", TABLE["models"])
         self.assertNotIn("codex", TABLE.get("cli", {}))
         self.assertNotIn("openai", TABLE.get("providers", {}))
@@ -238,19 +225,12 @@ class ResolveTests(RoleCase):
         for model in TABLE["models"].values():
             for forbidden_key in ("brief_guard", "competencies", "strengths", "caveats"):
                 self.assertNotIn(forbidden_key, model)
-        for role_name in ("scout", "routine", "research"):
-            self.assertEqual(set(TABLE["roles"][role_name]["forbid_models"]),
-                             {"opus", "neon", "fable", "carbon"})
-
-    def test_an_unknown_implementer_family_does_not_meet_not_family(self):
-        answer = self.answer("review")
-        self.assertEqual(answer["model"], "carbon")
-        self.assertIsNotNone(answer["note"])
-        self.assertIn("--implementer-family", answer["skipped"][0]["reason"])
-        proc = self.role("review")
-        self.assertIn("implementer family not given", proc.stdout)
-        self.assertIn("implementer family not given", answer["caution"])
-        self.assertIsNone(self.answer("review", "--implementer-family", "google")["caution"])
+        self.assertEqual(set(TABLE["roles"]["scout"]["forbid_models"]),
+                         {"opus", "neon", "fable", "carbon"})
+        for role_entry in TABLE["roles"].values():
+            self.assertNotIn("only_families", role_entry)
+            for choice in role_entry["choices"]:
+                self.assertNotIn("when", choice)
 
     def test_harness_output_and_provider_cooldown(self):
         t3 = self.answer("implement", "--harness", "t3")
@@ -259,7 +239,7 @@ class ResolveTests(RoleCase):
         self.assertEqual(t3["launch"]["target"]["driverKind"], "antigravity")
         self.assertIn("thought_level", t3["launch"]["target"]["options"])
 
-        claude = self.answer("review", "--implementer-family", "anthropic", "--harness", "claude")
+        claude = self.answer("review", "--harness", "claude")
         self.assertEqual(claude["model"], "fable")
         self.assertEqual(claude["launch"]["model"], "fable")
         self.assertTrue(any("requires delegate_task" in s["reason"] for s in claude["skipped"]))
@@ -273,9 +253,9 @@ class ResolveTests(RoleCase):
         self.assertEqual(after["model"], "opus")
         self.assertTrue(any("in cooldown" in s["reason"] for s in after["skipped"]))
 
-        pair_proc = self.role("critique", "--pair")
+        pair_proc = self.role("specify", "--pair")
         self.assertEqual(pair_proc.returncode, 1)
-        self.assertIn("no second family qualifies", pair_proc.stdout)
+        self.assertIn("no second model qualifies", pair_proc.stdout)
 
         proc = self.role("--cooldown", "google", "0")
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -284,14 +264,9 @@ class ResolveTests(RoleCase):
     def test_antigravity_models_resolve_with_thought_level_and_delegate_task(self):
         for role, expected_model, expected_effort in (
             ("implement", "neon", "medium"),
-            ("visual", "neon", "high"),
-            ("critique", "carbon", "medium"),
+            ("review", "carbon", "medium"),
             ("specify", "carbon", "medium"),
-            ("design", "carbon", "medium"),
-            ("audit", "carbon", "medium"),
             ("scout", "flash", "medium"),
-            ("routine", "argon", "medium"),
-            ("research", "argon", "medium"),
         ):
             with self.subTest(role=role):
                 answer = self.answer(role, "--family", "google")
@@ -306,13 +281,6 @@ class ResolveTests(RoleCase):
                     f'target.options.thought_level="{expected_effort}"',
                     proc.stdout,
                 )
-
-    def test_visual_allows_anthropic_and_google_but_rejects_openai(self):
-        self.assertEqual(self.answer("visual")["model"], "opus")
-        self.assertEqual(self.answer("visual", "--family", "google")["model"], "neon")
-        self.assertEqual(self.answer("visual", "--exclude-family", "anthropic")["model"], "neon")
-        proc = self.role("visual", "--family", "openai")
-        self.assertEqual(proc.returncode, 1)
 
     def test_provider_options_and_cache_metadata_are_defined_for_active_families(self):
         table = model_roles.load()
@@ -330,25 +298,18 @@ class ResolveTests(RoleCase):
                 self.assertIsInstance(meta.get(key), int, f"{family}.{key}")
                 self.assertGreater(meta[key], 0)
 
-    def test_only_families_skips_the_other_family(self):
-        path = self.table(TABLE_HEAD + '[roles.visual]\nonly_families = ["anthropic"]\n'
-                          'choices = [{ model = "sol", effort = "high" }, { model = "opus", effort = "high" }]\n')
-        answer = self.answer("visual", MASTACK_MODELS=path)
-        self.assertEqual(answer["model"], "opus")
-        self.assertEqual(answer["skipped"], [{"model": "sol", "reason": "sol: the visual role takes only anthropic"}])
-
     def test_no_qualifying_choice_exits_non_zero_with_every_reason(self):
         path = self.table(TABLE_HEAD + '[roles.review]\n'
-                          'choices = [{ model = "opus", effort = "medium", when = { not_family = true } }]\n')
-        proc = self.role("review", "--implementer-family", "anthropic", MASTACK_MODELS=path)
+                          'choices = [{ model = "opus", effort = "medium" }]\n')
+        proc = self.role("review", "--exclude-family", "anthropic", MASTACK_MODELS=path)
         self.assertEqual(proc.returncode, 1)
         self.assertIn("no choice qualifies", proc.stdout + proc.stderr)
-        self.assertIn("same family as the implementer", proc.stdout + proc.stderr)
+        self.assertIn("family anthropic excluded", proc.stdout + proc.stderr)
 
     def test_an_unreadable_table_or_unknown_role_exits_non_zero(self):
         for name, path, role in (("missing", str(self.tmp / "none.toml"), "review"),
                                  ("not toml", self.table("roles = ["), "review"),
-                                 ("unknown condition", self.table(
+                                 ("retired when", self.table(
                                      TABLE_HEAD + '[roles.r]\nchoices = [{ model = "opus", effort = "high", '
                                      'when = { mood = 1 } }]\n'), "r"),
                                  ("unknown model", self.table(TABLE_HEAD + '[roles.r]\nchoices = [{ model = "x" }]\n'),
@@ -380,12 +341,12 @@ class RolePinTests(RoleCase):
         raw = self.answer("implement", "--no-pins")
         self.assertEqual((raw["model"], raw["effort"], raw["source"]), ("neon", "medium", "table"))
 
-        # Pinned review on same family as implementer honors the pin and emits the same-family note.
-        rev = self.answer("review", "--implementer-family", "google")
-        self.assertEqual((rev["model"], rev["effort"], rev["source"]), ("carbon", "medium", "pin"))
-        self.assertIn("pinned same family as the implementer", rev["note"])
+        # Pinned review honors the pin without any same-family note.
+        rev = self.answer("review")
+        self.assertEqual((rev["model"], rev["effort"], rev["source"], rev["note"]),
+                         ("carbon", "medium", "pin", None))
 
-        # --pair uses pinned primary and pairs with a second distinct family cleanly.
+        # --pair uses pinned primary and pairs with a second distinct model cleanly.
         pair = self.answer("review", "--pair")
         self.assertEqual((pair["primary"]["model"], pair["primary"]["source"]), ("carbon", "pin"))
         self.assertEqual((pair["partner"]["model"], pair["partner"]["family"]), ("fable", "anthropic"))

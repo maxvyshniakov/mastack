@@ -4,8 +4,6 @@
 # A project overrides the reviewer in docs/agents/checks.md, under Review.
 #
 # A role lists choices in order. The first choice whose conditions hold wins:
-#   when.not_family the choice must not be of the implementer's family
-#   only_families   the role never goes to other families
 #   forbid_models   models that must never appear in this role's choices
 # A choice may carry `note`, shown to the person reading the plan.
 
@@ -93,83 +91,35 @@ reset_context_tokens = 185000
 max_turns_before_handoff = 80
 
 [roles.implement]
-purpose = "structural, architectural, and regular code against a spec or ticket contract"
+purpose = "structural, architectural, UI, and regular code against a spec or ticket contract"
 choices = [
   { model = "neon", effort = "medium" },
   { model = "opus", effort = "medium" },
   { model = "argon", effort = "medium" },
 ]
 
-[roles.visual]
-purpose = "UI, layout, styling, and anything judged visually"
-only_families = ["anthropic", "google"]
-choices = [
-  { model = "opus", effort = "high" },
-  { model = "neon", effort = "high" },
-]
-
 [roles.review]
 purpose = "independent blind review of finished work"
 forbid_models = ["opus", "neon", "sonnet", "flash"]
-choices = [
-  { model = "carbon", effort = "medium", when = { not_family = true } },
-  { model = "fable", effort = "high", when = { not_family = true } },
-  { model = "carbon", effort = "medium", note = "same family as the implementer: fresh context only, say so in the report" },
-  { model = "fable", effort = "high", note = "same family as the implementer: fresh context only, say so in the report" },
-]
-
-[roles.critique]
-purpose = "challenging plans, trade-offs, and architectural proposals without executing them"
 choices = [
   { model = "carbon", effort = "medium" },
   { model = "fable", effort = "high" },
 ]
 
 [roles.specify]
-purpose = "specs, pre-lane Specifier notes, and mid-flight Advisor calls"
-choices = [
-  { model = "carbon", effort = "medium" },
-  { model = "fable", effort = "high" },
-]
-
-[roles.design]
-purpose = "interface design, architecture synthesis, and judgment calls (alias-compatible with specify)"
-choices = [
-  { model = "carbon", effort = "medium" },
-  { model = "fable", effort = "high" },
-]
-
-[roles.audit]
-purpose = "security, correctness, test, friction, and orchestration audits"
+purpose = "specs, pre-lane Specifier notes, interface design, critiques, audits, and mid-flight Advisor calls"
 choices = [
   { model = "carbon", effort = "medium" },
   { model = "fable", effort = "high" },
 ]
 
 [roles.scout]
-purpose = "read-only repository mapping, call-site discovery, and doc/changelog verification"
+purpose = "read-only repository mapping, call-site discovery, research, doc verification, and low-risk mechanical work"
 forbid_models = ["opus", "neon", "fable", "carbon"]
 choices = [
   { model = "sonnet", effort = "medium" },
   { model = "flash", effort = "medium" },
-]
-
-[roles.routine]
-purpose = "token-heavy, low-risk mechanical edits, renames, running checks, and doc mirroring"
-forbid_models = ["opus", "neon", "fable", "carbon"]
-choices = [
-  { model = "sonnet", effort = "medium" },
   { model = "argon", effort = "medium" },
-  { model = "flash", effort = "medium" },
-]
-
-[roles.research]
-purpose = "reading docs and primary sources, collecting facts and release notes"
-forbid_models = ["opus", "neon", "fable", "carbon"]
-choices = [
-  { model = "argon", effort = "medium" },
-  { model = "sonnet", effort = "medium", note = "plain reading and grep only" },
-  { model = "flash", effort = "medium", note = "plain reading and grep only" },
 ]
 
 # Relative price weights read by `tokenfather` (tokenfather/pricing.py).

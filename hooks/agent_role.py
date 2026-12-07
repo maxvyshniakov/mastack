@@ -26,7 +26,6 @@ ROLE_ALIASES = {
     "reviewer": "review",
     "specifier": "specify",
     "advisor": "specify",
-    "critic": "critique",
 }
 
 TAG_ROLE_RE = re.compile(r"(?i)\[role\s*:\s*([a-z][a-z0-9_-]*)\]")
@@ -72,25 +71,19 @@ def extract_role(tool_input: dict, known_roles: set[str]) -> str | None:
 def claude_choice(table: dict, role: str) -> tuple[str, str] | None:
     """(model_id, effort) for the local pinned Claude model or the first Claude choice of `role` in `table`."""
     entry = model_roles.role_of(table, role)
-    only = entry.get("only_families")
     pin = model_roles.load_pins().get(role)
     if pin is not None:
         pin_model = table.get("models", {}).get(pin["model"])
         if isinstance(pin_model, dict) and pin_model.get("cli") == "claude" and isinstance(pin_model.get("id"), str):
             forced = pin.get("forced") is True
             forbidden = model_roles.forbid_models(role, entry, table)
-            if forced or (
-                pin["model"] not in forbidden
-                and (not isinstance(only, list) or pin_model.get("family") in only)
-            ):
+            if forced or pin["model"] not in forbidden:
                 effort = pin.get("effort") or model_roles._default_pin_effort(entry, pin["model"])
                 return pin_model["id"], str(effort)
     for choice in entry["choices"]:
         if not isinstance(choice, dict):
             continue
         model = model_roles.model_of(table, choice.get("model"))
-        if isinstance(only, list) and model["family"] not in only:
-            continue
         if model["cli"] != "claude":
             continue
         return model["id"], str(choice.get("effort") or "medium")

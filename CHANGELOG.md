@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Breaking:** `models.toml`, `bin/role`, `hooks/model_roles.py`,
+  `hooks/agent_role.py`, `hooks/codex_credits.py`, `models.md`, skills:
+  collapsed roles from 10 to 4 (`implement`, `review`, `specify`, `scout`),
+  dropping `visual`, `critique`, `design`, `audit`, `routine`, and `research`;
+  retired `when.not_family`, `only_families`, `--implementer-family`, and
+  cross-family review rules (`--pair` now picks two distinct models); added
+  machine-local persistent role pins (`~/.config/mastack/role-pins.json` via
+  `bin/role --pin/--unpin/--unpin-all/--pins/--no-pins`).
 - `skills/orchestrate`, `skills/orchestration-audit`, `skills/test-audit`:
   keep orchestrating across waves after pushing each 3–5 lane batch instead of
   stopping for a finish report while ready tickets remain, and track canonical
