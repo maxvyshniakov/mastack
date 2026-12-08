@@ -56,6 +56,11 @@ Count each class with a search before reading the heaviest files; cite
 - **Order-dependent global leaks.** Mutations to globals, env, files, singletons,
   or fake timers without symmetric cleanup (propose shuffled-order runs). For
   web UI examples, see [references/web-ui.md](references/web-ui.md).
+- **Oracle suites (`@tanstack/oracles`).** Keep fast property checks in the
+  model-layer gate and mutation/gap scans (`oracle-gaps`) on-demand under a
+  machine slot (never in the commit gate). Flag weakened or skipped laws,
+  tautological generators, or unowned pure core logic; never recommend
+  weakening an adopted oracle law to cut gate time.
 
 Also list what is already done well, so a fix does not remove it.
 

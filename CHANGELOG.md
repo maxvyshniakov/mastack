@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Added `@tanstack/oracles` workflow guidance across `skills/blind-review`
+  (including `references/reviewer-brief.md`), `skills/tdd`, `skills/orchestrate`
+  (including `references/implementer.md`), `skills/test-audit`, and
+  `CONTRACT.md`: non-exempt oracle-law reviews citing installed
+  `oracles-review/SKILL.md`, hard-violation law-protection rules, oracle-first
+  RED/GREEN/`oracle-gaps` loop under slot wrappers, and fast-vs-mutation suite
+  separation in test audits.
 - **Breaking:** renamed `skills/cross-review` to `skills/blind-review` (matching
   the distinct-judgment-model policy in `models.md` while avoiding collisions
   with built-in `/review`); re-run `bin/install` to replace the old symlink.

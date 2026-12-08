@@ -43,6 +43,12 @@ and omit them from the JSON trailer):
   side of ...)` / `args=...`), verify the script asserts the requested state
   took effect in the DOM (`data-side`, `dir`, `data-variant`, etc.) rather than
   trusting URL `args=` (which Storybook can silently drop).
+- **Oracle laws.** When the diff touches oracle files (`*oracle*.test.*`) or
+  oracle-owned production code, check the repo's installed
+  `oracles-review/SKILL.md` (when present) and treat any weakening, narrowing,
+  skipping, or unapproved change to an adopted oracle law or generator domain
+  as a hard violation (`P0`/`P1`); refactoring owned production code under
+  unchanged passing oracles is fine.
 
 Then what was examined and found sound, and what was not examined. For risky,
 cross-cutting, or blast-radius reviews, state the one load-bearing safety fact

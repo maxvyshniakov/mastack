@@ -78,7 +78,8 @@ them.
 - Which commands are heavy and the wrapper that takes a machine slot for them,
   e.g. `slotfather run -n 2 --priority normal --ticket <id> --label "<task or
   ticket> <what it does>" -- <command>` (`normal` is the default; ticket is
-  optional; the label is required).
+  optional; the label is required). Include mutation or gap scans such as
+  `oracle-gaps` here when the project uses `@tanstack/oracles`.
 - Performance or benchmark commands and their realistic dataset or workload, if any.
 
 ## Browser and visual
@@ -93,7 +94,8 @@ them.
 
 ## Review
 - Project rules the reviewer checks on top of the documented standards, and
-  what it ignores.
+  what it ignores. When using `@tanstack/oracles`, name the installed
+  `oracles-review/SKILL.md` path and law-protection policy.
 - Reviewer model, only when it differs from what `bin/role review` picks,
   with the reason, e.g. "Fable high: Carbon has no access to this repository".
 ```

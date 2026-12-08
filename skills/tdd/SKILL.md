@@ -36,6 +36,12 @@ table), batch related cases or a parameterized table into one RED/GREEN cycle.
    refactor whose behavior is not already covered by existing tests, add a
    characterization test first (`typecheck` and lint are not a behavior pin).
 
+In repositories using `@tanstack/oracles`, oracle-owned modules run an
+oracle-first loop: confirm the failing law first (RED), fix production code
+without weakening adopted laws (GREEN), and run `oracle-gaps` through the
+project's slot wrapper (`docs/agents/checks.md`) when adding or changing owned
+behavior.
+
 ## Tests worth keeping
 
 - Observe outcomes through the caller's durable contract (return values,
@@ -52,11 +58,12 @@ table), batch related cases or a parameterized table into one RED/GREEN cycle.
   only for `true external` boundaries (third-party network, clock, randomness).
 - Never weaken or delete a new, edited, or existing assertion to get green or
   satisfy a hygiene checker (such as `calls.length > 0` or asserting CSS class
-  names): when the spec genuinely changed the behavior, update the assertion
-  and cite the spec line. Never dismiss a failure as "baseline red" without
-  proving it fails identically on the base commit (check in a temporary detached
-  worktree under `.claude/worktrees/`, never `git stash` or `git checkout` over
-  dirty files).
+  names), and never weaken, narrow, or skip an adopted oracle law without
+  explicit owner approval: when the spec genuinely changed the behavior, update
+  the assertion and cite the spec line. Never dismiss a failure as "baseline
+  red" without proving it fails identically on the base commit (check in a
+  temporary detached worktree under `.claude/worktrees/`, never `git stash` or
+  `git checkout` over dirty files).
 
 Pure styling and docs use visual, link, or lint checks, not TDD. When no stable
 automated test can observe the outcome, say so and use focused runtime or

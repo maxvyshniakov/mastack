@@ -24,6 +24,13 @@ description: Use when asked for a review, what a diff could break (blast radius)
    - **Tests:** tautologies (constant asserts, recomputing code), testing
      mocks/fakes over real behavior, wrong layer, fixed sleeps or wall-clock
      asserts outside perf suites, duplicate rule tests.
+   - **Oracles:** when the diff touches oracle files (`*oracle*.test.*`) or
+     production modules owned by an oracle suite, follow the repo's installed
+     `oracles-review/SKILL.md` (via `docs/agents/checks.md` or
+     `node_modules/@tanstack/oracles/skills/oracles-review/SKILL.md`).
+     Weakening, narrowing, skipping, or altering an adopted oracle law without
+     explicit owner approval is a hard violation; refactoring owned production
+     code while keeping its oracles green is allowed.
 4. **Reviewer.** Use the Review model in `docs/agents/checks.md`, else run
    `<this skill's directory>/scripts/role review` (or `--pair` for two-model
    panels; never read `models.toml` by eye; only `role` evaluates local pins,
@@ -36,7 +43,8 @@ description: Use when asked for a review, what a diff could break (blast radius)
      remaining hits of the old name across code, strings, config, and docs
      (changelogs and release history excepted); owner-decided look with a guard
      (cite owner quote/date or guard); non-shipped tooling; tiny CI/config
-     tweaks. Audit 1 in 5 exempt lanes post-hoc (non-blocking).
+     tweaks (never exempt diffs touching oracle law files). Audit 1 in 5 exempt
+     lanes post-hoc (non-blocking).
    - **Spec only:** ordinary change.
    - **Both passes:** core behavior change, blast-radius check, or "behavior
      identical" refactor.

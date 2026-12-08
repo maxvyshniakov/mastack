@@ -36,6 +36,10 @@ only after a command fails: every help or status call rereads your whole context
 - Never relax a gate, budget, or allowlist or soft-fail a check to get green
   without coordinator sign-off: leave the gate red and hand back under
   `Questions:` with the evidence and proposed change.
+- When changing a module owned by a `@tanstack/oracles` suite, keep adopted
+  oracle laws intact (never weaken, narrow, or skip a law without explicit
+  owner approval) and run `oracle-gaps` through the project's slot wrapper when
+  altering owned behavior or oracle suites.
 - For repetitive multi-site mechanical edits, prove one unit by hand, then
   write a rerunnable script or codemod and rerun it on that unit so the tool
   itself is reviewable.
