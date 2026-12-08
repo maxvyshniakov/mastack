@@ -794,6 +794,13 @@ class ReportTests(FrictionCase):
         state_file.parent.mkdir(parents=True, exist_ok=True)
         fresh_ts = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         state_file.write_text(json.dumps({"last_scan": fresh_ts}))
+        kit_repo = self.home / "ui-kit"
+        (kit_repo / ".git").mkdir(parents=True)
+        (self.config / "friction.json").write_text(json.dumps({
+            "scopes": ["@acme/"],
+            "packages": {"@acme/ui-kit": {"repo": str(kit_repo), "aliases": ["UI Kit"],
+                                          "types": [str(self.tmp / "kit.d.ts")]}},
+        }))
 
         # Healthy state
         ok_data = json.loads(self.run_friction("report", "--json").stdout)
@@ -803,6 +810,9 @@ class ReportTests(FrictionCase):
             "configured_packages": 1,
             "missing_types": [],
             "missing_repos": [],
+            "unset_repos": [],
+            "self_referential_packages": [],
+            "unattributable_events": {},
             "last_scan": fresh_ts,
         })
         self.assertNotIn("Health warnings:", self.run_friction("report").stdout)
@@ -813,7 +823,7 @@ class ReportTests(FrictionCase):
         self.assertFalse(malformed_data["health"]["ok"])
         self.assertTrue(any("malformed" in w and "--force" in w for w in malformed_data["health"]["warnings"]))
 
-        # Missing .d.ts and stale (>7d) last_scan
+        # Missing `repo`, missing .d.ts, and stale (>7d) last_scan
         missing_dts = str(self.tmp / "gone.d.ts")
         stale_ts = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         state_file.write_text(json.dumps({"last_scan": stale_ts}))
@@ -824,12 +834,14 @@ class ReportTests(FrictionCase):
         bad_data = json.loads(self.run_friction("report", "--json").stdout)
         self.assertFalse(bad_data["health"]["ok"])
         self.assertEqual(bad_data["health"]["missing_types"], [missing_dts])
+        self.assertEqual(bad_data["health"]["unset_repos"], ["@acme/ui-kit"])
         self.assertEqual(bad_data["health"]["last_scan"], stale_ts)
-        self.assertEqual(len(bad_data["health"]["warnings"]), 2)
+        self.assertEqual(len(bad_data["health"]["warnings"]), 3)
         text_out = self.run_friction("report").stdout
         self.assertIn("Health warnings:", text_out)
         self.assertIn("missing", text_out.lower())
         self.assertIn("stale", text_out.lower())
+        self.assertIn("no `repo` key", text_out)
 
         # Missing friction.json and missing last_scan
         (self.config / "friction.json").unlink()
@@ -863,6 +875,510 @@ class ReportTests(FrictionCase):
 
         res_short = self.run_friction("scan", "-q")
         self.assertEqual(res_short.stdout, "")
+
+
+class DeletedWorktreeOwnRepoTests(FrictionCase):
+    def setUp(self):
+        super().setUp()
+        self.gk_repo = self.home / "grid-kit"
+        (self.gk_repo / ".git").mkdir(parents=True)
+        self.uk_repo = self.home / "ui-kit"
+        (self.uk_repo / ".git").mkdir(parents=True)
+        self.cfg = {
+            "scopes": ["@acme/"],
+            "packages": {
+                "@acme/grid-kit": {"repo": str(self.gk_repo), "aliases": ["Grid Kit"]},
+                "@acme/ui-kit": {"repo": str(self.uk_repo), "aliases": ["UI Kit"]},
+            },
+        }
+        self.gk_ts = "src/cells.tsx:10:5 - error TS2305: Module '\"@acme/grid-kit/cells\"' has no exported member 'CellA'.\n"
+        self.uk_ts = "src/btn.tsx:4:2 - error TS2305: Module '\"@acme/ui-kit\"' has no exported member 'OldBtn'.\n"
+
+    def test_deleted_lane_worktrees_are_classified_as_own_repo(self):
+        deleted_gk_paths = [
+            self.home / "gk-42-bar.scratch",
+            self.home / "gk1b-layout-checkout-12345",
+            self.home / "gk209-overflow-checkout-3052",
+            self.gk_repo / ".claude" / "worktrees" / "lane-42",
+            self.home / "shared" / ".claude" / "worktrees" / "gk-45-fix",
+            self.home / "grid-kit-hotfix.scratch",
+            self.home / ".t3" / "worktrees" / "grid-kit" / "lane-9",
+        ]
+        for path in deleted_gk_paths:
+            with self.subTest(path=str(path)):
+                self.assertEqual(
+                    friction_journal.type_errors(self.gk_ts, path, self.cfg, source="test"),
+                    [],
+                    f"expected own-repo exclusion for deleted worktree {path}",
+                )
+        deleted_uk_paths = [
+            self.home / "uk-12-foo.scratch",
+            self.home / "shared" / ".claude" / "worktrees" / "uk-99-lint",
+        ]
+        for path in deleted_uk_paths:
+            with self.subTest(path=str(path)):
+                self.assertEqual(
+                    friction_journal.type_errors(self.uk_ts, path, self.cfg, source="test"),
+                    [],
+                )
+
+    def test_deleted_worktree_of_one_package_still_logs_consumer_friction_for_another_package(self):
+        # A deleted grid-kit lane worktree consuming @acme/ui-kit IS consumer friction for ui-kit.
+        gk_wt = self.home / "gk-42-bar.scratch"
+        found = friction_journal.type_errors(self.uk_ts, gk_wt, self.cfg, source="test")
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["package"], "@acme/ui-kit")
+        self.assertEqual(found[0]["project"], "grid-kit")
+
+    def test_live_unrelated_consumer_repo_with_similar_prefix_is_not_excluded(self):
+        consumer = self.home / "grid-kit-docs"
+        (consumer / ".git").mkdir(parents=True)
+        found = friction_journal.type_errors(self.gk_ts, consumer, self.cfg, source="test")
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["project"], "grid-kit-docs")
+
+    def test_deleted_worktree_excluded_even_when_repo_key_is_unset(self):
+        cfg_no_repo = {"scopes": ["@acme/"], "packages": {"@acme/grid-kit": {"aliases": ["Grid Kit"]}}}
+        gk_wt = self.home / "gk-42-bar.scratch"
+        self.assertEqual(friction_journal.type_errors(self.gk_ts, gk_wt, cfg_no_repo, source="test"), [])
+
+    def test_resolved_separate_repo_in_t3_worktree_is_never_overridden(self):
+        other_repo = self.home / "other-app"
+        (other_repo / ".git" / "worktrees" / "gk-42-migration").mkdir(parents=True)
+        t3_live = self.home / ".t3" / "worktrees" / "other-app" / "gk-42-migration"
+        t3_live.mkdir(parents=True)
+        (t3_live / ".git").write_text(f"gitdir: {other_repo / '.git' / 'worktrees' / 'gk-42-migration'}\n")
+        found_live = friction_journal.type_errors(self.gk_ts, t3_live, self.cfg, source="test")
+        self.assertEqual(len(found_live), 1)
+        self.assertEqual(found_live[0]["project"], "other-app")
+
+        # Even if deleted, .t3/worktrees/other-app/<leaf> names `other-app`, not `grid-kit`.
+        t3_deleted = self.home / ".t3" / "worktrees" / "other-app" / "gk-99-upgrade"
+        found_del = friction_journal.type_errors(self.gk_ts, t3_deleted, self.cfg, source="test")
+        self.assertEqual(len(found_del), 1)
+        self.assertEqual(found_del[0]["project"], "gk-99-upgrade")
+
+    def test_consumer_migration_worktree_is_not_excluded(self):
+        consumer = self.home / "consumer-app"
+        (consumer / ".git").mkdir(parents=True)
+        deleted_migration = consumer / ".claude" / "worktrees" / "uk-12-migration"
+        found = friction_journal.type_errors(self.uk_ts, deleted_migration, self.cfg, source="test")
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["project"], "consumer-app")
+
+    def test_ancestor_directory_name_collision_is_not_excluded(self):
+        nested = self.home / "gk-42-workspace" / "other-app"
+        found = friction_journal.type_errors(self.gk_ts, nested, self.cfg, source="test")
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["project"], "other-app")
+
+    def test_existing_non_git_directory_is_not_treated_as_deleted_worktree(self):
+        existing_dir = self.home / "gk-42-notes"
+        existing_dir.mkdir(parents=True)
+        found = friction_journal.type_errors(self.gk_ts, existing_dir, self.cfg, source="test")
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["project"], "gk-42-notes")
+
+    def test_ambiguous_prefix_shared_by_two_repos_does_not_match(self):
+        graph_repo = self.home / "graph-kit"
+        (graph_repo / ".git").mkdir(parents=True)
+        ambig_cfg = {
+            "scopes": ["@acme/"],
+            "packages": {
+                "@acme/grid-kit": {"repo": str(self.gk_repo), "aliases": ["Grid Kit"]},
+                "@acme/graph-kit": {"repo": str(graph_repo), "aliases": ["Graph Kit"]},
+            },
+        }
+        ambig_wt = self.home / "gk-42-bar.scratch"
+        found = friction_journal.type_errors(self.gk_ts, ambig_wt, ambig_cfg, source="test")
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["project"], "gk-42-bar.scratch")
+
+
+class HealthAndPurgeTests(FrictionCase):
+    def setUp(self):
+        super().setUp()
+        from datetime import datetime, timezone
+        self.gk_repo = self.home / "grid-kit"
+        (self.gk_repo / ".git").mkdir(parents=True)
+        self.uk_repo = self.home / "ui-kit"
+        (self.uk_repo / ".git").mkdir(parents=True)
+        state_file = self.tmp / "state" / "mastack" / "friction-scan.json"
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        self.fresh_ts = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        state_file.write_text(json.dumps({"last_scan": self.fresh_ts}))
+
+    def test_health_warns_on_unset_repo_and_100_percent_self_referential_events(self):
+        # 1. Missing `repo` key triggers actionable warning in `friction health`.
+        (self.config / "friction.json").write_text(json.dumps({
+            "scopes": ["@acme/"],
+            "packages": {"@acme/grid-kit": {"aliases": ["Grid Kit"]}},
+        }))
+        res = self.run_friction("health", "--json")
+        health = json.loads(res.stdout)
+        self.assertFalse(health["ok"])
+        self.assertEqual(health["unset_repos"], ["@acme/grid-kit"])
+        self.assertTrue(any("no `repo` key" in w and "@acme/grid-kit" in w for w in health["warnings"]))
+        text_out = self.run_friction("health").stdout
+        self.assertIn("friction health:", text_out)
+        self.assertIn("no `repo` key", text_out)
+
+        # 2. Setting `repo` clears `unset_repos`; 100% attributable self-referential events triggers warning
+        #    even when `project="unknown"` events are also present.
+        (self.config / "friction.json").write_text(json.dumps({
+            "scopes": ["@acme/"],
+            "packages": {"@acme/grid-kit": {"repo": str(self.gk_repo), "aliases": ["Grid Kit"]}},
+        }))
+        friction_journal.append([
+            friction_journal.event(package="@acme/grid-kit", kind="type-error",
+                                   project="gk-42-bar.scratch", source="mastack-scan",
+                                   ts=self.fresh_ts, rule="TS2305", detail="stale 1"),
+            friction_journal.event(package="@acme/grid-kit", kind="type-error",
+                                   project="grid-kit", source="mastack-scan",
+                                   ts=self.fresh_ts, rule="TS2305", detail="stale 2"),
+            friction_journal.event(package="@acme/grid-kit", kind="type-error",
+                                   project="unknown", source="mastack-scan",
+                                   ts=self.fresh_ts, rule="TS2305", detail="unknown proj"),
+        ], {"FRICTION_JOURNAL": str(self.journal)})
+        health2 = json.loads(self.run_friction("health", "--json").stdout)
+        self.assertFalse(health2["ok"])
+        self.assertEqual(health2["unset_repos"], [])
+        self.assertEqual(health2["self_referential_packages"], ["@acme/grid-kit"])
+        self.assertEqual(health2["unattributable_events"], {"@acme/grid-kit": 1})
+        self.assertTrue(any("100% of attributable events for @acme/grid-kit" in w for w in health2["warnings"]))
+
+        # 3. Adding a real consumer event clears the 100% self-referential warning.
+        friction_journal.append([
+            friction_journal.event(package="@acme/grid-kit", kind="type-error",
+                                   project="consumer-app", source="mastack-hook",
+                                   ts=self.fresh_ts, rule="TS2305", detail="real consumer"),
+        ], {"FRICTION_JOURNAL": str(self.journal)})
+        health3 = json.loads(self.run_friction("health", "--json").stdout)
+        self.assertTrue(health3["ok"])
+        self.assertEqual(health3["self_referential_packages"], [])
+
+    def test_purge_removes_self_referential_events_preserves_similar_prefix_and_backs_up(self):
+        (self.config / "friction.json").write_text(json.dumps({
+            "scopes": ["@acme/"],
+            "packages": {
+                "@acme/grid-kit": {"repo": str(self.gk_repo), "aliases": ["Grid Kit"]},
+                "@acme/ui-kit": {"repo": str(self.uk_repo), "aliases": ["UI Kit"]},
+            },
+        }))
+        friction_journal.append([
+            friction_journal.event(package="@acme/grid-kit", kind="type-error",
+                                   project="gk-42-bar.scratch", source="mastack-scan",
+                                   ts=self.fresh_ts, rule="TS2305", detail="stale scratch"),
+            friction_journal.event(package="@acme/grid-kit", kind="type-error",
+                                   project="gk1b-layout-checkout-12345", source="mastack-scan",
+                                   ts=self.fresh_ts, rule="TS2305", detail="stale checkout"),
+            friction_journal.event(package="@acme/grid-kit", kind="type-error",
+                                   project="unknown", source="mastack-scan",
+                                   ts=self.fresh_ts, rule="TS2305", detail="unknown proj"),
+            friction_journal.event(package="@acme/ui-kit", kind="type-error",
+                                   project="ui-kit-docs", source="mastack-hook",
+                                   ts=self.fresh_ts, rule="TS2305", detail="live docs consumer"),
+            friction_journal.event(package="@acme/ui-kit", kind="type-error",
+                                   project="uk-dashboard", source="mastack-hook",
+                                   ts=self.fresh_ts, rule="TS2305", detail="live dashboard consumer"),
+            friction_journal.event(package="mastack", kind="note",
+                                   project="unknown", source="mastack-hook",
+                                   ts=self.fresh_ts, component="git/diff", rule="large-bash-output",
+                                   detail="10000 chars: git diff"),
+        ], {"FRICTION_JOURNAL": str(self.journal)})
+        # Append a non-UTF-8 raw line to prove purge preserves kept bytes verbatim.
+        raw_non_utf8 = b"corrupt-\xff\xfe-line\n"
+        with open(self.journal, "ab") as handle:
+            handle.write(raw_non_utf8)
+        original_bytes = self.journal.read_bytes()
+
+        # Dry run reports removal without touching the journal or creating a backup.
+        dry = self.run_friction("purge", "--dry-run").stdout
+        self.assertIn("would remove 2 event(s)", dry)
+        self.assertEqual(self.journal.read_bytes(), original_bytes)
+        self.assertEqual(list(self.journal.parent.glob(f"{self.journal.name}.bak-*")), [])
+
+        # Default purge removes only provably self-referential events, keeps similar-prefix consumers
+        # and raw non-UTF-8 bytes, and writes a 0o600 backup first.
+        out = self.run_friction("purge").stdout
+        self.assertIn("removed 2 event(s), kept 5", out)
+        self.assertEqual(self.journal.stat().st_mode & 0o777, 0o600)
+        backups = list(self.journal.parent.glob(f"{self.journal.name}.bak-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].stat().st_mode & 0o777, 0o600)
+        self.assertEqual(backups[0].read_bytes(), original_bytes)
+        self.assertIn(raw_non_utf8, self.journal.read_bytes())
+
+        def valid_events() -> list[dict]:
+            out_events = []
+            for raw_line in self.journal.read_bytes().split(b"\n"):
+                if not raw_line:
+                    continue
+                try:
+                    out_events.append(json.loads(raw_line.decode("utf-8")))
+                except (UnicodeDecodeError, ValueError):
+                    continue
+            return out_events
+
+        kept = valid_events()
+        self.assertEqual([(e["package"], e["project"]) for e in kept], [
+            ("@acme/grid-kit", "unknown"),
+            ("@acme/ui-kit", "ui-kit-docs"),
+            ("@acme/ui-kit", "uk-dashboard"),
+            ("mastack", "unknown"),
+        ])
+
+        # --include-unknown also purges `project="unknown"` events for configured packages, keeping tool noise.
+        out2 = self.run_friction("purge", "--include-unknown").stdout
+        self.assertIn("removed 1 event(s), kept 4", out2)
+        self.assertEqual([(e["package"], e["project"]) for e in valid_events()], [
+            ("@acme/ui-kit", "ui-kit-docs"),
+            ("@acme/ui-kit", "uk-dashboard"),
+            ("mastack", "unknown"),
+        ])
+
+
+LINT_RATCHET_OUTPUT = """
+UI Kit lint findings beyond lint-baseline.json:
+
+src/panel.tsx  ui-kit/no-non-passive-scroll-touch
+  src/panel.tsx:12:5  ui-kit/no-non-passive-scroll-touch
+    Avoid non-passive scroll/touch listeners.
+    Use { passive: true }.
+
+src/button.tsx  shadcn/no-raw-button (1 accepted in the baseline, 2 found; the new one is among these)
+  src/button.tsx:8:3  shadcn/no-raw-button
+    Use Button from @acme/ui-kit instead of raw <button>.
+
+src/suppress.tsx  *
+  src/suppress.tsx:1:1  *
+    Inline suppression of every rule. Fix the finding, or record the exception with its reason in the lint baseline.
+
+Fix them using the props or components each message names. An exception the owner agrees to goes into the baseline with its reason; inline suppressions count as findings too.
+lint-baseline.json: src/legacy.tsx ui-kit/no-descendant-has has no reason.
+ui-kit-lint: 3 new, 10 accepted by the baseline.
+"""
+
+LINT_BASELINE_DIFF_RAISE = """diff --git a/lint-baseline.json b/lint-baseline.json
+index 1111111..2222222 100644
+--- a/lint-baseline.json
++++ b/lint-baseline.json
+@@ -2,8 +2,14 @@
+   "findings": {
+     "src/panel.tsx": {
+       "ui-kit/no-non-passive-scroll-touch": {
+-        "count": 1,
++        "count": 2,
+         "reason": "still needed"
+       }
++    },
++    "src/new.css": {
++      "ui-kit/no-descendant-has": {
++        "count": 1,
++        "reason": "temporary migration"
++      }
+     }
+   }
+"""
+
+LINT_BASELINE_DIFF_PRUNE = """diff --git a/lint-baseline.json b/lint-baseline.json
+--- a/lint-baseline.json
++++ b/lint-baseline.json
+@@ -2,7 +2,7 @@
+   "findings": {
+     "src/panel.tsx": {
+       "ui-kit/no-non-passive-scroll-touch": {
+-        "count": 2,
++        "count": 1,
+         "reason": "pruned"
+       }
+     }
+"""
+
+
+class LintFindingTests(FrictionCase):
+    def setUp(self):
+        super().setUp()
+        self.kit_repo = self.home / "ui-kit"
+        (self.kit_repo / ".git").mkdir(parents=True)
+        self.write_config({
+            "scopes": ["@acme/"],
+            "packages": {
+                "@acme/ui-kit": {
+                    "repo": str(self.kit_repo),
+                    "aliases": ["UI Kit"],
+                    "types": [str(self.tmp / "kit.d.ts")],
+                }
+            },
+        })
+
+    def test_parses_ratchet_findings_and_unexplained_baseline_entries(self):
+        found = friction_journal.lint_findings(LINT_RATCHET_OUTPUT, self.app, self.config_data(),
+                                               session="s-lint", source="test")
+        self.assertEqual([(e["kind"], e["package"], e["rule"], e["file"]) for e in found], [
+            ("lint-finding", "@acme/ui-kit", "ui-kit/no-non-passive-scroll-touch", "src/panel.tsx"),
+            ("lint-finding", "@acme/ui-kit", "shadcn/no-raw-button", "src/button.tsx"),
+            ("lint-finding", "@acme/ui-kit", "*", "src/suppress.tsx"),
+            ("lint-finding", "@acme/ui-kit", "ui-kit/no-descendant-has", "src/legacy.tsx"),
+        ])
+        self.assertIn("Avoid non-passive scroll/touch listeners.", found[0]["detail"])
+        self.assertEqual(found[0]["project"], "app")
+        self.assertEqual(list(found[0]), SCHEMA_FIELDS)
+
+    def test_parses_lint_baseline_count_increases_and_ignores_prunes(self):
+        raised = friction_journal.lint_findings(LINT_BASELINE_DIFF_RAISE, self.app, self.config_data(),
+                                                session="s-diff", source="test")
+        self.assertEqual([(e["rule"], e["file"]) for e in raised], [
+            ("ui-kit/no-non-passive-scroll-touch", "src/panel.tsx"),
+            ("ui-kit/no-descendant-has", "src/new.css"),
+        ])
+        self.assertIn("1 -> 2", raised[0]["detail"])
+        self.assertIn("added ui-kit/no-descendant-has (count 1)", raised[1]["detail"])
+
+        pruned = friction_journal.lint_findings(LINT_BASELINE_DIFF_PRUNE, self.app, self.config_data(),
+                                                session="s-prune", source="test")
+        self.assertEqual(pruned, [])
+
+    def test_negative_fixtures_zero_new_unrelated_linter_and_own_repo_worktree(self):
+        # 0 new findings
+        self.assertEqual(
+            friction_journal.lint_findings("ui-kit-lint: 0 new, 10 accepted by the baseline.\n",
+                                           self.app, self.config_data(), source="test"),
+            [],
+        )
+        # Unrelated linter rule outside any configured package banner
+        unrelated = "  src/app.ts:4:1  eslint/no-unused-vars\n    'x' is defined but never used.\n"
+        self.assertEqual(
+            friction_journal.lint_findings(unrelated, self.app, self.config_data(), source="test"),
+            [],
+        )
+        # Own repo and deleted own-repo worktree are excluded
+        self.assertEqual(
+            friction_journal.lint_findings(LINT_RATCHET_OUTPUT, self.kit_repo, self.config_data(), source="test"),
+            [],
+        )
+        deleted_wt = self.home / "uk-42-lint-audit.scratch"
+        self.assertEqual(
+            friction_journal.lint_findings(LINT_RATCHET_OUTPUT, deleted_wt, self.config_data(), source="test"),
+            [],
+        )
+
+    def test_hook_and_scanner_capture_and_deduplicate_lint_findings(self):
+        payload = {
+            "hook_event_name": "PostToolUse", "tool_name": "Bash", "session_id": "sess-lint",
+            "cwd": str(self.app), "tool_input": {"command": "bun run lint"},
+            "tool_response": {"stdout": LINT_RATCHET_OUTPUT, "stderr": ""},
+        }
+        done = subprocess.run([sys.executable, str(HOOKS / "friction_hook.py")],
+                              input=json.dumps(payload), capture_output=True, text=True, env=self.env, timeout=30)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+        hook_events = self.events()
+        self.assertEqual(len(hook_events), 4)
+        self.assertEqual({e["kind"] for e in hook_events}, {"lint-finding"})
+
+        # Scanning a Claude transcript for the same session deduplicates against the hook events.
+        claude = self.tmp / "claude"
+        (claude / "app").mkdir(parents=True)
+        cfg = self.config_data()
+        cfg["sources"] = {"claude": str(claude), "codex": str(self.tmp / "codex"), "t3": str(self.tmp / "t3")}
+        (self.config / "friction.json").write_text(json.dumps(cfg))
+        (claude / "app" / "sess-lint.jsonl").write_text(json.dumps({
+            "type": "user", "timestamp": "2026-12-08T10:00:00Z", "cwd": str(self.app),
+            "message": {"role": "user", "content": [{"type": "tool_result", "content": LINT_RATCHET_OUTPUT}]},
+        }) + "\n")
+        self.run_friction("scan", "--quiet")
+        self.assertEqual(len(self.events()), 4, "scanner deduplicates lint findings already logged by hook")
+
+        # A fresh session's transcript records the lint findings via `mastack-scan`.
+        (claude / "app" / "sess-lint-2.jsonl").write_text(json.dumps({
+            "type": "user", "timestamp": "2026-12-08T10:05:00Z", "cwd": str(self.app),
+            "message": {"role": "user", "content": [{"type": "tool_result", "content": LINT_BASELINE_DIFF_RAISE}]},
+        }) + "\n")
+        self.run_friction("scan", "--quiet")
+        scan_events = [e for e in self.events() if e["session"] == "sess-lint-2"]
+        self.assertEqual(len(scan_events), 2)
+        self.assertEqual({e["source"] for e in scan_events}, {"mastack-scan"})
+        self.assertEqual({e["kind"] for e in scan_events}, {"lint-finding"})
+
+    def test_multi_hunk_baseline_diff_resets_file_and_supports_star_and_custom_lint_prefixes(self):
+        multi_hunk = """diff --git a/lint-baseline.json b/lint-baseline.json
+--- a/lint-baseline.json
++++ b/lint-baseline.json
+@@ -2,6 +2,6 @@
+   "findings": {
+     "src/first.tsx": {
+       "*": {
+-        "count": 1,
++        "count": 2,
+         "reason": "still needed"
+       }
+@@ -40,6 +40,6 @@
+       "ui-kit/no-descendant-has": {
+-        "count": 1,
++        "count": 3,
+         "reason": "orphaned hunk without file key"
+       }
+@@ -80,6 +80,10 @@
+     "src/third.tsx": {
++      "alt-prefix/no-raw-input": {
++        "count": 1,
++        "reason": "migration"
++      }
+     }
+"""
+        cfg = self.config_data()
+        cfg["packages"]["@acme/ui-kit"]["lint_prefixes"] = ["alt-prefix"]
+        found = friction_journal.lint_findings(multi_hunk, self.app, cfg, session="s-multi", source="test")
+        self.assertEqual([(e["package"], e["rule"], e["file"]) for e in found], [
+            ("@acme/ui-kit", "*", "src/first.tsx"),
+            ("@acme/ui-kit", "alt-prefix/no-raw-input", "src/third.tsx"),
+        ])
+
+        # Unexplained `*` baseline entry also parses.
+        unexplained_star = "lint-baseline.json: src/legacy.tsx * has no reason.\n"
+        found_star = friction_journal.lint_findings(unexplained_star, self.app, cfg, source="test")
+        self.assertEqual([(e["package"], e["rule"], e["file"]) for e in found_star], [
+            ("@acme/ui-kit", "*", "src/legacy.tsx"),
+        ])
+
+    def test_lint_parentheses_in_paths_and_sequential_multi_package_banners(self):
+        grid_repo = self.home / "grid-kit"
+        (grid_repo / ".git").mkdir(parents=True)
+        cfg = {
+            "scopes": ["@acme/"],
+            "packages": {
+                "@acme/ui-kit": {"repo": str(self.kit_repo), "aliases": ["UI Kit"]},
+                "@acme/grid-kit": {"repo": str(grid_repo), "aliases": ["Grid Kit"]},
+            },
+        }
+        multi_banner = """
+UI Kit lint findings beyond lint-baseline.json:
+
+src/app/(auth)/page.tsx  shadcn/no-raw-button
+  src/app/(auth)/page.tsx:8:3  shadcn/no-raw-button
+    Use Button from @acme/ui-kit.
+
+Fix them using the props or components each message names.
+lint-baseline.json: src/app/(auth)/page.tsx * has no reason.
+ui-kit-lint: 1 new, 2 accepted by the baseline.
+
+Grid Kit lint findings beyond lint-baseline.json:
+
+src/app/(dashboard)/table.tsx  shadcn/no-raw-table
+  src/app/(dashboard)/table.tsx:14:5  shadcn/no-raw-table
+    Use Grid from @acme/grid-kit.
+
+Fix them using the props or components each message names.
+lint-baseline.json: src/app/(dashboard)/table.tsx * has no reason.
+grid-kit-lint: 1 new, 0 accepted by the baseline.
+"""
+        found = friction_journal.lint_findings(multi_banner, self.app, cfg, session="s-banners", source="test")
+        self.assertEqual([(e["package"], e["rule"], e["file"]) for e in found], [
+            ("@acme/ui-kit", "shadcn/no-raw-button", "src/app/(auth)/page.tsx"),
+            ("@acme/grid-kit", "shadcn/no-raw-table", "src/app/(dashboard)/table.tsx"),
+            ("@acme/ui-kit", "*", "src/app/(auth)/page.tsx"),
+            ("@acme/grid-kit", "*", "src/app/(dashboard)/table.tsx"),
+        ])
 
 
 if __name__ == "__main__":

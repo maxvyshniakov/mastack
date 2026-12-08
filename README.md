@@ -296,8 +296,8 @@ are the author's; edit the table, not the skills, to use yours.
 
 `bin/install` registers Claude Code hooks in `~/.claude/settings.json`:
 `hooks/bash_guard.py` on `PreToolUse[Bash]`, `hooks/agent_role.py` on
-`PreToolUse[Agent]`, `hooks/friction_hook.py` on `PostToolUse[Bash]` (oversized
-Bash outputs plus TypeScript errors when `friction.json` exists), and
+`PreToolUse[Agent]`, `hooks/friction_hook.py` on `PostToolUse[Bash]` (oversized Bash outputs plus
+TypeScript errors and package lint findings when `friction.json` exists), and
 `hooks/lifecycle.py` for configured `lifecycle` events. `bash_guard.py` runs
 every check below in one process and imports a check only when the command holds
 the text it looks for. Each check is a standalone module and runs alone as a
@@ -428,28 +428,45 @@ new repo-kit format, copy that file and update the hash.
 ```json
 { "scopes": ["@scope/"],
   "packages": { "@scope/ui-kit": { "repo": "~/ui-kit", "aliases": ["UI Kit"],
+                                   "prefixes": ["uk"], "lint_prefixes": ["alt-prefix"],
                                    "types": ["~/ui-kit/dist/index.d.ts"] } } }
 ```
+
+Per-package keys in `friction.json`: `repo` (the package's own repository root,
+excluded from consumer friction along with its worktrees), `aliases` (prose and
+lint-banner names), `prefixes` / `worktree_prefixes` (extra short lane prefixes
+for deleted-worktree attribution beyond initials derived from multi-word repo
+names), `lint_prefixes` (extra lint rule prefixes mapped to the package beyond
+its short name), and `types` (`.d.ts` declaration files for component-name
+matching).
 
 - **As commands run (`PostToolUse`)**: `bin/install` registers
   `hooks/friction_hook.py` as a `PostToolUse` hook for Bash (unless `--skip
   hooks`). It logs `large-bash-output` events over 8K and, when `friction.json`
-  configures packages, TypeScript errors whose message names a module under a
-  scope or a type/component the erroring file imports from a configured package;
-  ordinary type errors and errors inside a package's own repository never count.
-  It never prints or blocks.
+  configures packages, `type-error` events (TypeScript errors naming a module
+  under a configured scope or an imported type/component) and `lint-finding`
+  events (package lint ratchet output, unexplained `lint-baseline.json`
+  entries, and unified diffs raising `lint-baseline.json` counts; note that
+  viewing historical `lint-baseline.json` diffs via `git show` or `git log -p`
+  can also match unified diff hunks). Ordinary type errors and errors inside a
+  package's own repository never count. It never prints or blocks.
 - **`/friction <text>`** (`skills/friction`) logs the owner's correction with
   the project and session.
 - **Ordinary sessions**: `bin/friction scan` reads new Claude Code transcripts,
   Codex sessions, and T3 Code / Antigravity `transcript.jsonl` files since its
-  last run, logs `type-error` and `large-bash-output` events, and indexes owner
-  messages into `$XDG_STATE_HOME/mastack/owner-turns.jsonl` (searched by
-  `blind-review` "Owner's decisions"). `--dry-run` prints them and writes
-  nothing.
-- **Report & producer health**: `bin/friction report` (`--json`) ranks package
+  last run, logs `type-error`, `lint-finding`, and `large-bash-output` events,
+  and indexes owner messages into `$XDG_STATE_HOME/mastack/owner-turns.jsonl`
+  (searched by `blind-review` "Owner's decisions"). `--dry-run` prints them and
+  writes nothing.
+- **Report, health & purge**: `bin/friction report` (`--json`) ranks package
   friction separately from `large-bash-output` tool noise and surfaces producer
-  health warnings (missing/malformed `friction.json`, missing `repo`/`.d.ts`
-  paths, or stale `last_scan`).
+  health warnings. `bin/friction health` (`--json`) checks `friction.json`,
+  missing or unset `repo` / `.d.ts` paths, stale `last_scan`, and packages whose
+  attributable events are 100% self-referential (excluding `project="unknown"`,
+  which is reported separately in `unattributable_events`). `bin/friction purge`
+  (`--dry-run`, `--package <pkg>`, `--include-unknown`) removes stale own-repo
+  events under an advisory file lock, writing a `0o600` `.bak-<ts>` backup
+  before atomically replacing the journal.
 - **Daily (macOS launchd)**: `bin/friction plist > ~/Library/LaunchAgents/com.mastack.friction-scan.plist`,
   then `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.mastack.friction-scan.plist`
   (remove with `launchctl bootout gui/$(id -u)/com.mastack.friction-scan`).

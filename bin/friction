@@ -3,6 +3,8 @@
 
     bin/friction init [--workspace DIR...] [--force] [--dry-run] [--quiet]
     bin/friction log [--package P] [--component C] [--kind K] [--session S] [--project P] TEXT...
+    bin/friction health [--json]
+    bin/friction purge [--dry-run] [--include-unknown] [--package P]
     bin/friction report [--package P] [--since YYYY-MM-DD] [--limit N] [--include-tool-noise] [--json]
     bin/friction scan [--dry-run] [--quiet] [--all] [--since YYYY-MM-DD]
     bin/friction plist [--interval SECONDS]
@@ -22,6 +24,7 @@ scan    Reads the Claude Code transcripts (`sources.claude`, default ~/.claude/p
         (`sources.t3`, default ~/.t3/userdata/providers) from where the last run stopped, and appends:
         - type-error: a TypeScript error in a tool's output that is about a configured package (the hook's rule);
           skipped when the hook already logged it for that session or when working inside the package's own repo;
+        - lint-finding: a configured package's lint finding or lint-baseline.json count increase in tool output;
         - large-bash-output: a shell tool output exceeding 8,000 characters, naming the command;
         - owner-turns.jsonl: human prompts indexed for downstream review/audit skills.
         The first run reads everything (--since limits it); --all ignores where the last run stopped; --dry-run
@@ -126,6 +129,10 @@ class Scanner:
         self.config, self.state, self.known, self.dry_run, self.since = config, state, known, dry_run, since
         self.events: list[dict] = []
         self.owner_turns: list[dict] = []
+        self._pkg_identities = fj._package_repo_identities(config)
+        self._own_repos, self._known_repos, self._repo_identities = fj._repo_identity_map(
+            config, identities=self._pkg_identities
+        )
 
     def emit(self, item: dict) -> None:
         key = (item.get("fingerprint"), item.get("session"))
@@ -137,8 +144,12 @@ class Scanner:
     # ---- the detectors, shared by all transcript formats ----------------------------------------------------
 
     def tool_output(self, ctx: dict, text: str, cwd, ts, command: str | None = None, size: int | None = None) -> None:
+        if cwd:
+            ctx["cwd"] = cwd
+        elif ctx.get("cwd"):
+            cwd = ctx["cwd"]
         if cwd and not ctx.get("repo"):
-            canon = fj._canonical_repo_root(cwd)
+            canon = fj._canonical_repo_root(cwd, known_repos=self._known_repos, repo_identities=self._repo_identities)
             if canon is not None:
                 ctx["repo"] = str(canon)
         if command is not None:
@@ -146,17 +157,26 @@ class Scanner:
                                          size=size)
             if large:
                 self.emit(large)
-        if "error TS" not in text:
-            return
-        try:
-            items = fj.type_errors(text, cwd, self.config, session=ctx["session"], source="mastack-scan", ts=ts,
-                                   repo_root=ctx.get("repo"))
-        except Exception as exc:
-            import hook_io
-            hook_io.log("guard.log", f"friction scan type_errors failed: {exc}")
-            return
-        for item in items:
-            self.emit(item)
+        if "error TS" in text:
+            try:
+                items = fj.type_errors(text, cwd, self.config, session=ctx["session"], source="mastack-scan", ts=ts,
+                                       repo_root=ctx.get("repo"), identities=self._pkg_identities)
+            except Exception as exc:
+                import hook_io
+                hook_io.log("guard.log", f"friction scan type_errors failed: {exc}")
+            else:
+                for item in items:
+                    self.emit(item)
+        if fj.has_lint_signal(text):
+            try:
+                items = fj.lint_findings(text, cwd, self.config, session=ctx["session"], source="mastack-scan", ts=ts,
+                                         repo_root=ctx.get("repo"), identities=self._pkg_identities)
+            except Exception as exc:
+                import hook_io
+                hook_io.log("guard.log", f"friction scan lint_findings failed: {exc}")
+            else:
+                for item in items:
+                    self.emit(item)
 
     def human(self, ctx: dict, raw: str, cwd, ts) -> None:
         text = human_text(raw)
@@ -682,7 +702,7 @@ def parse_since(value: str | None) -> str | None:
 STALE_SCAN_DAYS = 7
 
 
-def _report_health(*, now: datetime | None = None) -> dict:
+def _report_health(*, now: datetime | None = None, events: list[dict] | None = None) -> dict:
     cfg_path = fj.config_dir() / "friction.json"
     config_exists = cfg_path.is_file()
     malformed = False
@@ -712,7 +732,8 @@ def _report_health(*, now: datetime | None = None) -> dict:
 
     missing_types: list[str] = []
     missing_repos: list[str] = []
-    for spec in pkgs.values():
+    unset_repos: list[str] = []
+    for pkg_name, spec in pkgs.items():
         repo_entry = spec.get("repo")
         if isinstance(repo_entry, str) and repo_entry.strip():
             try:
@@ -721,6 +742,8 @@ def _report_health(*, now: datetime | None = None) -> dict:
                 repo_ok = False
             if not repo_ok and repo_entry not in missing_repos:
                 missing_repos.append(repo_entry)
+        else:
+            unset_repos.append(pkg_name)
         for entry in fj.types_of(spec):
             try:
                 exists = Path(entry).expanduser().is_file()
@@ -728,12 +751,39 @@ def _report_health(*, now: datetime | None = None) -> dict:
                 exists = False
             if not exists and entry not in missing_types:
                 missing_types.append(entry)
+    if unset_repos:
+        preview = ", ".join(unset_repos[:3]) + (" ..." if len(unset_repos) > 3 else "")
+        warnings.append(
+            f"{len(unset_repos)} configured package(s) have no `repo` key in friction.json ({preview}); "
+            "set `repo` or run `bin/friction init` so own-repo worktrees are excluded"
+        )
     if missing_repos:
         preview = ", ".join(missing_repos[:3]) + (" ..." if len(missing_repos) > 3 else "")
         warnings.append(f"{len(missing_repos)} configured repo path(s) missing on disk: {preview}")
     if missing_types:
         preview = ", ".join(missing_types[:3]) + (" ..." if len(missing_types) > 3 else "")
         warnings.append(f"{len(missing_types)} configured types file(s) missing on disk: {preview}")
+
+    all_events = fj.read() if events is None else events
+    identities = fj._package_repo_identities(config)
+    self_referential_packages: list[str] = []
+    unattributable_events: dict[str, int] = {}
+    for pkg_name in pkgs:
+        pkg_events = [
+            e for e in all_events
+            if isinstance(e, dict) and e.get("package") == pkg_name and not is_tool_noise(e)
+        ]
+        unknown_count = sum(1 for e in pkg_events if e.get("project") == "unknown")
+        if unknown_count:
+            unattributable_events[pkg_name] = unknown_count
+        attributable = [e for e in pkg_events if e.get("project") != "unknown"]
+        if attributable and all(fj.is_self_referential_event(e, config, identities=identities) for e in attributable):
+            self_referential_packages.append(pkg_name)
+            extra = f" (+{unknown_count} with project=unknown)" if unknown_count else ""
+            warnings.append(
+                f"100% of attributable events for {pkg_name} ({len(attributable)}/{len(attributable)}{extra}) are self-referential; "
+                "run `bin/friction purge --dry-run` to inspect and remove stale own-repo events"
+            )
 
     raw_last_scan = state.get("last_scan")
     last_scan = raw_last_scan if isinstance(raw_last_scan, str) and raw_last_scan.strip() else None
@@ -757,8 +807,118 @@ def _report_health(*, now: datetime | None = None) -> dict:
         "configured_packages": len(pkgs),
         "missing_types": missing_types,
         "missing_repos": missing_repos,
+        "unset_repos": unset_repos,
+        "self_referential_packages": self_referential_packages,
+        "unattributable_events": unattributable_events,
         "last_scan": last_scan,
     }
+
+
+def run_health(args) -> int:
+    health = _report_health()
+    if args.json:
+        print(json.dumps(health, indent=2))
+    else:
+        if health["ok"]:
+            print(f"friction health: ok ({health['configured_packages']} configured package(s))")
+        else:
+            print(f"friction health: {len(health['warnings'])} warning(s)")
+            for warning in health["warnings"]:
+                print(f"  - {warning}")
+    return 0
+
+
+def _split_raw_lines(raw_bytes: bytes) -> list[bytes]:
+    if not raw_bytes:
+        return []
+    parts = raw_bytes.split(b"\n")
+    lines: list[bytes] = []
+    for idx, part in enumerate(parts):
+        if idx < len(parts) - 1:
+            lines.append(part + b"\n")
+        elif part:
+            lines.append(part)
+    return lines
+
+
+def run_purge(args) -> int:
+    path = fj.journal_path()
+    if not path or not path.is_file():
+        print("friction purge: no journal file to clean")
+        return 0
+    config = fj.load_config()
+    pkgs = fj.packages(config)
+    identities = fj._package_repo_identities(config)
+
+    def partition(raw_bytes: bytes) -> tuple[list[bytes], list[dict]]:
+        kept: list[bytes] = []
+        removed_items: list[dict] = []
+        for raw_line in _split_raw_lines(raw_bytes):
+            try:
+                item = json.loads(raw_line.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError):
+                kept.append(raw_line)
+                continue
+            if not isinstance(item, dict) or item.get("v") != fj.SCHEMA:
+                kept.append(raw_line)
+                continue
+            if args.package and item.get("package") != args.package:
+                kept.append(raw_line)
+                continue
+            is_self = fj.is_self_referential_event(item, config, identities=identities)
+            is_unknown_pkg = (
+                args.include_unknown
+                and item.get("project") == "unknown"
+                and item.get("package") in pkgs
+                and not is_tool_noise(item)
+            )
+            if is_self or is_unknown_pkg:
+                removed_items.append(item)
+            else:
+                kept.append(raw_line)
+        return kept, removed_items
+
+    if args.dry_run:
+        kept_lines, removed = partition(path.read_bytes())
+        print(f"friction purge: would remove {len(removed)} event(s), keep {len(kept_lines)} [dry run: nothing written]")
+        counts: dict[tuple[str, str], int] = {}
+        for item in removed:
+            key = (str(item.get("package") or ""), str(item.get("project") or ""))
+            counts[key] = counts.get(key, 0) + 1
+        for (pkg, proj), count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
+            print(f"  {count:>4}  {pkg}  {proj}")
+        return 0
+
+    with fj.journal_lock(path):
+        if not path.is_file():
+            print("friction purge: no journal file to clean")
+            return 0
+        raw_bytes = path.read_bytes()
+        kept_lines, removed = partition(raw_bytes)
+        if removed:
+            ts_tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+            backup = path.with_name(f"{path.name}.bak-{ts_tag}")
+            backup_fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(backup_fd, "wb") as handle:
+                handle.write(raw_bytes)
+                handle.flush()
+                os.fsync(handle.fileno())
+            temporary = path.with_name(f".{path.name}.{os.getpid()}")
+            tmp_fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                with os.fdopen(tmp_fd, "wb") as handle:
+                    handle.write(b"".join(kept_lines))
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(temporary, path)
+            except Exception:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise
+    print(f"friction purge: removed {len(removed)} event(s), kept {len(kept_lines)}")
+    return 0
 
 
 def build_report(events: list[dict], *, package: str | None = None, since: str | None = None,
@@ -817,7 +977,7 @@ def build_report(events: list[dict], *, package: str | None = None, since: str |
         "truncated_groups": max(0, len(all_ranked) - len(ranking)),
         "ranking": ranking,
         "tool_noise": tool_noise,
-        "health": health if health is not None else _report_health(),
+        "health": health if health is not None else _report_health(events=events),
     }
 
 
@@ -1094,6 +1254,13 @@ def main() -> int:
     log.add_argument("--session")
     log.add_argument("--project")
     log.add_argument("text", nargs="*")
+    health = sub.add_parser("health", help="check friction config, scan freshness, and self-referential events")
+    health.add_argument("--json", action="store_true")
+    purge = sub.add_parser("purge", help="remove stale self-referential own-repo events from the friction journal")
+    purge.add_argument("--dry-run", action="store_true", help="show what would be removed without modifying the journal")
+    purge.add_argument("--include-unknown", action="store_true",
+                       help="also remove package events with project='unknown'")
+    purge.add_argument("--package", help="limit purge to one package")
     report = sub.add_parser("report", help="rank friction journal events (separates tool noise by default)")
     report.add_argument("--package")
     report.add_argument("--since")
@@ -1109,8 +1276,8 @@ def main() -> int:
     plist = sub.add_parser("plist", help="print the launchd agent")
     plist.add_argument("--interval", type=int, default=86400)
     args = parser.parse_args()
-    return {"init": run_init, "log": run_log, "report": run_report, "scan": run_scan,
-            "plist": run_plist}[args.command](args)
+    return {"init": run_init, "log": run_log, "health": run_health, "purge": run_purge,
+            "report": run_report, "scan": run_scan, "plist": run_plist}[args.command](args)
 
 
 if __name__ == "__main__":

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""PostToolUse hook for Bash: log package TypeScript errors and oversized Bash outputs to the friction journal.
+"""PostToolUse hook for Bash: log package TypeScript errors, lint findings, and oversized Bash outputs.
 
     hooks/friction_hook.py < hook.json
 
 When a Bash call's output holds a TypeScript error (TS2305, TS2322, TS2339, TS2724, ...) whose message names a
 module under a scope in `~/.config/mastack/friction.json`, or names a type or component the erroring file imports
 from such a package, it appends one `type-error` event per distinct error to the friction journal
-(hooks/friction_journal.py), with the session, the project and why it counted. An application's own type errors
-are never logged.
+(hooks/friction_journal.py), with the session, the project and why it counted. When output contains package lint
+ratchet findings, unexplained `lint-baseline.json` entries, or unified diffs increasing `lint-baseline.json` counts
+for a configured package, it appends `lint-finding` events. An application's own errors and errors inside a package's
+own repository never count.
 
 When a Bash call's output exceeds 8,000 characters (`friction_journal.LARGE_OUTPUT_THRESHOLD`), it also appends a
 `note` event (`rule="large-bash-output"`) naming the command so the worst offenders show up by name.
@@ -55,13 +57,25 @@ def main() -> int:
         if large:
             events.append(large)
         text = raw[-MAX_OUTPUT:]
+        config = None
+        identities = None
         if "error TS" in text:
             try:
                 config = friction_journal.load_config()
+                identities = friction_journal._package_repo_identities(config)
                 events.extend(friction_journal.type_errors(text, data.get("cwd"), config, session=data.get("session_id"),
-                                                           source="mastack-hook"))
+                                                           source="mastack-hook", identities=identities))
             except Exception as exc:
                 hook_io.log("guard.log", f"friction_hook type_errors failed: {exc}")
+        if friction_journal.has_lint_signal(text):
+            try:
+                if config is None:
+                    config = friction_journal.load_config()
+                    identities = friction_journal._package_repo_identities(config)
+                events.extend(friction_journal.lint_findings(text, data.get("cwd"), config, session=data.get("session_id"),
+                                                             source="mastack-hook", identities=identities))
+            except Exception as exc:
+                hook_io.log("guard.log", f"friction_hook lint_findings failed: {exc}")
         if events:
             friction_journal.append(events)
     except Exception:  # an observer never breaks the session

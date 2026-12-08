@@ -26,6 +26,12 @@
     with a linked check/guard seen to bite (else not reproduced or declined),
     and fixed `friction-audit`'s `lint-baseline.json` schema description to
     `{description, findings: {file: {rule: {count, reason}}}}`.
+- `bin/friction`, `hooks/friction_journal.py`, `hooks/friction_hook.py`:
+  - Fixed own-repo detection for deleted lane/scratch worktrees without
+    excluding live consumer repositories, added `friction health` warnings for
+    missing `repo` config or 100% self-referential events, added locked atomic
+    `friction purge` with backup, and added a `lint-finding` producer for
+    ratchet output and `lint-baseline.json` count increases.
 - Added `@tanstack/oracles` workflow guidance across `skills/blind-review`
   (including `references/reviewer-brief.md`), `skills/tdd`, `skills/orchestrate`
   (including `references/implementer.md`), `skills/test-audit`, and

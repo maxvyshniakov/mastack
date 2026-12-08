@@ -19,16 +19,20 @@ Which packages count comes from `$MASTACK_CONFIG/friction.json` (default `~/.con
         "@scope/ui-kit": {
           "repo": "~/ui-kit",                         package's own repository root (excluded from consumer friction)
           "aliases": ["UI Kit"],                      how people name it in prose (its last segment counts too)
+          "prefixes": ["uk"],                         optional extra lane/worktree prefixes (alias: `worktree_prefixes`)
+          "lint_prefixes": ["alt-prefix"],            optional extra lint rule prefixes for `lint-finding`
           "types": ["~/ui-kit/dist/index.d.ts"]       declaration files whose exports are its component names
         }
       }
     }
 
-Without the file, no package is configured, so package-specific events (type errors) are skipped;
+Without the file, no package is configured, so package-specific events (`type-error`, `lint-finding`) are skipped;
 tool-level notes such as `large-bash-output` still record unless `FRICTION_JOURNAL=off`.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 import os
@@ -193,7 +197,52 @@ def project_root(cwd) -> Path | None:
     return next((d for d in [start, *start.parents] if _exists(d / ".git")), None)
 
 
-def _canonical_repo_root(cwd, *, known_repos=()) -> Path | None:
+def _derived_prefixes(names: set[str], extra=()) -> set[str]:
+    """Short lane/worktree prefixes derived from multi-word repo/package names (e.g. `grid-kit` -> `gk`)."""
+    found: set[str] = set()
+    for name in names:
+        parts = [p for p in re.split(r"[-_]+", name.strip()) if p]
+        if len(parts) >= 2:
+            initials = "".join(p[0].lower() for p in parts)
+            if len(initials) >= 2:
+                found.add(initials)
+    if isinstance(extra, (list, tuple, set)):
+        for item in extra:
+            if isinstance(item, str) and len(item.strip()) >= 2:
+                found.add(item.strip().lower())
+    return found
+
+
+def _is_lane_shape(low: str, token: str) -> bool:
+    """Whether `low` matches an explicit worktree/lane naming shape rooted at `token`."""
+    esc = re.escape(token)
+    return bool(re.fullmatch(
+        rf"{esc}(?:"
+        r"-\d+[a-z]?(?:[-_.][a-z0-9._-]+)?"
+        r"|\d+[a-z]?[-_][a-z0-9._-]+"
+        r"|(?:[-_.][a-z0-9._-]*)?\.scratch"
+        r"|(?:[-_][a-z0-9._-]+)*-checkout-\d+"
+        r")",
+        low,
+    ))
+
+
+def _dirname_matches_identity(dirname: str, repo_names: set[str], prefixes: set[str]) -> bool:
+    """Whether a worktree/project directory name matches a package's exact repo name or explicit lane shape."""
+    low = dirname.strip().lower()
+    if not low or low == "unknown":
+        return False
+    for rname in repo_names:
+        if len(rname) >= 2 and (low == rname or _is_lane_shape(low, rname)):
+            return True
+    for pfx in prefixes:
+        if len(pfx) >= 2 and _is_lane_shape(low, pfx):
+            return True
+    return False
+
+
+def _canonical_repo_root(cwd, *, known_repos=(),
+                         repo_identities: dict[Path, tuple[set[str], set[str]]] | None = None) -> Path | None:
     """Resolved main repository root for `cwd` (unwrapping linked git worktrees, with deleted-worktree fallback)."""
     start = _normalize_path(cwd)
     if start is None:
@@ -229,39 +278,79 @@ def _canonical_repo_root(cwd, *, known_repos=()) -> Path | None:
         _RESOLVED_REPO_CACHE[str(root)] = canon
         return canon
 
-    if not _exists(start):
-        for candidate in [start, *start.parents]:
-            cached = _RESOLVED_REPO_CACHE.get(str(candidate))
-            if cached is not None:
-                return cached
-        posix = start.as_posix()
-        t3_match = re.search(r"/\.t3/worktrees/([^/]+)(?:/|$)", posix)
-        t3_name = t3_match.group(1) if t3_match else None
-        name_matches: list[Path] = []
-        for repo in known_repos:
-            if start == repo or repo in start.parents:
-                return repo
-            wt_dir = repo / ".git" / "worktrees"
+    for candidate in [start, *start.parents]:
+        cached = _RESOLVED_REPO_CACHE.get(str(candidate))
+        if cached is not None:
+            return cached
+    if not known_repos:
+        return None
+    posix = start.as_posix()
+    t3_match = re.search(r"/\.t3/worktrees/([^/]+)(?:/|$)", posix)
+    t3_name = t3_match.group(1).lower() if t3_match else None
+    claude_wt_match = re.search(r"/\.claude/worktrees/([^/]+)(?:/|$)", posix)
+    claude_wt_name = claude_wt_match.group(1) if claude_wt_match else None
+    claude_parent = _normalize_path(posix.split("/.claude/worktrees/", 1)[0]) if claude_wt_match else None
+
+    for repo in known_repos:
+        if start == repo or repo in start.parents:
+            return repo
+        if claude_parent is not None and (claude_parent == repo or repo in claude_parent.parents):
+            return repo
+        wt_dir = repo / ".git" / "worktrees"
+        try:
+            wt_entries = list(wt_dir.iterdir()) if wt_dir.is_dir() else []
+        except OSError:
+            wt_entries = []
+        for entry in wt_entries:
+            gitdir_file = entry / "gitdir"
+            if not _is_file(gitdir_file):
+                continue
             try:
-                wt_entries = list(wt_dir.iterdir()) if wt_dir.is_dir() else []
+                recorded = _normalize_path(gitdir_file.read_text(encoding="utf-8", errors="replace").strip())
             except OSError:
-                wt_entries = []
-            for entry in wt_entries:
-                gitdir_file = entry / "gitdir"
-                if not _is_file(gitdir_file):
-                    continue
-                try:
-                    recorded = _normalize_path(gitdir_file.read_text(encoding="utf-8", errors="replace").strip())
-                except OSError:
-                    recorded = None
-                if recorded is not None:
-                    wt_root = recorded.parent if recorded.name == ".git" else recorded
-                    if start == wt_root or wt_root in start.parents:
-                        return repo
-            if t3_name and repo.name == t3_name and _exists(repo):
-                name_matches.append(repo)
-        if len(name_matches) == 1:
-            return name_matches[0]
+                recorded = None
+            if recorded is not None:
+                wt_root = recorded.parent if recorded.name == ".git" else recorded
+                if start == wt_root or wt_root in start.parents:
+                    return repo
+
+    # Existing non-git directories are not deleted worktrees.
+    if _exists(start):
+        return None
+
+    if t3_match:
+        t3_matches = [repo for repo in known_repos if repo.name.lower() == t3_name]
+        return t3_matches[0] if len(t3_matches) == 1 else None
+
+    raw_identities: dict[Path, tuple[set[str], set[str]]] = {}
+    prefix_owners: dict[str, set[Path]] = {}
+    for repo in known_repos:
+        if repo_identities and repo in repo_identities:
+            names, prefixes = repo_identities[repo]
+        else:
+            names = {repo.name.lower()} if repo.name else set()
+            prefixes = _derived_prefixes(names)
+        raw_identities[repo] = (names, prefixes)
+        for pfx in prefixes:
+            prefix_owners.setdefault(pfx, set()).add(repo)
+    ambiguous = {pfx for pfx, owners in prefix_owners.items() if len(owners) > 1}
+
+    def identity_of(repo: Path) -> tuple[set[str], set[str]]:
+        names, prefixes = raw_identities[repo]
+        return names, prefixes - ambiguous
+
+    if claude_wt_match:
+        if claude_parent is not None and project_root(claude_parent) is not None:
+            return _canonical_repo_root(claude_parent)
+        wt_matches = [repo for repo in known_repos
+                      if _dirname_matches_identity(claude_wt_name, *identity_of(repo))]
+        return wt_matches[0] if len(wt_matches) == 1 else None
+
+    if start.name:
+        matches = [repo for repo in known_repos
+                   if _dirname_matches_identity(start.name, *identity_of(repo))]
+        if len(matches) == 1:
+            return matches[0]
     return None
 
 
@@ -391,6 +480,22 @@ def line(item: dict) -> str:
     return _json({**ready, "detail": _cut(ready["detail"], max(0, _units(ready["detail"]) - over))})
 
 
+@contextmanager
+def journal_lock(path: Path):
+    """Advisory exclusive lock on `<journal>.lock` so concurrent `append` and `purge` do not race."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lock_path = path.with_name(f"{path.name}.lock")
+    fd = os.open(lock_path, os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
 def append(events: list[dict], env=None) -> int:
     """Append valid events, one line each in one write; returns how many. Never raises: an event with problems is
     left out and logged to the hooks' guard.log, an unwritable journal is silent."""
@@ -407,14 +512,17 @@ def append(events: list[dict], env=None) -> int:
             good.append(item)
     if not good:
         return 0
-    lines = [line(item) + "\n" for item in good]
+    payload = "".join(line(item) + "\n" for item in good).encode("utf-8")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-        try:
-            os.write(fd, "".join(lines).encode("utf-8"))
-        finally:
-            os.close(fd)
+        with journal_lock(path):
+            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            try:
+                view = memoryview(payload)
+                written = 0
+                while written < len(view):
+                    written += os.write(fd, view[written:])
+            finally:
+                os.close(fd)
     except OSError:
         return 0
     return len(good)
@@ -508,8 +616,147 @@ def _package_repo_roots(config: dict) -> dict[str, set[Path]]:
     return roots
 
 
+def _package_repo_identities(config: dict) -> dict[str, tuple[set[Path], set[str], set[str]]]:
+    """Map each configured package to (repo_roots, repo_names, non_ambiguous_lane_prefixes)."""
+    roots_by_pkg = _package_repo_roots(config)
+    raw: dict[str, tuple[set[Path], set[str], set[str]]] = {}
+    prefix_owners: dict[str, set[object]] = {}
+    for pkg_name, spec in packages(config).items():
+        roots = roots_by_pkg.get(pkg_name, set())
+        short = pkg_name.split("/")[-1].lower()
+        names = {r.name.lower() for r in roots if r.name}
+        if short:
+            names.add(short)
+        extra = spec.get("prefixes") or spec.get("worktree_prefixes") or ()
+        prefixes = _derived_prefixes(names, extra)
+        raw[pkg_name] = (roots, names, prefixes)
+        owner: object = frozenset(roots) if roots else pkg_name
+        for pfx in prefixes:
+            prefix_owners.setdefault(pfx, set()).add(owner)
+    ambiguous = {pfx for pfx, owners in prefix_owners.items() if len(owners) > 1}
+    return {
+        pkg_name: (roots, names, prefixes - ambiguous)
+        for pkg_name, (roots, names, prefixes) in raw.items()
+    }
+
+
+def _repo_identity_map(
+    config: dict,
+    *,
+    identities: dict[str, tuple[set[Path], set[str], set[str]]] | None = None,
+) -> tuple[dict[str, set[Path]], set[Path], dict[Path, tuple[set[str], set[str]]]]:
+    """Return (own_repos_by_pkg, all_own_roots, repo_identities_by_root) for canonical repo resolution."""
+    identities = _package_repo_identities(config) if identities is None else identities
+    own_repos: dict[str, set[Path]] = {}
+    all_own: set[Path] = set()
+    by_root: dict[Path, tuple[set[str], set[str]]] = {}
+    for pkg_name, (roots, names, prefixes) in identities.items():
+        if roots:
+            own_repos[pkg_name] = roots
+            all_own.update(roots)
+            for repo in roots:
+                existing_names, existing_prefixes = by_root.get(repo, (set(), set()))
+                by_root[repo] = (existing_names | names, existing_prefixes | prefixes)
+    return own_repos, all_own, by_root
+
+
+def is_own_repo_project(
+    project_or_cwd,
+    package: str,
+    config: dict,
+    *,
+    identities: dict[str, tuple[set[Path], set[str], set[str]]] | None = None,
+) -> bool:
+    """Whether `project_or_cwd` (a path or recorded project name) belongs to `package`'s own repository or worktree."""
+    if not project_or_cwd or not package:
+        return False
+    identities = _package_repo_identities(config) if identities is None else identities
+    entry = identities.get(package)
+    if entry is None:
+        return False
+    repo_roots, repo_names, prefixes = entry
+    raw = os.fspath(project_or_cwd) if isinstance(project_or_cwd, Path) else str(project_or_cwd)
+    raw = raw.strip()
+    if not raw or raw == "unknown":
+        return False
+    if isinstance(project_or_cwd, Path) or "/" in raw or os.sep in raw:
+        start = _normalize_path(raw)
+        if start is None:
+            return False
+        live_root = project_root(start)
+        if live_root is not None:
+            canon = _canonical_repo_root(start)
+            if canon is not None and canon in repo_roots:
+                return True
+            if not repo_roots and canon is not None and canon.name.lower() in repo_names:
+                return True
+            return False
+        for repo in repo_roots:
+            if start == repo or repo in start.parents:
+                return True
+        # Existing non-git directories are not deleted worktrees.
+        if _exists(start):
+            return False
+        posix = start.as_posix()
+        t3_match = re.search(r"/\.t3/worktrees/([^/]+)(?:/|$)", posix)
+        if t3_match:
+            return t3_match.group(1).lower() in repo_names
+        claude_match = re.search(r"/\.claude/worktrees/([^/]+)(?:/|$)", posix)
+        if claude_match:
+            parent_before = _normalize_path(posix.split("/.claude/worktrees/", 1)[0])
+            if parent_before is not None:
+                if any(parent_before == r or r in parent_before.parents for r in repo_roots):
+                    return True
+                parent_canon = _canonical_repo_root(parent_before)
+                if parent_canon is not None:
+                    if repo_roots:
+                        return parent_canon in repo_roots
+                    return parent_canon.name.lower() in repo_names
+            return _dirname_matches_identity(claude_match.group(1), repo_names, prefixes)
+        return bool(start.name) and _dirname_matches_identity(start.name, repo_names, prefixes)
+    return _dirname_matches_identity(raw, repo_names, prefixes)
+
+
+def is_self_referential_event(
+    item: dict,
+    config: dict,
+    *,
+    identities: dict[str, tuple[set[Path], set[str], set[str]]] | None = None,
+) -> bool:
+    """Whether a recorded journal event is self-referential (event's project is its own package's repo/worktree)."""
+    if not isinstance(item, dict):
+        return False
+    pkg = item.get("package")
+    proj = item.get("project")
+    if not isinstance(pkg, str) or not isinstance(proj, str):
+        return False
+    identities = _package_repo_identities(config) if identities is None else identities
+    if pkg not in identities:
+        return False
+    return is_own_repo_project(proj, pkg, config, identities=identities)
+
+
+def _cwd_is_own_repo(
+    cwd,
+    cwd_repo: Path | None,
+    package: str,
+    config: dict,
+    own_repos: dict[str, set[Path]],
+    identities: dict[str, tuple[set[Path], set[str], set[str]]],
+) -> bool:
+    """Whether the command's directory belongs to `package`'s own repo (deleted-worktree heuristic only if unresolved)."""
+    if cwd_repo is not None:
+        pkg_roots = own_repos.get(package)
+        if pkg_roots:
+            return cwd_repo in pkg_roots
+        entry = identities.get(package)
+        return bool(entry and cwd_repo.name.lower() in entry[1])
+    return cwd is not None and is_own_repo_project(cwd, package, config, identities=identities)
+
+
 def type_errors(text: str, cwd, config: dict, *, session=None, source: str, ts: str | None = None,
-                read_files: bool = True, repo_root: str | Path | None = None) -> list[dict]:
+                read_files: bool = True, repo_root: str | Path | None = None,
+                identities: dict[str, tuple[set[Path], set[str], set[str]]] | None = None) -> list[dict]:
     """Events for the TypeScript errors in tool output that are about a configured package.
 
     An error counts when its message names a module under a configured scope, or names a type or component
@@ -519,10 +766,11 @@ def type_errors(text: str, cwd, config: dict, *, session=None, source: str, ts: 
     if "error TS" not in text or not scopes(config):
         return []
     text = ANSI.sub("", text)
-    own_repos = _package_repo_roots(config)
-    all_own = {r for s in own_repos.values() for r in s}
-    cwd_repo = (_canonical_repo_root(repo_root, known_repos=all_own) if repo_root is not None else None) \
-        or _canonical_repo_root(cwd, known_repos=all_own)
+    identities = _package_repo_identities(config) if identities is None else identities
+    own_repos, all_own, repo_identities = _repo_identity_map(config, identities=identities)
+    cwd_repo = (_canonical_repo_root(repo_root, known_repos=all_own, repo_identities=repo_identities)
+                if repo_root is not None else None) \
+        or _canonical_repo_root(cwd, known_repos=all_own, repo_identities=repo_identities)
     root = project_root(cwd)
     project = cwd_repo.name if cwd_repo is not None and cwd_repo.name else project_name(cwd)
     norm_cwd = _normalize_path(cwd)
@@ -554,7 +802,7 @@ def type_errors(text: str, cwd, config: dict, *, session=None, source: str, ts: 
                     break
         if not package:
             continue
-        if cwd_repo is not None and cwd_repo in own_repos.get(package, ()):
+        if _cwd_is_own_repo(cwd, cwd_repo, package, config, own_repos, identities):
             continue
         relative = file
         if root and Path(file).is_absolute():
@@ -569,6 +817,243 @@ def type_errors(text: str, cwd, config: dict, *, session=None, source: str, ts: 
         events.append(event(package=package, kind="type-error", project=project, source=source, ts=ts,
                             component=component, rule=code, detail=f"{code}: {full}", session=session, why=why,
                             file=relative, fp=key))
+    return events
+
+
+_LINT_LINE = re.compile(
+    r"^[ \t]{1,4}(?P<file>[^\s:'\"][^:'\"\r\n]*?):(?P<line>\d+):(?P<col>\d+)"
+    r"[ \t]{2,}(?P<rule>(?:[\w-]+/[\w-]+|\*))[ \t]*$",
+    re.M,
+)
+_LINT_BANNER = re.compile(r"^[ \t]*(?P<brand>[A-Za-z][A-Za-z0-9 _-]{1,40}?)\s+lint findings beyond\s+\S+:", re.M | re.I)
+_LINT_SUMMARY = re.compile(r"^(?P<tool>[a-z][a-z0-9_-]*)-lint:\s+(?P<new>\d+)\s+new,\s+\d+\s+accepted", re.M | re.I)
+_LINT_UNEXPLAINED = re.compile(
+    r"^(?P<baseline>\S*lint-baseline\.json):\s+(?P<file>\S+)\s+(?P<rule>(?:[\w-]+/[\w-]+|\*))\s+has no reason\.",
+    re.M,
+)
+_BASELINE_DIFF_HEADER = re.compile(r"^(?:diff --git .+lint-baseline\.json|\+\+\+ b/.*lint-baseline\.json)", re.M)
+_DIFF_KEY_LINE = re.compile(r'^(?P<sign>[ +])[ \t]*"(?P<key>[^"]+)"[ \t]*:[ \t]*\{')
+_DIFF_COUNT_LINE = re.compile(r'^(?P<sign>[+-])[ \t]*"count"[ \t]*:[ \t]*(?P<count>\d+)')
+
+
+def has_lint_signal(text: str) -> bool:
+    """Fast check whether tool output may contain package lint findings or lint-baseline.json count increases."""
+    return isinstance(text, str) and (
+        "lint-baseline.json" in text
+        or "lint findings beyond" in text
+        or "-lint:" in text
+        or bool(_LINT_LINE.search(text))
+    )
+
+
+def _lint_prefix_map(config: dict) -> dict[str, str]:
+    """Map lowercased lint rule prefix -> configured package name."""
+    mapping: dict[str, str] = {}
+    for pkg_name, spec in packages(config).items():
+        short = pkg_name.split("/")[-1].lower()
+        if short:
+            mapping[short] = pkg_name
+        extra = spec.get("lint_prefixes", [])
+        if isinstance(extra, list):
+            for pfx in extra:
+                if isinstance(pfx, str) and pfx.strip():
+                    mapping[pfx.strip().lower()] = pkg_name
+    return mapping
+
+
+def _banner_ranges(text: str, config: dict) -> tuple[list[tuple[int, int, str]], list[tuple[int, int, str]]]:
+    """Track `<Brand> lint findings beyond ...:` banners and `<tool>-lint:` summaries sequentially.
+
+    Returns (finding_ranges, section_ranges) as lists of `(start, end, package)`.
+    """
+    alias_lookup: dict[str, str] = {}
+    for alias, pkg in aliases(config).items():
+        alias_lookup[alias] = pkg
+        alias_lookup[re.sub(r"[\s_-]+", "-", alias)] = pkg
+
+    def lookup(name: str) -> str | None:
+        low = name.strip().lower()
+        return alias_lookup.get(low) or alias_lookup.get(re.sub(r"[\s_-]+", "-", low))
+
+    banners = list(_LINT_BANNER.finditer(text))
+    finding_ranges: list[tuple[int, int, str]] = []
+    section_ranges: list[tuple[int, int, str]] = []
+    for idx, banner in enumerate(banners):
+        pkg = lookup(banner.group("brand"))
+        start = banner.end()
+        next_start = banners[idx + 1].start() if idx + 1 < len(banners) else len(text)
+        footer = re.search(r"\n(?:Fix them using |[a-z][a-z0-9_-]*-lint:\s+\d+\s+new\b)", text[start:next_start], re.I)
+        findings_end = start + footer.start() if footer else next_start
+        if not pkg:
+            summary = _LINT_SUMMARY.search(text, start, next_start)
+            if summary:
+                pkg = lookup(summary.group("tool"))
+        if pkg:
+            finding_ranges.append((start, findings_end, pkg))
+            section_ranges.append((banner.start(), next_start, pkg))
+
+    # Summaries that appear outside any banner section still scope preceding unexplained lines.
+    prev_end = 0
+    for summary in _LINT_SUMMARY.finditer(text):
+        pos = summary.start()
+        if any(s <= pos < e for s, e, _ in section_ranges):
+            prev_end = summary.end()
+            continue
+        pkg = lookup(summary.group("tool"))
+        if pkg:
+            section_ranges.append((prev_end, summary.end(), pkg))
+        prev_end = summary.end()
+
+    return finding_ranges, section_ranges
+
+
+def lint_findings(text: str, cwd, config: dict, *, session=None, source: str, ts: str | None = None,
+                  repo_root: str | Path | None = None,
+                  identities: dict[str, tuple[set[Path], set[str], set[str]]] | None = None) -> list[dict]:
+    """Events for package lint findings (ratchet output and lint-baseline.json count increases) in tool output."""
+    configured_pkgs = packages(config)
+    if not has_lint_signal(text) or not configured_pkgs:
+        return []
+    text = ANSI.sub("", text)
+    identities = _package_repo_identities(config) if identities is None else identities
+    own_repos, all_own, repo_identities = _repo_identity_map(config, identities=identities)
+    cwd_repo = (_canonical_repo_root(repo_root, known_repos=all_own, repo_identities=repo_identities)
+                if repo_root is not None else None) \
+        or _canonical_repo_root(cwd, known_repos=all_own, repo_identities=repo_identities)
+    root = project_root(cwd)
+    project = cwd_repo.name if cwd_repo is not None and cwd_repo.name else project_name(cwd)
+    prefix_map = _lint_prefix_map(config)
+    finding_ranges, section_ranges = _banner_ranges(text, config)
+    single_pkg = next(iter(configured_pkgs)) if len(configured_pkgs) == 1 else None
+
+    def range_pkg(ranges: list[tuple[int, int, str]], pos: int) -> str | None:
+        for start, end, pkg in ranges:
+            if start <= pos < end:
+                return pkg
+        return None
+
+    def resolve_pkg(rule: str, pos: int = -1, *, use_sections: bool = False,
+                    allow_single_fallback: bool = False) -> str | None:
+        if "/" in rule:
+            prefix = rule.split("/", 1)[0].lower()
+            if prefix in prefix_map:
+                return prefix_map[prefix]
+        if pos >= 0:
+            found = range_pkg(section_ranges if use_sections else finding_ranges, pos)
+            if found:
+                return found
+        if allow_single_fallback and single_pkg is not None:
+            return single_pkg
+        return None
+
+    def is_own(pkg: str) -> bool:
+        return _cwd_is_own_repo(cwd, cwd_repo, pkg, config, own_repos, identities)
+
+    def rel_file(raw_file: str) -> str:
+        if root and Path(raw_file).is_absolute():
+            try:
+                return str(Path(raw_file).relative_to(root))
+            except ValueError:
+                return Path(raw_file).name
+        return raw_file
+
+    events: list[dict] = []
+    seen: set[str] = set()
+
+    # 1. Individual lint finding lines (`  file:line:col  rule` + indented message).
+    for match in _LINT_LINE.finditer(text):
+        rule = match.group("rule").strip()
+        pkg = resolve_pkg(rule, match.start())
+        if not pkg or is_own(pkg):
+            continue
+        file = rel_file(match.group("file").strip())
+        # Collect indented explanation lines immediately following the finding line.
+        msg_lines: list[str] = []
+        for tail_line in text[match.end():match.end() + 1200].splitlines()[1:]:
+            if not tail_line.strip():
+                break
+            if _LINT_LINE.match(tail_line):
+                break
+            if tail_line.startswith(("    ", "\t")):
+                msg_lines.append(tail_line.strip())
+            else:
+                break
+        msg = " ".join(msg_lines).strip()
+        detail = f"{rule}: {msg}" if msg else rule
+        why = f"lint output reported {rule} in {file}"
+        key = fingerprint(project, file, rule, re.sub(r"\d+", "N", msg or rule))
+        if key in seen:
+            continue
+        seen.add(key)
+        events.append(event(package=pkg, kind="lint-finding", project=project, source=source, ts=ts,
+                            component=None, rule=rule, detail=detail, session=session, why=why,
+                            file=file, fp=key))
+
+    # 2. Unexplained baseline entries (`lint-baseline.json: <file> <rule> has no reason.`).
+    for match in _LINT_UNEXPLAINED.finditer(text):
+        rule = match.group("rule").strip()
+        pkg = resolve_pkg(rule, match.start(), use_sections=True, allow_single_fallback=True)
+        if not pkg or is_own(pkg):
+            continue
+        file = rel_file(match.group("file").strip())
+        detail = f"{rule}: baseline entry has no reason"
+        why = f"lint-baseline.json entry for {rule} in {file} has no reason"
+        key = fingerprint(project, file, rule, "baseline-unexplained")
+        if key in seen:
+            continue
+        seen.add(key)
+        events.append(event(package=pkg, kind="lint-finding", project=project, source=source, ts=ts,
+                            component=None, rule=rule, detail=detail, session=session, why=why,
+                            file=file, fp=key))
+
+    # 3. Unified diff sections showing new or increased `lint-baseline.json` counts.
+    if _BASELINE_DIFF_HEADER.search(text):
+        sections = re.split(r"(?=^diff --git )", text, flags=re.M)
+        for section in sections:
+            if not _BASELINE_DIFF_HEADER.search(section):
+                continue
+            current_file: str | None = None
+            current_rule: str | None = None
+            removed_counts: dict[tuple[str, str], int] = {}
+            for diff_line in section.splitlines():
+                if diff_line.startswith("@@"):
+                    current_file = None
+                    current_rule = None
+                    continue
+                key_m = _DIFF_KEY_LINE.match(diff_line)
+                if key_m:
+                    k = key_m.group("key").strip()
+                    if k == "findings":
+                        continue
+                    if k == "*" or re.fullmatch(r"[\w-]+/[\w-]+", k):
+                        current_rule = k
+                    elif "/" in k or "." in k:
+                        current_file = k
+                        current_rule = None
+                    continue
+                cnt_m = _DIFF_COUNT_LINE.match(diff_line)
+                if cnt_m and current_file and current_rule:
+                    val = int(cnt_m.group("count"))
+                    pair = (current_file, current_rule)
+                    if cnt_m.group("sign") == "-":
+                        removed_counts[pair] = val
+                    else:
+                        old_val = removed_counts.pop(pair, 0)
+                        if val > old_val:
+                            pkg = resolve_pkg(current_rule, allow_single_fallback=True)
+                            if not pkg or is_own(pkg):
+                                continue
+                            file = rel_file(current_file)
+                            detail = (f"lint-baseline.json count raised {old_val} -> {val} for {current_rule}"
+                                      if old_val else f"lint-baseline.json added {current_rule} (count {val})")
+                            why = f"lint-baseline.json increased accepted count for {current_rule} in {file}"
+                            key = fingerprint(project, file, current_rule, f"baseline:{old_val}->{val}")
+                            if key in seen:
+                                continue
+                            seen.add(key)
+                            events.append(event(package=pkg, kind="lint-finding", project=project, source=source, ts=ts,
+                                                component=None, rule=current_rule, detail=detail, session=session,
+                                                why=why, file=file, fp=key))
     return events
 
 
