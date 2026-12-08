@@ -102,10 +102,13 @@ them.
 
 ## `docs/agents/domain.md`
 
+Pointer map to the project's domain docs (`domain.md` links to the glossary; it
+does not hold the glossary terms itself).
+
 ```markdown
 # Domain
-- Glossary: `<path>` (one per context, or a map of contexts).
-- ADRs: `<dir>`, numbered `0001-slug.md`.
+- Glossary: `<path>` (default `GLOSSARY.md` at the repo root, or a map of contexts).
+- ADRs: `<dir>` (default `docs/adr/`), numbered `0001-slug.md`.
 - Compatibility policy, if the project has one.
 - Research notes: `<dir>`, one cited file per question.
 ```

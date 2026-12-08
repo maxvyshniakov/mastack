@@ -43,8 +43,11 @@ to the glossary.
 ## Write it down as you go
 
 - **Terms.** Add precise meanings for fuzzy or overloaded words to the glossary
-  in `docs/agents/domain.md` at once — definitions only, no implementation detail.
-- **ADRs.** Offer one only for a hard-to-reverse, non-obvious trade-off; one
+  file pointed to by `docs/agents/domain.md` (default `GLOSSARY.md` at the repo
+  root, linked from `docs/agents/domain.md`; `domain.md` is a pointer map, not
+  the glossary itself) at once — definitions only, no implementation detail.
+- **ADRs.** Offer one only for a hard-to-reverse, non-obvious trade-off in the
+  ADR directory pointed to by `docs/agents/domain.md` (default `docs/adr/`); one
   paragraph (context, decision, why) is enough.
 
 No repository to write into: track agreed terms and decisions in the
