@@ -26,8 +26,9 @@ Start with the **friction journal**, then inspect the rest with a read-only
   alongside conclusions.
   Include coworkers' `repo-kit friction export` bundles. Follow each event's
   `why`, file and session into transcripts only where needed.
-- **Lint baselines**: structured entries (`category`, `component`, `remove`)
-  count missing APIs and unclear docs.
+- **Lint baselines** (`lint-baseline.json`): structured entries
+  (`{description, findings: {file: {rule: {count, reason}}}}`) count missing
+  APIs and unclear docs.
 - **Agent transcripts** touching the package: ignored lint messages, added
   suppressions, questions asked, hand-rebuilt features, and user corrections.
 - **Consumer code**: overrides and `!important`, internal selectors, component

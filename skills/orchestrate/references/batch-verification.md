@@ -33,7 +33,9 @@ solely because it collected all results, keeping prerequisite blockage visible.
 
 Record outcome, commits (identifying local-only candidates), verification,
 remaining scope, and blockers per the project's tracker policy. Reconcile
-acceptance lists, dependencies, and the parent map; close only completed scope.
+acceptance lists, dependencies, and the parent map; close only completed scope
+(an `audit`-labeled ticket closes as fixed only with a linked check or guard
+seen to bite — see [retro](../../retro/SKILL.md#prove-it-bites)).
 Read back changed bodies, comments, states, and dependencies before marking
 synchronization complete — a successful write alone is insufficient, and local
 notes do not replace the tracker.

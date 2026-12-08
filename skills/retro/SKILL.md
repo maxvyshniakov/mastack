@@ -44,8 +44,10 @@ time was lost or a mistake was made, and what the agent believed at that moment.
 ## Prove it bites
 
 A new check counts only when it has been seen to fail on the original mistake
-and pass on the fix. Reproduce the mistake against the check before
-reporting it as done.
+and pass on the fix. Reproduce the mistake against the check before reporting
+it as done. An `audit`-labeled ticket closes as fixed only with a linked check
+or guard seen to bite; otherwise close as not reproduced or declined with the
+reason.
 
 ## Periodic / cross-session
 

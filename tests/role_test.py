@@ -61,10 +61,10 @@ class ResolveTests(RoleCase):
         expected = [
             ("implement", [], ("neon", "google", "medium", "thought_level")),
             ("implement", ["--exclude-family", "google"], ("opus", "anthropic", "medium", "effort")),
-            ("review", [], ("carbon", "google", "medium", "thought_level")),
-            ("review", ["--exclude-family", "google"], ("fable", "anthropic", "high", "effort")),
-            ("specify", [], ("carbon", "google", "medium", "thought_level")),
-            ("specify", ["--exclude-family", "google"], ("fable", "anthropic", "high", "effort")),
+            ("review", [], ("fable", "anthropic", "high", "effort")),
+            ("review", ["--exclude-family", "anthropic"], ("carbon", "google", "medium", "thought_level")),
+            ("specify", [], ("fable", "anthropic", "high", "effort")),
+            ("specify", ["--exclude-family", "anthropic"], ("carbon", "google", "medium", "thought_level")),
             ("scout", [], ("sonnet", "anthropic", "medium", "effort")),
             ("scout", ["--exclude-family", "anthropic"], ("flash", "google", "medium", "thought_level")),
         ]
@@ -78,27 +78,27 @@ class ResolveTests(RoleCase):
         ans_default = self.answer("review")
         self.assertEqual((ans_default["model"], ans_default["id"], ans_default["family"], ans_default["effort"],
                           ans_default["note"]),
-                         ("carbon", model_id("carbon"), "google", "medium", None))
+                         ("fable", model_id("fable"), "anthropic", "high", None))
+        self.assertEqual(ans_default["argv"]["review"],
+                         ["claude", "-p", "--model", model_id("fable"), "--effort", "high"])
 
-        proc = self.role("review", "--exclude-family", "google")
+        proc = self.role("review", "--exclude-family", "anthropic")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         out = proc.stdout
-        self.assertIn(model_id("fable"), out)
-        self.assertIn(f"claude -p --model {model_id('fable')} --effort high", out)
+        self.assertIn(model_id("carbon"), out)
+        self.assertIn(f'delegate_task: target.model="{model_id("carbon")}", target.options.thought_level="medium"', out)
 
-        ans_anth = self.answer("review", "--exclude-family", "google")
-        self.assertEqual((ans_anth["model"], ans_anth["id"], ans_anth["family"], ans_anth["effort"],
-                          ans_anth["note"]),
-                         ("fable", model_id("fable"), "anthropic", "high", None))
-        self.assertEqual(ans_anth["argv"]["review"],
-                         ["claude", "-p", "--model", model_id("fable"), "--effort", "high"])
+        ans_google = self.answer("review", "--exclude-family", "anthropic")
+        self.assertEqual((ans_google["model"], ans_google["id"], ans_google["family"], ans_google["effort"],
+                          ans_google["note"]),
+                         ("carbon", model_id("carbon"), "google", "medium", None))
 
     def test_pair_resolves_two_distinct_models_and_exits_1_when_only_one_remains(self):
         pair = self.answer("specify", "--pair")
         self.assertEqual((pair["primary"]["model"], pair["primary"]["effort"], pair["primary"]["family"]),
-                         ("carbon", "medium", "google"))
-        self.assertEqual((pair["partner"]["model"], pair["partner"]["effort"], pair["partner"]["family"]),
                          ("fable", "high", "anthropic"))
+        self.assertEqual((pair["partner"]["model"], pair["partner"]["effort"], pair["partner"]["family"]),
+                         ("carbon", "medium", "google"))
         self.assertEqual(pair["skipped"], [])
         self.assertEqual(pair["quotas"], {})
         self.assertNotIn("error", pair)
@@ -106,12 +106,12 @@ class ResolveTests(RoleCase):
         proc_text = self.role("specify", "--pair")
         self.assertEqual(proc_text.returncode, 0, proc_text.stderr)
         self.assertIn("specify (pair):", proc_text.stdout)
-        self.assertIn("primary: carbon", proc_text.stdout)
-        self.assertIn("partner: fable", proc_text.stdout)
+        self.assertIn("primary: fable", proc_text.stdout)
+        self.assertIn("partner: carbon", proc_text.stdout)
 
         pair_t3 = self.answer("specify", "--pair", "--harness", "t3")
-        self.assertEqual(pair_t3["primary"]["launch"]["target"]["driverKind"], "antigravity")
-        self.assertEqual(pair_t3["partner"]["launch"]["target"]["driverKind"], "claudeAgent")
+        self.assertEqual(pair_t3["primary"]["launch"]["target"]["driverKind"], "claudeAgent")
+        self.assertEqual(pair_t3["partner"]["launch"]["target"]["driverKind"], "antigravity")
 
         pair_google = self.answer("specify", "--pair", "--family", "google")
         self.assertEqual((pair_google["primary"]["model"], pair_google["primary"]["family"]), ("carbon", "google"))
@@ -139,8 +139,8 @@ class ResolveTests(RoleCase):
         self.assertIn("no second model qualifies", proc_missing_text.stdout)
 
         rev_pair = self.answer("review", "--pair")
-        self.assertEqual((rev_pair["primary"]["model"], rev_pair["primary"]["family"]), ("carbon", "google"))
-        self.assertEqual((rev_pair["partner"]["model"], rev_pair["partner"]["family"]), ("fable", "anthropic"))
+        self.assertEqual((rev_pair["primary"]["model"], rev_pair["primary"]["family"]), ("fable", "anthropic"))
+        self.assertEqual((rev_pair["partner"]["model"], rev_pair["partner"]["family"]), ("carbon", "google"))
 
     def test_load_time_validation_enforces_active_families_and_forbid_models(self):
         bad_forbid = self.table(
@@ -239,10 +239,14 @@ class ResolveTests(RoleCase):
         self.assertEqual(t3["launch"]["target"]["driverKind"], "antigravity")
         self.assertIn("thought_level", t3["launch"]["target"]["options"])
 
-        claude = self.answer("review", "--harness", "claude")
-        self.assertEqual(claude["model"], "fable")
-        self.assertEqual(claude["launch"]["model"], "fable")
+        claude = self.answer("implement", "--harness", "claude")
+        self.assertEqual(claude["model"], "opus")
+        self.assertEqual(claude["launch"]["model"], "opus")
         self.assertTrue(any("requires delegate_task" in s["reason"] for s in claude["skipped"]))
+
+        claude_rev = self.answer("review", "--harness", "claude")
+        self.assertEqual(claude_rev["model"], "fable")
+        self.assertEqual(claude_rev["launch"]["model"], "fable")
 
         bad = self.role("--cooldown", "openai", "2h")
         self.assertEqual(bad.returncode, 2)

@@ -15,8 +15,8 @@ unless `MASTACK_ALLOW_CREDITS=1` is prefixed.
 | Role | First choice | Fallbacks | Why |
 |---|---|---|---|
 | implement | Neon, medium | Opus, medium; Argon, medium | Structural, architectural, UI, and regular code against a spec or ticket contract. |
-| review | Carbon, medium | Fable, high | Independent blind review of finished work (`forbid_models` blocks implementer/economy models). |
-| specify | Carbon, medium | Fable, high | Specs, pre-lane Specifier notes, interface design, critiques, audits, and mid-flight Advisor calls. |
+| review | Fable, high | Carbon, medium | Independent blind review of finished work (`forbid_models` blocks implementer/economy models). |
+| specify | Fable, high | Carbon, medium | Specs, pre-lane Specifier notes, interface design, critiques, audits, and mid-flight Advisor calls. |
 | scout | Sonnet, medium | Flash, medium; Argon, medium | Read-only repository mapping, call-site discovery, research, doc verification, and low-risk mechanical work (`forbid_models` blocks `opus`/`neon`/`fable`/`carbon`). |
 
 ## Rules behind the table
@@ -27,7 +27,7 @@ unless `MASTACK_ALLOW_CREDITS=1` is prefixed.
 - **Review uses a distinct judgment model, not vendor-family gymnastics.**
   Models from the same vendor (`carbon` vs `neon`, `fable` vs `opus`) have
   distinct training and strengths, so `review` picks directly from its judgment
-  choices (`carbon`, `fable`) and forbids implementer/economy models via
+  choices (`fable`, `carbon`) and forbids implementer/economy models via
   `forbid_models`.
 - **Review is bounded.** One review, one round of fixes, every finding marked
   fixed or rejected. A strong reviewer can find something forever; a second
@@ -44,14 +44,16 @@ unless `MASTACK_ALLOW_CREDITS=1` is prefixed.
   Give every delegated task the role's model explicitly.
 - **Effort is part of the choice.** Each provider names its reasoning option
   differently (`effort` for Claude, `thought_level` for Antigravity / Google).
-  All `carbon` roles (`review`, `specify`) use `medium` (`high` thinking
-  inflated session Carbon output/quota ~2x without proportionate defect-catch
-  gain); `fable` judgment roles run at `high`.
+  `fable` judgment roles (`review`, `specify`) run at `high`; `carbon` fallbacks
+  use `medium` (`high` thinking inflated session Carbon output/quota ~2x without
+  proportionate defect-catch gain).
 - **Cache windows and context budgets live in `[providers.<family>]`.** Skills
   and coordinators read `cache_ttl_minutes`, `subagent_cache_ttl_minutes`,
   `warm_idle_minutes`, `warm_context_tokens`, `reset_context_tokens`, and
   `max_turns_before_handoff` per active provider instead of assuming one
-  provider's TTL or compaction ceiling.
+  provider's TTL or compaction ceiling (`reset_context_tokens` and
+  `max_turns_before_handoff` govern subagent warm reuse only, never coordinator
+  handoffs or forced compaction).
 - **Machine-local role pins survive `mastack` updates.** Active model choices
   selected by the owner in a session persist outside Git in
   `~/.config/mastack/role-pins.json` (`MASTACK_ROLE_PINS`) via
@@ -64,7 +66,7 @@ unless `MASTACK_ALLOW_CREDITS=1` is prefixed.
 
 ## Judgment scout policy
 
-Judgment models (`carbon`, `fable`) follow a three-tier boundary for spawning
+Judgment models (`fable`, `carbon`) follow a three-tier boundary for spawning
 economy `scout` subagents (`sonnet`/`flash`, `0.1–0.2×`):
 
 - **Tier 1 — Single-lane `review` and mid-flight Advisor (`0` scouts):**
@@ -102,11 +104,12 @@ choice was skipped:
 
 ```
 $ bin/role review
-review: carbon (gemini-4-carbon, google), effort medium
-  delegate_task: target.model="gemini-4-carbon", target.options.thought_level="medium"
+review: fable (claude-fable-5-2, anthropic), effort high
+  run: claude -p --model claude-fable-5-2 --effort high
+  review: claude -p --model claude-fable-5-2 --effort high
 ```
 
-With `--exclude-family google`, it falls back to `fable` (`high`).
+With `--exclude-family anthropic`, it falls back to `carbon` (`medium`).
 
 For Council critiques or two-model panels, `--pair` resolves two distinct
 models in one call (exiting `1` if cooldowns or exclusions leave fewer than two
@@ -115,11 +118,11 @@ qualifying models):
 ```
 $ bin/role specify --pair
 specify (pair):
-  primary: carbon (gemini-4-carbon, google), effort medium
-    delegate_task: target.model="gemini-4-carbon", target.options.thought_level="medium"
-  partner: fable (claude-fable-5-2, anthropic), effort high
+  primary: fable (claude-fable-5-2, anthropic), effort high
     run: claude -p --model claude-fable-5-2 --effort high
     review: claude -p --model claude-fable-5-2 --effort high
+  partner: carbon (gemini-4-carbon, google), effort medium
+    delegate_task: target.model="gemini-4-carbon", target.options.thought_level="medium"
 ```
 
 Exit 1 when no choice (or second model for `--pair`) qualifies, 2 when the

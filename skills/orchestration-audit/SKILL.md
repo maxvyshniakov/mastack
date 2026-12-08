@@ -61,8 +61,10 @@ Answer each with tool numbers (never generalize from one session):
 1. **Cost per landed lane and trend.** Weighted units and raw tokens per landed
    lane by provider vs the prior week.
 2. **Context and turns by role.** Median/p90 context size and turns (coordinator
-   vs subagents); share over `[providers.<family>]` budgets in `models.toml`
-   (`reset_context_tokens` `150K`/`185K`, `max_turns_before_handoff` `80`).
+   vs subagents); grade **subagents only** against `[providers.<family>]`
+   warm-reuse ceilings in `models.toml` (`reset_context_tokens` `150K`/`185K`,
+   `max_turns_before_handoff` `80`) — never grade coordinators against turn/context
+   handoff or compaction ceilings.
 3. **Cache behavior and warm hit rate.** Cache-read ratio and miss causes (idle
    past `[providers.<family>]` TTL, oversized outputs, cold restarts); warm
    resume vs fresh fix-round cost.
@@ -93,7 +95,7 @@ Answer each with tool numbers (never generalize from one session):
 
 | Layer | Examples |
 |---|---|
-| Harness settings | Cache TTL, compaction threshold, default delegation options |
+| Harness settings | Cache TTL, compaction threshold (subagents), default delegation options |
 | Orchestrate & `models.toml` | Warm-vs-fresh rules, role/model/effort routing, `[pricing.*]` / `[providers.*]` |
 | Project checks | Splitting focused checks from the full lane check in `docs/agents/checks.md`, running `test-audit` |
 | Tools & hooks | `lanefather` stats/waits, `hooks/friction_hook.py` >8K journaling, `hooks/agent_role.py`, `tokenfather` attribution |

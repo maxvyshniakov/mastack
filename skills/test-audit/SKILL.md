@@ -81,6 +81,7 @@ Also list what is already done well, so a fix does not remove it.
   its first `write_file` (never `Overwrite: true` trim loops).
 
 Each finding is a hypothesis until its ticket reproduces it; tag audit-created
-tracker issues with the `audit` label (create the label if missing), and stamp
-today's ISO date (`YYYY-MM-DD`) under `"test-audit.<repo>"` in
+tracker issues with the `audit` label (create the label if missing) — `audit`
+tickets follow the close rule in [retro](../retro/SKILL.md#prove-it-bites).
+Stamp today's ISO date (`YYYY-MM-DD`) under `"test-audit.<repo>"` in
 `${XDG_STATE_HOME:-$HOME/.local/state}/mastack/audits.json`.

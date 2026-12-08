@@ -5,9 +5,7 @@ description: Use when asked to orchestrate, run implement-spec, or build several
 
 # Orchestrate
 
-A **lane** is a registered unit of work with **claims** for the paths it expects
-to change. Each implementer uses its own worktree; Slotfather leases machine
-capacity only for executions.
+A **lane** is a registered unit of work with path **claims** in its own worktree; Slotfather leases capacity only for executions.
 
 Read `docs/agents/orchestration.md` (lane tool, report labels, review policy,
 owner queue, brief additions). Report missing project files; never guess tool or
@@ -17,19 +15,24 @@ worktrees, branches, `gh`, and a notes file. Default worktree path when
 
 ## Plan
 
-1. Read the spec and tickets with their blockers. The **frontier** is open
-   tickets whose blockers are closed. Keep an
-   [accepted-requirement record](references/batch-verification.md#accepted-scope).
+1. Read the spec and tickets with blockers. The **frontier** is open tickets
+   with closed blockers. Keep an [accepted-requirement record](references/batch-verification.md#accepted-scope).
 2. Create an integration branch in its own worktree. Only you write to it, and
    only you move the main branches (via the promote tool if one exists).
-3. **Budget lanes.** Run fewer lanes when usage limits are low. Reuse a warm
-   agent only within `warm_idle_minutes` (`50m`), `<= reset_context_tokens`
-   (`150K` Anthropic, `185K` Google in `models.toml`), `< max_turns_before_handoff`
-   (`80`), and same-code scope; beyond either ceiling, commit WIP and start fresh.
-   Run the coordinator at `medium` and hand off between waves at `<= 80` turns
-   or `reset_context_tokens`. Sequence overlapping claims; land a prefactor
-   first. **Batch small tickets** into one lane whenever gate cost outweighs
-   edit size; keep separate parallel lanes for substantial independent work.
+3. **Budget lanes.** Run the coordinator at `medium`, run fewer lanes when usage
+   limits are low, and cap delegation bursts at **at most 5 per turn** to avoid
+   quota spikes. Reuse a warm **subagent** only within `warm_idle_minutes`
+   (`50m`), `<= reset_context_tokens` (`150K` Anthropic, `185K` Google in
+   `models.toml`), `< max_turns_before_handoff` (`80`), and same-code scope;
+   beyond either ceiling, commit WIP and start fresh. Turn/context ceilings
+   apply to subagents only — never impose a handoff ceiling or forced compaction
+   on the coordinator. Route code edits and failing build/lint/test debug loops
+   to implementer lanes (coordinators still run lane checks, the batch
+   gate/bisect, and trivial merge conflict resolution). Sequence overlapping
+   claims; land a prefactor first; multi-repo migrations run pilot repo → blind
+   review → fold findings into brief → fan out. **Batch small tickets** into one
+   lane when gate cost outweighs edit size; keep separate parallel lanes for
+   substantial independent work.
 
 ## Launch
 
@@ -63,22 +66,25 @@ updates keep them, and report active pins (`scripts/role --pins`):
 
 **Specifier / Advisor (read-only).** Run `scripts/role specify` (no file edits):
 - **Pre-lane Specifier (current wave only, live tree):** Skip for simple,
-  single-module, or already well-specified tickets. Run one subsystem per
-  Specifier only for under-specified current-wave tickets (never 2+ waves ahead)
-  spanning multiple layers or public/browser/a11y contracts. Pre-gather paths,
-  byte sizes, claims, and `/tmp` issue text; cap at `<= 20` tool calls and
-  outline-budget the first `write_file` to `<= 9 KB` (`target 6–9 KB, max 12 KB`;
-  never `Overwrite: true` trim loops — trim once via `edit_file` if needed; no
-  `update_steps`). Cover seams, invariants, verification, and done criteria.
+  single-module, or well-specified tickets. Write one focused note per
+  lane/subsystem only for under-specified current-wave tickets (never 2+ waves
+  ahead, never several lanes in one note) spanning multiple layers or
+  public/browser/a11y contracts. Pre-gather paths, byte sizes, claims, and
+  `/tmp` issue text; cap at `<= 20` tool calls and outline-budget the first
+  `write_file` to `<= 9 KB` (`target 6–9 KB, max 12 KB`; trim once via
+  `edit_file` if needed, never `Overwrite: true` loops; no `update_steps`).
+  Cover seams, invariants, boundary/failure-mode falsifiers (error paths,
+  teardown races, lifecycle/cache transitions, boundary inputs — not
+  line-by-line happy-path code), verification, and done criteria.
 - **Mid-flight Advisor:** Consult read-only when a lane hits a stubborn failure
   after one failed hypothesis or a non-obvious architectural trade-off, instead
   of brute-forcing trial edits. Output ≤1 page: root-cause or trade-off call,
   recommended direction, and the single check that settles it.
 
-**Long or remote commands.** Detach any remote/SSH or provisioning command
-expected to exceed ~5–10 minutes on the target host (`nohup <cmd> > /tmp/<job>.log 2>&1 < /dev/null &!`
-in zsh, or `&` in sh/bash) and check progress via `tail` / `pgrep -f` (harness
-turn limits ~15 min and SSH drops kill foreground commands mid-flight).
+**Long or remote commands.** Detach SSH/provisioning commands over ~5–10 min on
+the target host (`nohup <cmd> > /tmp/<job>.log 2>&1 < /dev/null &!` in zsh, `&`
+in sh/bash) and check via `tail`/`pgrep -f` (harness ~15 min limits and SSH
+drops kill foreground commands).
 
 ## Run
 
@@ -107,25 +113,23 @@ turn limits ~15 min and SSH drops kill foreground commands mid-flight).
    ```
 
 5. **Check and review before land.** On hand-back (committed tree, green focused
-   checks), start
-   [blind-review](../blind-review/SKILL.md#one-round-of-fixes) first when
-   Slotfather is busy or the diff is non-trivial (overlap `lanefather check`
-   only when idle or review-exempt — most substantial lanes take a fix round).
-   Pre-write `git diff <base>...HEAD` to `/tmp/review-<lane>.diff` and give the
-   reviewer only that diff path, `tip`/`tree` SHA, ticket text (no `gh`), file
-   sizes, enforced gates, standards,
-   [reviewer brief](../blind-review/references/reviewer-brief.md), and
-   `Least sure` places — never the lane report. Lanes touching oracle law files
-   (`*oracle*.test.*`) are never review-exempt; pass the repo's
+   checks), start [blind-review](../blind-review/SKILL.md#one-round-of-fixes)
+   first when Slotfather is busy or the diff is non-trivial (overlap
+   `lanefather check` only when idle or review-exempt — most substantial lanes
+   take a fix round). Pre-write `git diff <base>...HEAD` to
+   `/tmp/review-<lane>.diff` and give the reviewer only that diff path,
+   `tip`/`tree` SHA, ticket text (no `gh`), file sizes, enforced gates,
+   standards, [reviewer brief](../blind-review/references/reviewer-brief.md),
+   and `Least sure` places — never the lane report. Lanes touching oracle law
+   files (`*oracle*.test.*`) are never review-exempt; pass the repo's
    `oracles-review/SKILL.md` path when installed. Save the output (canonical
    `json` trailer) and run `lanefather review <id> --record <file> --reviewer
    <alias>` **before** committing fixes so `--mark <n> fixed:<sha>` advances
    past the reviewed commit (`--show --json` inspects without running a model).
    Triage on arrival before later lands, sending check failures and findings
    once to the same implementer if within step 3's warm window (else fresh with
-   findings and diff); it fixes, final check runs once, and you land. When
-   fixing small findings yourself, run local `lint` + touched unit test (<10s)
-   before `lanefather check`. Wait for notices; never poll `lanefather list`.
+   findings and diff); it fixes, final check runs once, and you land. Wait for
+   notices; never poll `lanefather list`.
 6. **Land** when the check is green and every finding is marked fixed or
    rejected:
    - Merge the latest integration tip into the lane **before** running the final
@@ -148,8 +152,7 @@ turn limits ~15 min and SSH drops kill foreground commands mid-flight).
      (reject findings as `fix round, not reviewed again (one review per lane)`;
      only a coordinator-verified P0 with a failing falsifier gets a fix via the
      fix-round path, with no further review).
-   - Run `lanefather done` as soon as the last finding is marked so worktrees do
-     not fill disk.
+   - Run `lanefather done` once the last finding is marked so worktrees don't fill disk.
 7. **Recompute the frontier** after every land and launch ready tickets.
 
 ## Batch
@@ -162,23 +165,19 @@ turn limits ~15 min and SSH drops kill foreground commands mid-flight).
    next wave** while ready tickets remain. Release branches, releases, guarded
    publishes, another project's tracker, and premature closes remain
    owner-authorized per `publishing.md` and [release](../release/SKILL.md).
-   Cross-cutting migrations use
-   [collect-all verification](references/batch-verification.md#cross-cutting-verification).
+   Cross-cutting migrations use [collect-all verification](references/batch-verification.md#cross-cutting-verification).
 9. **Questions.** Filter every implementer `Questions` item and reviewer lead
    through [Owner's decisions](../blind-review/SKILL.md#owners-decisions) —
    never copy reviewer `W*` leads mechanically into a questions list; record
    owner answers on the spec issue.
-10. **After a limit stop**, resume only agents one step from done; commit the
-    rest as WIP on their branch and restart fresh.
+10. **After a limit stop**, resume only agents one step from done; commit the rest as WIP on their branch and restart fresh.
 
 ## Finish
 
 Enter `Finish` only when the ready frontier is empty, remaining tickets are
-owner-blocked, the user stops, or step 3's handoff ceiling (`<= 80` turns /
-`reset_context_tokens`) is reached — not after one 3–5 lane batch. Reconcile
-tickets and accepted requirements with commits and checks,
-[read back tracker changes](references/batch-verification.md#tracker-readback),
-and clean up lanes and worktrees ([cleanup](../cleanup/SKILL.md)).
+owner-blocked, or the user stops — not after one 3–5 lane batch. Reconcile
+tickets and accepted requirements with commits and checks, [read back tracker
+changes](references/batch-verification.md#tracker-readback), and clean up lanes and worktrees ([cleanup](../cleanup/SKILL.md)).
 
 Route non-code report lines before the final report:
 - `Least sure`: to the lane's reviewer (step 5), else check yourself.

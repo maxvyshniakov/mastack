@@ -102,15 +102,15 @@ choices = [
 purpose = "independent blind review of finished work"
 forbid_models = ["opus", "neon", "sonnet", "flash"]
 choices = [
-  { model = "carbon", effort = "medium" },
   { model = "fable", effort = "high" },
+  { model = "carbon", effort = "medium" },
 ]
 
 [roles.specify]
 purpose = "specs, pre-lane Specifier notes, interface design, critiques, audits, and mid-flight Advisor calls"
 choices = [
-  { model = "carbon", effort = "medium" },
   { model = "fable", effort = "high" },
+  { model = "carbon", effort = "medium" },
 ]
 
 [roles.scout]

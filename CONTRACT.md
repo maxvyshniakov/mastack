@@ -97,7 +97,7 @@ them.
   what it ignores. When using `@tanstack/oracles`, name the installed
   `oracles-review/SKILL.md` path and law-protection policy.
 - Reviewer model, only when it differs from what `bin/role review` picks,
-  with the reason, e.g. "Fable high: Carbon has no access to this repository".
+  with the reason, e.g. "Carbon medium: Fable has no access to this repository".
 ```
 
 ## `docs/agents/domain.md`

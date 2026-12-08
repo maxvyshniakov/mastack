@@ -114,6 +114,31 @@ class GitGuardTests(HookCase):
             with self.subTest(allow=cmd):
                 self.assertIsNone(self.bash("git_guard.py", cmd, "{home}/app"))
 
+    def test_state_dir_worktree_targets_honor_configured_state_and_xdg_state_home(self):
+        # Configured MASTACK_HOOK_STATE/worktrees/<name> inside HOME is allowed; sibling subdirs are denied.
+        state = self.home / "custom-mastack-state"
+        self.env["MASTACK_HOOK_STATE"] = str(state)
+        self.assertIsNone(self.bash("git_guard.py", f"git worktree add --detach {state}/worktrees/release-1.0 HEAD", "{home}/app"))
+        self.assertIn("[worktree-location]",
+                      self.denied(self.bash("git_guard.py", f"git worktree add --detach {state}/other/release-1.0 HEAD", "{home}/app")))
+        # Custom XDG_STATE_HOME allows mastack/worktrees/<name> and lanefather/<project>/worktrees/<name>,
+        # and denies paths outside those worktrees subdirs or traversing out with ..
+        custom_xdg = self.home / "custom-state"
+        self.env["XDG_STATE_HOME"] = str(custom_xdg)
+        self.assertIsNone(self.bash("git_guard.py", f"git worktree add --detach {custom_xdg}/mastack/worktrees/release-1.0 HEAD", "{home}/app"))
+        self.assertIsNone(self.bash("git_guard.py", f"git worktree add --detach {custom_xdg}/lanefather/app/worktrees/release-1.0 HEAD", "{home}/app"))
+        for bad in (
+            f"{custom_xdg}/mastack/worktrees",
+            f"{custom_xdg}/mastack/worktrees/../../escape",
+            f"{custom_xdg}/lanefather/worktrees/release-1.0",
+            f"{custom_xdg}/lanefather/app/worktrees",
+            f"{custom_xdg}/lanefather/app/other/release-1.0",
+            f"{custom_xdg}/other-tool/worktrees/release-1.0",
+        ):
+            with self.subTest(deny=bad):
+                self.assertIn("[worktree-location]",
+                              self.denied(self.bash("git_guard.py", f"git worktree add --detach {bad} HEAD", "{home}/app")))
+
     def test_unreadable_or_empty_input_passes(self):
         self.assertFailsOpen("git_guard.py")
 

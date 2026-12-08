@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pathlib
 import re
+import sys
 import tomllib
 import unittest
 
@@ -159,6 +160,75 @@ class SkillLintTests(unittest.TestCase):
         if "--dangerously-skip-permissions" in (ROOT / "bin" / "eval").read_text():
             for doc in (ROOT / "SECURITY.md", ROOT / "evals" / "README.md"):
                 self.assertIn("--dangerously-skip-permissions", doc.read_text(), f"{doc.name} must disclose skip-permissions flag")
+
+    def test_orchestration_coordinator_scope_burst_cap_and_pilot_rule(self):
+        orch_text = (SKILLS_DIR / "orchestrate" / "SKILL.md").read_text()
+        orch_audit_text = (SKILLS_DIR / "orchestration-audit" / "SKILL.md").read_text()
+        models_md = (ROOT / "models.md").read_text()
+
+        # Coordinator effort, subagent-only ceilings, routing rule, burst cap, and multi-repo pilot rule.
+        self.assertRegex(orch_text, r"Run\s+the\s+coordinator\s+at\s+`medium`")
+        self.assertNotRegex(orch_text, r"hand\s+off\s+between\s+waves\s+at")
+        self.assertNotRegex(orch_text, r"step\s+3's\s+handoff\s+ceiling")
+        self.assertRegex(orch_text, r"subagents?\s+only")
+        self.assertRegex(orch_text, r"never\s+impose\s+a\s+handoff\s+ceiling")
+        self.assertRegex(orch_text, r"Route\s+code\s+edits\s+and\s+failing\s+build/lint/test\s+debug\s+loops\s+to\s+implementer\s+lanes")
+        self.assertRegex(orch_text, r"at\s+most\s+5\s+per\s+turn")
+        self.assertRegex(orch_text, r"pilot\s+repo\s+→\s+blind\s+review\s+→\s+fold\s+findings\s+into\s+brief\s+→\s+fan\s+out")
+
+        self.assertRegex(orch_audit_text, r"subagents?\s+only")
+        self.assertRegex(orch_audit_text, r"compaction\s+threshold\s+\(subagents\)")
+        self.assertRegex(models_md, r"subagent\s+warm\s+reuse\s+only")
+
+    def test_release_skill_checks_ci_and_worktree_allowed_by_git_guard(self):
+        release_text = (SKILLS_DIR / "release" / "SKILL.md").read_text()
+        self.assertRegex(
+            release_text,
+            r"every\s+check\s+`docs/agents/checks\.md`\s+maps\s+to\s+the\s+paths\s+in\s+the\s+release\s+diff\s+has\s+run\s+green",
+        )
+        self.assertRegex(release_text, r"green\s+post-release\s+`main`\s+CI")
+        self.assertRegex(release_text, r"<repo>/\.claude/worktrees/release-<version>")
+        self.assertRegex(release_text, r"lanefather/<project>/worktrees/")
+        self.assertRegex(release_text, r"mastack/worktrees/")
+        self.assertRegex(release_text, r"never\s+`/tmp`")
+
+        hooks_dir = str(ROOT / "hooks")
+        if hooks_dir not in sys.path:
+            sys.path.insert(0, hooks_dir)
+        import git_guard  # noqa: E402
+
+        home = pathlib.Path.home().resolve()
+        repo = str(home / "example-repo")
+        self.assertTrue(git_guard.allowed_worktree_target(f"{repo}/.claude/worktrees/release-1.0.0", repo))
+        self.assertTrue(
+            git_guard.allowed_worktree_target(str(home / ".local/state/mastack/worktrees/release-1.0.0"), repo)
+        )
+        self.assertTrue(
+            git_guard.allowed_worktree_target(
+                str(home / ".local/state/lanefather/example-repo/worktrees/release-1.0.0"), repo
+            )
+        )
+
+    def test_audit_close_rule_and_friction_lint_baseline_schema(self):
+        retro_text = (SKILLS_DIR / "retro" / "SKILL.md").read_text()
+        batch_text = (SKILLS_DIR / "orchestrate" / "references" / "batch-verification.md").read_text()
+        test_audit_text = (SKILLS_DIR / "test-audit" / "SKILL.md").read_text()
+        friction_audit_text = (SKILLS_DIR / "friction-audit" / "SKILL.md").read_text()
+
+        self.assertRegex(
+            retro_text,
+            r"`audit`-labeled\s+ticket\s+closes\s+as\s+fixed\s+only\s+with\s+a\s+linked\s+check\s+or\s+guard\s+seen\s+to\s+bite;\s+otherwise\s+close\s+as\s+not\s+reproduced\s+or\s+declined\s+with\s+the\s+reason",
+        )
+        self.assertRegex(
+            batch_text,
+            r"`audit`-labeled\s+ticket\s+closes\s+as\s+fixed\s+only\s+with\s+a\s+linked\s+check\s+or\s+guard\s+seen\s+to\s+bite",
+        )
+        self.assertRegex(test_audit_text, r"\.\./retro/SKILL\.md#prove-it-bites")
+        self.assertRegex(
+            friction_audit_text,
+            r"\{description,\s*findings:\s*\{file:\s*\{rule:\s*\{count,\s*reason\}\}\}\}",
+        )
+        self.assertNotIn("`category`, `component`, `remove`", friction_audit_text)
 
 
 if __name__ == "__main__":

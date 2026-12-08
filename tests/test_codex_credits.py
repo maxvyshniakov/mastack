@@ -62,10 +62,10 @@ class CodexCreditsTests(HookCase):
 
     @classmethod
     def expect(cls, test, case, reason):
-        carbon = cls.models["models"]["carbon"]["id"]
+        fable = cls.models["models"]["fable"]["id"]
         test.assertIn("codex-credits denied", reason)
         test.assertIn("retired", reason)
-        test.assertIn(f"`{ROOT / 'bin' / 'role'} review` picks carbon ({carbon}), effort medium", reason)
+        test.assertIn(f"`{ROOT / 'bin' / 'role'} review` picks fable ({fable}), effort high", reason)
         test.assertIn(f"`{ROOT / 'bin' / 'role'} <role>`", reason)
         test.assertIn("MASTACK_ALLOW_CREDITS=1", reason)
 

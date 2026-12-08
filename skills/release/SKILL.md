@@ -20,7 +20,8 @@ two branches cut the same number and rebase hides it as a changelog conflict.
    newest release. Never edit a released section.
 4. Decide from the facts before running anything: level (`patch`, `minor`,
    `major`), any `Breaking` entry, first publication, or visibility/access/Pages
-   changes.
+   changes. Never cut or tag until every check `docs/agents/checks.md` maps to
+   the paths in the release diff has run green on the commit being released.
    - **Standing permission** (`release_standing` in `docs/agents/hooks.json`,
      patch/minor only): once the release gate passed on the commit and every
      review is resolved, cut, push, and publish using the plain doc commands
@@ -44,8 +45,13 @@ one; never republish.
 
 ## Publish
 
-- From a clean detached worktree or clone at the pushed release commit SHA: local
-  WIP or untracked files in a working checkout must never reach the registry.
+- From a clean detached worktree or a separate clone at the pushed release
+  commit SHA: local WIP or untracked files in a working checkout must never
+  reach the registry. Honor `docs/agents/publishing.md` if it names a path;
+  otherwise default to `<repo>/.claude/worktrees/release-<version>` or the
+  tool's `state_dir` worktree (`${XDG_STATE_HOME:-$HOME/.local/state}/lanefather/<project>/worktrees/`
+  or `${XDG_STATE_HOME:-$HOME/.local/state}/mastack/worktrees/`), never `/tmp`
+  (which restarts wipe).
 - After CI on that commit is green, unless the publish command waits itself.
 - Verify by installing from the registry, not a local tarball; a registry can
   rewrite package metadata.
@@ -55,8 +61,10 @@ one; never republish.
 ## Downstream
 
 Run downstream dependency upgrades through the project's tool only with explicit
-owner approval or standing permission in `publishing.md`. If a downstream check
-fails, stop and ask; do not patch the dependent project on your own.
+owner approval or standing permission in `publishing.md`. Require green
+post-release `main` CI on the published repo before advancing to the next repo
+in a dependency chain. If a downstream check fails, stop and ask; do not patch
+the dependent project on your own.
 
 ## Report
 

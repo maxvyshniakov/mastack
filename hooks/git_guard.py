@@ -14,7 +14,7 @@ Denies the git shapes behind incidents of parallel agents on one machine (audit 
                    configured primary checkout (its .claude/worktrees lanes are fine)
   stash            bare stash, a stash without -m <tag>, implicit pop/apply/drop, clear
   worktree-location git worktree add whose target path is outside
-                   <repo>/.claude/worktrees/ and the session scratchpad (/tmp, $TMPDIR)
+                   <repo>/.claude/worktrees/, state_dir/worktrees, and the session scratchpad (/tmp, $TMPDIR)
 
 push-by-name applies in the configured primary checkouts and in every worktree of their repositories, found through
 `git rev-parse --git-common-dir`; shared-checkout applies to the primary checkouts themselves, not to their
@@ -58,9 +58,9 @@ SAFE = {
     "shared-checkout": "run it in your own worktree under {repo}/.claude/worktrees/, or set work aside with a WIP commit.",
     "stash": "make a WIP commit, or `git stash push -u -m <unique-tag>`, then `git stash apply <sha>` and drop "
              "your entry by its tag.",
-    "worktree-location": "put the worktree under {repo}/.claude/worktrees/<name> (or in the session scratchpad / "
-                         "$TMPDIR), and wrap it with `spawnfather own --kind worktree -- git worktree add ...` so it "
-                         "has an owner.",
+    "worktree-location": "put the worktree under {repo}/.claude/worktrees/<name>, the tool's state_dir worktrees "
+                         "directory, or the session scratchpad / $TMPDIR, and wrap it with `spawnfather own --kind "
+                         "worktree -- git worktree add ...` so it has an owner.",
 }
 
 
@@ -148,8 +148,26 @@ def scratch_roots() -> tuple[str, ...]:
     return tuple(dict.fromkeys(os.path.realpath(r).rstrip("/") for r in roots if r))
 
 
+def state_worktree_target(target: str) -> bool:
+    """Whether `target` is inside mastack's state_dir/worktrees/ or lanefather/<project>/worktrees/."""
+    mastack_state = os.path.realpath(str(hook_io.state_dir() / "worktrees")).rstrip("/")
+    if target.startswith(mastack_state + "/"):
+        return True
+    xdg_state = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    xdg_real = os.path.realpath(xdg_state).rstrip("/")
+    if target.startswith(f"{xdg_real}/mastack/worktrees/"):
+        return True
+    lanefather_root = f"{xdg_real}/lanefather"
+    if target.startswith(lanefather_root + "/"):
+        parts = target[len(lanefather_root) + 1:].split("/")
+        return len(parts) >= 3 and bool(parts[0]) and parts[1] == "worktrees" and bool(parts[2])
+    return False
+
+
 def allowed_worktree_target(target: str, repo: str | None) -> bool:
     if repo is not None and target.startswith(repo.rstrip("/") + "/.claude/worktrees/"):
+        return True
+    if state_worktree_target(target):
         return True
     home = os.path.realpath(os.path.expanduser("~")).rstrip("/")
     if target == home or target.startswith(home + "/"):

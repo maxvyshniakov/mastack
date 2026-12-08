@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- `models.toml`, `models.md`: flipped `[roles.review]` and `[roles.specify]`
+  default choice to `fable` (`effort = "high"`) with `carbon`
+  (`effort = "medium"`) as fallback.
+- `skills/orchestrate`, `skills/orchestration-audit`, `skills/release`,
+  `skills/retro`, `skills/test-audit`, `skills/friction-audit`:
+  - Scoped `max_turns_before_handoff` (`80`) and `reset_context_tokens`
+    (`150K`/`185K`) to subagent warm reuse only (removed coordinator handoff
+    and compaction ceilings and coordinator grading against them).
+  - Kept coordinators out of direct code/debug loops, capped delegation bursts
+    at at most 5 per turn, added the `pilot → blind review → fold findings into
+    brief → fan out` rule for multi-repo migrations, and tightened pre-lane
+    Specifier `note` guidance to one focused note per lane emphasizing
+    boundary/failure-mode falsifiers over happy-path recipes.
+  - Updated `release` to require every check `docs/agents/checks.md` maps to
+    the release diff to run green before cutting/tagging, require green
+    post-release `main` CI before advancing dependency chains, and default
+    release worktrees to `<repo>/.claude/worktrees/release-<version>` or
+    `state_dir` (`lanefather`/`mastack` `worktrees/`) instead of `/tmp`;
+    updated `hooks/git_guard.py` to allow those `state_dir` worktree paths.
+  - Required `audit`-labeled tickets in `retro` (cross-referenced from
+    `test-audit` and `orchestrate`'s tracker readback) to close as fixed only
+    with a linked check/guard seen to bite (else not reproduced or declined),
+    and fixed `friction-audit`'s `lint-baseline.json` schema description to
+    `{description, findings: {file: {rule: {count, reason}}}}`.
 - Added `@tanstack/oracles` workflow guidance across `skills/blind-review`
   (including `references/reviewer-brief.md`), `skills/tdd`, `skills/orchestrate`
   (including `references/implementer.md`), `skills/test-audit`, and
