@@ -106,6 +106,13 @@ choices = [
   { model = "carbon", effort = "medium" },
 ]
 
+[roles.ui-review]
+purpose = "persistent visual UI review of assembled screens across themes, widths, and overlays"
+choices = [
+  { model = "neon", effort = "high" },
+  { model = "opus", effort = "high" },
+]
+
 [roles.specify]
 purpose = "specs, pre-lane Specifier notes, interface design, critiques, audits, and mid-flight Advisor calls"
 choices = [

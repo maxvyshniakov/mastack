@@ -65,6 +65,8 @@ class AgentRoleTests(unittest.TestCase):
             ("advisor: mid-flight check", "Check architecture", model_id("fable"), "high"),
             ("scout: find callers of parse()", "List call sites", model_id("sonnet"), "medium"),
             ("Review lane beta", "Check diff", model_id("fable"), "high"),
+            ("ui-review: check Voice screen", "Inspect screenshots", model_id("opus"), "high"),
+            ("ui-critic: verify round 2", "Check fixes", model_id("opus"), "high"),
             ("implementer: fix-lane alpha", "Fix findings", model_id("opus"), "medium"),
         ]
         for description, prompt, expected_model, expected_effort in cases:

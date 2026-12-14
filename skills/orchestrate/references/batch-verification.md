@@ -29,6 +29,13 @@ confirm assembled fixes through the project's gate/stamp contract. Reuse a
 complete green run whose checked inputs are unchanged rather than rerunning it
 solely because it collected all results, keeping prerequisite blockage visible.
 
+## Visual UI review
+
+When a batch changes visible UI, run a persistent `ui-review` critic
+(`scripts/role ui-review`) on the assembled integration branch before promotion,
+following [ui-review.md](ui-review.md). Keep one critic thread across fix rounds
+within the batch so it tracks prior findings against updated screenshots.
+
 ## Tracker readback
 
 Record outcome, commits (identifying local-only candidates), verification,

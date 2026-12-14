@@ -63,6 +63,8 @@ class ResolveTests(RoleCase):
             ("implement", ["--exclude-family", "google"], ("opus", "anthropic", "medium", "effort")),
             ("review", [], ("fable", "anthropic", "high", "effort")),
             ("review", ["--exclude-family", "anthropic"], ("carbon", "google", "medium", "thought_level")),
+            ("ui-review", [], ("neon", "google", "high", "thought_level")),
+            ("ui-review", ["--exclude-family", "google"], ("opus", "anthropic", "high", "effort")),
             ("specify", [], ("fable", "anthropic", "high", "effort")),
             ("specify", ["--exclude-family", "anthropic"], ("carbon", "google", "medium", "thought_level")),
             ("scout", [], ("sonnet", "anthropic", "medium", "effort")),
@@ -212,10 +214,10 @@ class ResolveTests(RoleCase):
                 self.assertEqual(proc.returncode, 2)
                 self.assertIn("retired", proc.stderr)
 
-    def test_schema_is_1_and_has_exactly_four_roles_without_retired_fields(self):
+    def test_schema_is_1_and_has_expected_roles_without_retired_fields(self):
         self.assertEqual(TABLE["schema"], 1)
         self.assertEqual(TABLE["active_families"], ["anthropic", "google"])
-        self.assertEqual(set(TABLE["roles"]), {"implement", "review", "specify", "scout"})
+        self.assertEqual(set(TABLE["roles"]), {"implement", "review", "ui-review", "specify", "scout"})
         self.assertNotIn("sol", TABLE["models"])
         self.assertNotIn("codex", TABLE.get("cli", {}))
         self.assertNotIn("openai", TABLE.get("providers", {}))

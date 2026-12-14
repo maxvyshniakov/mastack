@@ -24,6 +24,8 @@ HOOK_TIMEOUT = 10  # seconds, as bin/install registers the hook
 ROLE_ALIASES = {
     "implementer": "implement",
     "reviewer": "review",
+    "ui-reviewer": "ui-review",
+    "ui-critic": "ui-review",
     "specifier": "specify",
     "advisor": "specify",
 }
