@@ -107,10 +107,11 @@ choices = [
 ]
 
 [roles.ui-review]
-purpose = "persistent visual UI review of assembled screens across themes, widths, and overlays"
+purpose = "visual, product, and design-system UI review of assembled screens across themes, widths, and interactive states"
 choices = [
-  { model = "neon", effort = "high" },
+  { model = "fable", effort = "high" },
   { model = "opus", effort = "high" },
+  { model = "carbon", effort = "high" },
 ]
 
 [roles.specify]

@@ -16,7 +16,7 @@ unless `MASTACK_ALLOW_CREDITS=1` is prefixed.
 |---|---|---|---|
 | implement | Neon, medium | Opus, medium; Argon, medium | Structural, architectural, UI, and regular code against a spec or ticket contract. |
 | review | Fable, high | Carbon, medium | Independent blind review of finished work (`forbid_models` blocks implementer/economy models). |
-| ui-review | Neon, high | Opus, high | Persistent visual UI critique of assembled screens across themes, widths, and overlays before promotion. |
+| ui-review | Fable, high | Opus, high; Carbon, high | Visual, product, and design-system UI critique of assembled screens across themes, widths, and interactive states before promotion. |
 | specify | Fable, high | Carbon, medium | Specs, pre-lane Specifier notes, interface design, critiques, audits, and mid-flight Advisor calls. |
 | scout | Sonnet, medium | Flash, medium; Argon, medium | Read-only repository mapping, call-site discovery, research, doc verification, and low-risk mechanical work (`forbid_models` blocks `opus`/`neon`/`fable`/`carbon`). |
 
