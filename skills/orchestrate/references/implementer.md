@@ -27,6 +27,9 @@ only after a command fails: every help or status call rereads your whole context
   browser script is wired into the repo's `verify:browser` gate steps first, and
   keep ungated structural contracts on a single hoisted file read (`css-file-read`
   counts read call sites, not `it()` blocks).
+- A lane that touches UI reads `docs/agents/ui-review.md` before the first edit
+  when the project has one: the owner's decisions there are requirements, and
+  the batch's UI critic blocks on them.
 - Unsettled product question: implement the ticket's default (or today's
   behavior for anything owner-visible) and report it under `Questions`.
 - Unasked refactor (`tdd`, "Where the code goes"): do the small one inside your

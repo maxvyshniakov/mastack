@@ -31,6 +31,12 @@ Start with the **friction journal**, then inspect the rest with a read-only
   APIs and unclear docs.
 - **Agent transcripts** touching the package: ignored lint messages, added
   suppressions, questions asked, hand-rebuilt features, and user corrections.
+- **UI decisions and reviews** (design systems): each consumer's
+  `docs/agents/ui-review.md` and the reports under
+  `${XDG_STATE_HOME:-$HOME/.local/state}/mastack/ui-review/<repo>/`. A decision broken
+  again after it was recorded, or the same finding in two consumers, is a class:
+  move it to lint, API or docs. Check the package's own docs first; agents copy
+  an example that shows the mistake.
 - **Consumer code**: overrides and `!important`, internal selectors, component
   wrappers, local copies, suppressions, unmarked `UPSTREAM(...)` workarounds,
   and dead legacy patterns that agents copy from nearby files.

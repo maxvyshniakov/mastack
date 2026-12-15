@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Added the `ui-review` skill: a fresh critic judges the running screens of a batch,
+  a named screen or a whole app. It reads the owner's decisions from the new
+  `docs/agents/ui-review.md`, drives the app itself, cannot approve with unseen key
+  states, and every finding ends as fixed, ticketed or rejected. Reports are kept
+  under `$XDG_STATE_HOME/mastack/ui-review/`.
+- `skills/orchestrate`: a batch with visible changes goes through `ui-review` on the
+  assembled tip before the gate and again after later UI changes; batches with new
+  screens used to ship on code review alone. UI implementers read the owner's
+  decisions first.
+- `skills/friction-audit`: reads UI decisions and `ui-review` reports; a decision
+  broken again after it was recorded moves to lint, API or docs.
+- `models.toml`, `models.md`: added the `ui-review` role (`fable`, then `opus`,
+  then `carbon`, all `high`).
 - `models.toml`, `models.md`: flipped `[roles.review]` and `[roles.specify]`
   default choice to `fable` (`effort = "high"`) with `carbon`
   (`effort = "medium"`) as fallback.

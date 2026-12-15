@@ -13,6 +13,7 @@ longer docs it summarises instead of copying them.
 | `docs/agents/domain.md` | `grill-me`, `to-spec`, `architecture`, `research` |
 | `docs/agents/issue-tracker.md` | `status`, `roadmap`, `to-spec`, `blind-review`, `orchestrate` |
 | `docs/agents/orchestration.md` | `orchestrate` |
+| `docs/agents/ui-review.md` (projects with a UI) | `ui-review`, `orchestrate` implementers, `friction-audit` |
 | `docs/agents/hooks.json` | the Bash hook's `unguarded_sequence` and `release_guard` checks |
 
 `AGENTS.md` stays the entry point and points at these files; it does not repeat
@@ -152,6 +153,23 @@ does not hold the glossary terms itself).
 ## Implementer brief
 - Project additions to the pack's implementer brief: receipts, paths lanes
   must not touch, the slot wrapper, anything a lane would otherwise get wrong.
+```
+
+## `docs/agents/ui-review.md`
+
+The owner's settled UI decisions, read by the UI critic before it looks at a
+screen. Each entry is a decision the owner actually made, with its reason and
+date; the critic's own preferences and rules the design system already documents
+stay out. Aim for under 40 entries: merge repeats into one broader rule.
+
+```markdown
+# UI decisions
+
+## Decisions
+- **<Rule>.** <Reason>. (<date of the owner's remark>)
+
+## Left to judgment
+- <Where the owner chose differently on purpose, so the critic does not turn it into a rule.>
 ```
 
 ## `docs/agents/hooks.json`

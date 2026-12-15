@@ -157,6 +157,11 @@ drops kill foreground commands).
 
 ## Batch
 
+**UI first.** If the batch diff changes anything a person sees (screens,
+styles, UI packages), run [ui-review](../ui-review/SKILL.md) on the
+assembled tip before the gate, and again on screens changed after it.
+Promote only a tip whose UI is `approved`; lane approvals do not count.
+
 8. **Gate once per batch** on the batch tip (not per lane); bisect red suites
    across merges. Move to the everyday branch only when green and all reviews
    are resolved; push small batches (3–5 lanes) per `docs/agents/publishing.md`

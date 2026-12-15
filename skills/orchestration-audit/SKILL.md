@@ -79,7 +79,8 @@ Answer each with tool numbers (never generalize from one session):
    100k output tokens, `by_model_effort` WU share (`high` vs `medium`), and
    rejected share by reviewer family and implementer model/effort; recurring
    `should have been caught by` promoted to checks; 1-in-5 post-hoc audit of
-   exempt lanes.
+   exempt lanes. For `ui-review`: batches with UI that skipped it, and owner
+   corrections to screens it had approved.
 8. **Parallelism bottleneck.** Machine-bound (slots, CPU/RAM) vs provider
    limit-bound.
 9. **Specifier cost & coverage vs review churn.** Read `lanefather stats --json`
