@@ -21,7 +21,10 @@ WKWebView separately from the Safari application.
 
 ## 3. Launch real engines, out of the owner's way
 
-- **Chromium**: Playwright headless. For 2× pixels at 60 fps (video, frame
+- **Chromium**: Playwright headless (prefer `chrome-headless-shell` on macOS
+  to avoid the macOS 27 `WindowServer` Mach port leak from repeated full Chrome
+  launches, keeping full `channel: "chromium"` only when a feature needs it).
+  For 2× pixels at 60 fps (video, frame
   timing), use a real Retina window instead (headless 2× caps at ~16 fps and
   DPR 1) with `--disable-backgrounding-occluded-windows --disable-renderer-backgrounding`,
   a verified no-activation launcher, and a focus guard.
