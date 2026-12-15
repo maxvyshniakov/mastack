@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `skills/orchestrate`, `skills/blind-review`, `skills/tdd`, `skills/debug`,
+  `skills/test-audit`, `CONTRACT.md`: oracle guidance now finds missing laws,
+  not only protects existing ones. Lanes that alter oracle-owned code report
+  `Oracle gaps`, a serious event-order bug brings a law or a ticket for one, the
+  test audit lists risky modules no law owns, and a full gate fails instead of
+  skipping suites whose database or service is missing. A lane had changed
+  owned code without running `oracle-gaps`, and neither its report nor the
+  review said so.
 - Added the `ui-review` skill: a fresh critic judges the running screens of a batch,
   a named screen or a whole app. It reads the owner's decisions from the new
   `docs/agents/ui-review.md`, drives the app itself, cannot approve with unseen key

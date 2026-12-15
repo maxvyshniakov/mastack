@@ -40,7 +40,11 @@ In repositories using `@tanstack/oracles`, oracle-owned modules run an
 oracle-first loop: confirm the failing law first (RED), fix production code
 without weakening adopted laws (GREEN), and run `oracle-gaps` through the
 project's slot wrapper (`docs/agents/checks.md`) when adding or changing owned
-behavior.
+behavior. Such repositories also grow their laws from bugs: when you fix data
+loss, duplication, a leak between users or wrong persisted state in code whose
+result depends on the order of events (state machine, transaction, sync, retry)
+and no law owns it, add the law with the fix, or file a ticket naming the law
+and the functions it must own. UI and plain code keep ordinary tests.
 
 ## Tests worth keeping
 

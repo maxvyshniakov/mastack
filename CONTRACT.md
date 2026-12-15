@@ -74,6 +74,9 @@ them.
 ## Full gate
 - The command, how long it takes, what it covers, when to run it (usually once,
   before the push, or only through the hook).
+- What it needs running (a database, a service) and the command that starts it.
+  The gate fails when one is missing; only a focused local run may skip those
+  suites, and it says so.
 
 ## Heavy checks
 - Which commands are heavy and the wrapper that takes a machine slot for them,
@@ -96,7 +99,9 @@ them.
 ## Review
 - Project rules the reviewer checks on top of the documented standards, and
   what it ignores. When using `@tanstack/oracles`, name the installed
-  `oracles-review/SKILL.md` path and law-protection policy.
+  `oracles-review/SKILL.md` path and law-protection policy, and list the
+  modules whose result depends on the order of events, each with its oracle
+  file or the ticket for its missing law.
 - Reviewer model, only when it differs from what `bin/role review` picks,
   with the reason, e.g. "Carbon medium: Fable has no access to this repository".
 ```

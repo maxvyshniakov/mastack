@@ -48,7 +48,16 @@ and omit them from the JSON trailer):
   `oracles-review/SKILL.md` (when present) and treat any weakening, narrowing,
   skipping, or unapproved change to an adopted oracle law or generator domain
   as a hard violation (`P0`/`P1`); refactoring owned production code under
-  unchanged passing oracles is fine.
+  unchanged passing oracles is fine. Owned code altered with no `oracle-gaps`
+  report in your packet, or a gap left in a changed function with neither a law
+  nor a ticket, is a `P2`.
+- **Missing law.** When the diff fixes a `P0`/`P1`-class bug in code whose
+  result depends on the order of events (state machine, transaction, sync,
+  retry) and the repo uses `@tanstack/oracles`, a fix with neither a law nor a
+  linked ticket for one is a `P2`.
+- **Silent skips.** A test the diff adds or edits that skips itself when a
+  database, service or tool is missing, while the full gate stays green without
+  it, is a `P2`.
 
 Then what was examined and found sound, and what was not examined. For risky,
 cross-cutting, or blast-radius reviews, state the one load-bearing safety fact

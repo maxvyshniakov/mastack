@@ -54,7 +54,9 @@ test that cannot fail.
 Name the defect class, not just this instance. Ask whether the triggering state
 is legitimate: if it should never exist, a guard, retry, or clamp hides the
 producer bug — fix the producer instead. Search for siblings in other paths and
-fix the class with a check or test that turns the next instance red.
+fix the class with a check or test that turns the next instance red. A bug that
+needs a particular order of events may owe an oracle law
+([tdd](../tdd/SKILL.md#the-loop)).
 
 ## 4. Close
 

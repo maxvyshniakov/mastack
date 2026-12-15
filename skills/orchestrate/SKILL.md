@@ -121,8 +121,9 @@ drops kill foreground commands).
    `tip`/`tree` SHA, ticket text (no `gh`), file sizes, enforced gates,
    standards, [reviewer brief](../blind-review/references/reviewer-brief.md),
    and `Least sure` places — never the lane report. Lanes touching oracle law
-   files (`*oracle*.test.*`) are never review-exempt; pass the repo's
-   `oracles-review/SKILL.md` path when installed. Save the output (canonical
+   files (`*oracle*.test.*`) are never review-exempt; pass the installed
+   `oracles-review/SKILL.md` path and the report's `Oracle gaps` line (missing on
+   oracle-owned code: back to the implementer first). Save the output (canonical
    `json` trailer) and run `lanefather review <id> --record <file> --reviewer
    <alias>` **before** committing fixes so `--mark <n> fixed:<sha>` advances
    past the reviewed commit (`--show --json` inspects without running a model).

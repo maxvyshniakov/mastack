@@ -41,8 +41,10 @@ only after a command fails: every help or status call rereads your whole context
   `Questions:` with the evidence and proposed change.
 - When changing a module owned by a `@tanstack/oracles` suite, keep adopted
   oracle laws intact (never weaken, narrow, or skip a law without explicit
-  owner approval) and run `oracle-gaps` through the project's slot wrapper when
-  altering owned behavior or oracle suites.
+  owner approval). When you alter a function in a suite's `owns` list, or the
+  suite itself, run `oracle-gaps` on that source file through the project's slot
+  wrapper before hand-back and report it under `Oracle gaps`; a surviving gap in
+  a function you changed gets a stronger law or a ticket.
 - For repetitive multi-site mechanical edits, prove one unit by hand, then
   write a rerunnable script or codemod and rerun it on that unit so the tool
   itself is reviewable.
@@ -114,7 +116,8 @@ without a ticket gets none of this; note it under `Questions`.
 Return at most 4000 characters to the orchestrator, ending with the footer below
 (`<orchestrate skill dir>/scripts/lane-receipt --base <integration branch> --claims <globs>`
 prints the mechanical git fields). Emit all 6 mandatory lines (plus `Screenshots` whenever
-the lane touches rendering/styles); **omit any other optional field with nothing
+the lane touches rendering/styles, and `Oracle gaps` whenever it alters
+oracle-owned code or an oracle suite); **omit any other optional field with nothing
 to report — never emit `: none` or `n/a` filler for omitted optional fields**:
 
 ```text
@@ -150,6 +153,9 @@ Optional fields (omit completely when empty):
 - `Screenshots:` `<light and dark paths> | n/a: <reason>` — **required** on any
   lane touching UI, layout, or styles (omit on non-UI lanes so missing pictures
   are never silent).
+- `Oracle gaps:` `<source file>: <gaps on the base> -> <gaps now>, <report path>
+  | not run: <reason>` — **required** when the lane alters a function in an
+  `owns` list or an oracle suite (omit otherwise).
 
 `New tests` traces gate time growth to the lane that added it. Append any
 project-specific report labels the orchestrator gave, one per line. Link logs

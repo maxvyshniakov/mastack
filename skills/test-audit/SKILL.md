@@ -58,9 +58,17 @@ Count each class with a search before reading the heaviest files; cite
   web UI examples, see [references/web-ui.md](references/web-ui.md).
 - **Oracle suites (`@tanstack/oracles`).** Keep fast property checks in the
   model-layer gate and mutation/gap scans (`oracle-gaps`) on-demand under a
-  machine slot (never in the commit gate). Flag weakened or skipped laws,
-  tautological generators, or unowned pure core logic; never recommend
-  weakening an adopted oracle law to cut gate time.
+  machine slot (never in the commit gate). Flag weakened or skipped laws and
+  tautological generators; never recommend weakening an adopted oracle law to
+  cut gate time. Then look for what no law owns: list the modules whose result
+  depends on the order of events (state machines, transactions, sync, import,
+  purge, auth and session changes), compare them with every `owns` list, and
+  report each unowned one with its bugs since the last audit. An `owns` entry
+  no production code calls counts as unowned. Name laws whose `oracle-gaps`
+  never ran or ran before the owned code last changed.
+- **Silent skips.** Suites that skip when a database, service or tool is
+  missing (`skipIf`, early returns, optional env vars) while the full gate sets
+  none of it up, so green proves nothing about them.
 
 Also list what is already done well, so a fix does not remove it.
 
