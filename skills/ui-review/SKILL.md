@@ -29,8 +29,8 @@ Nothing a person sees changed: skip, and say so in the report.
 ## Brief
 
 Run `<this skill's directory>/scripts/role ui-review` for the model and launch per
-[orchestrate Launch](../orchestrate/SKILL.md#launch). Start a fresh critic every
-round and give it:
+[orchestrate Launch](../orchestrate/SKILL.md#launch). Start a fresh critic for new
+scope and give it:
 
 1. [references/critic-brief.md](references/critic-brief.md) and the project's
    `docs/agents/ui-review.md` (the owner's decisions). If that file is missing, say
@@ -44,8 +44,6 @@ round and give it:
 6. The report path: `${XDG_STATE_HOME:-$HOME/.local/state}/mastack/ui-review/<repo>/<YYYY-MM-DD>-<scope>-r<round>.md`,
    with captures in a folder of the same name. `friction-audit` reads these later;
    `/tmp` loses them.
-7. On a later round, the path of the previous report. Pass the file rather than
-   your summary of it: a summary once dropped one of three P1s.
 
 Leave out what you expect it to find and which parts you think are fine.
 
@@ -55,7 +53,10 @@ Leave out what you expect it to find and which parts you think are fine.
   `fixed:<sha>`, `ticket:<link>` or `rejected:<reason>`. `P0`/`P1` introduced by the
   change are fixed, or the owner accepts them by name. A `P2` without an outcome
   is lost work.
-- **Another round** after fixing a `P0`/`P1`, until `approved`.
+- **Another round** after fixing a `P0`/`P1`, until `approved`. Send it to the same
+  critic: it checks its own findings and regressions from the fixes, and raises
+  nothing new on untouched screens. A fresh critic keeps finding new nits, so the
+  rounds never converge.
 - **Teach the next critic.** When the owner corrects a screen that passed review,
   or answers one of the critic's questions, add the decision with its date to the
   project's `docs/agents/ui-review.md` in the same session: one bullet with the
