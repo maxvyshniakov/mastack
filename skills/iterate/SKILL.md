@@ -1,14 +1,14 @@
 ---
 name: iterate
-description: Use for interactive, rapid multi-tweak sessions (UI polish, backend fixes, and owned-dependency tweaks in dialogue with the user) inside one live worktree with bounded checkpoints instead of parallel ticket lanes.
+description: Default day-to-day workflow for interactive coding, UI polish, backend fixes, and owned-dependency tweaks inside one live worktree with bounded review checkpoints.
 ---
 
 # Iterate
 
-Interactive co-driving mode: keep high speed across rapid tweaks to UI, backend,
-and owned packages without creating a new lane for every small change, while
-cutting bounded review checkpoints so a session never snowballs into an
-unreviewable diff.
+Default day-to-day workflow: work in one clean worktree with fast, coherent
+commits, cut bounded blind-review checkpoints so a session never snowballs into
+an unreviewable diff, then run one gate and promote. Reserve
+[orchestrate](../orchestrate/SKILL.md) for 3+ large independent tickets.
 
 ## Setup
 
@@ -31,15 +31,15 @@ unreviewable diff.
 - **Owned dependencies** (`docs/agents/domain.md` `## Owned dependencies`): fix
   package defects and missing primitives in the owning repository, never via
   consumer workarounds or private selector/CSS overrides.
-  - Open or reuse a branch/lane in the owning package repo (local checkout path
-    in `~/.config/mastack/friction.json` when present).
+  - Open or reuse a branch in the owning package repo (local checkout path in
+    `~/.config/mastack/friction.json` when present).
   - If `docs/agents/checks.md` documents a local source override
     (workspace/env-var link), use it while iterating and keep local paths out of
-    commits; otherwise batch related kit tweaks on the package branch.
+    commits; otherwise batch related tweaks on the package branch.
   - Before promoting the consumer checkpoint, finish the owning package's
-    checkpoint first (`lanefather check` / gate + [blind-review](../blind-review/SKILL.md)
-    recorded + publish/bump per `docs/agents/publishing.md`). Never ship an
-    unreviewed prerelease that the consumer pins.
+    checkpoint first (gate + [blind-review](../blind-review/SKILL.md) +
+    publish/bump per `docs/agents/publishing.md`). Never ship an unreviewed
+    prerelease that the consumer pins.
 - **Third-party dependencies**: isolate a minimal consumer workaround marked
   `UPSTREAM(owner/repo#N)` so iteration stays unblocked, and draft an upstream
   bug report or PR (ask the owner before posting externally).
@@ -52,13 +52,14 @@ the [blind-review unit](../blind-review/SKILL.md#set-up) (~20 files or ~1,500
 changed lines — do not let a session accumulate thousands of unreviewed lines):
 
 1. **Review.** Run [blind-review](../blind-review/SKILL.md) on `<base>...HEAD`
-   and record the findings JSON trailer against the checkpoint SHA
-   (`lanefather review --overall <sha> --since <base> --record <file> --reviewer <alias>`
-   when `lanefather` is configured). Fix valid findings (one round, root cause)
-   and mark every finding `fixed:` or `rejected:`.
+   via T3 `delegate_task` (with `outputSchema` when structured output is useful)
+   or `<this skill's directory>/scripts/role review`. Fix valid findings (one
+   round, root cause) and disposition each finding (`fixed:` or `rejected:`).
+   When a repository requires reviewed-tree stamps on promote, run
+   `lanefather stamp review` on the reviewed tip.
 2. **UI check.** If the checkpoint changed anything a person sees, run
    [ui-review](../ui-review/SKILL.md) on the assembled tip before the gate and
-   disposition every finding and Garden item (`fixed:`/`ticket:`/`rejected:`).
+   disposition every finding and follow-up (`fixed:`/`ticket:`/`rejected:`).
 3. **Verify.** Gate once on the final post-fix tip through the project's
    configured slot wrapper (`docs/agents/checks.md`) — or let the promote
    pre-push hook run it when `docs/agents/publishing.md` says not to run the

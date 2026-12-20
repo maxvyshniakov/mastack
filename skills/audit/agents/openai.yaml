@@ -1,0 +1,3 @@
+interface:
+  display_name: "Audit"
+  short_description: "Cost and speed audit across token burn, transcripts, and slow/flaky test suites"

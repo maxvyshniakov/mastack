@@ -122,13 +122,8 @@ class SkillLintTests(unittest.TestCase):
             with self.subTest(alias=alias):
                 self.assertIn(alias, models_md, f"model {alias!r} used in models.toml is missing from models.md")
 
-    def test_scout_policy_is_canonical_in_models_md_and_bounds_match_models_toml(self):
-        table = tomllib.loads((ROOT / "models.toml").read_text())
-        ctx_labels = sorted({f"{p['reset_context_tokens'] // 1000}K" for p in table["providers"].values()})
-        turn_caps = sorted({str(p["max_turns_before_handoff"]) for p in table["providers"].values()})
-
+    def test_scout_policy_is_canonical_in_models_md_and_zero_subagent_roles_are_bounded(self):
         models_md = (ROOT / "models.md").read_text()
-        self.assertEqual(len(re.findall(r"\bTier [123]\b", models_md)), len(re.findall(r"\bTier [123]\b", models_md)))
         self.assertGreaterEqual(len(set(re.findall(r"\bTier [123]\b", models_md))), 3, "models.md must define Tiers 1-3")
 
         tier_re = re.compile(r"\bTier [123]\b")
@@ -138,16 +133,6 @@ class SkillLintTests(unittest.TestCase):
                 f"{path.relative_to(ROOT)} duplicates Tier 1/2/3 taxonomy from models.md",
             )
 
-        # Provider warm-context and turn ceilings in briefs must stay synced with models.toml.
-        for rel in (
-            "orchestrate/SKILL.md",
-            "orchestrate/references/implementer.md",
-            "orchestration-audit/SKILL.md",
-        ):
-            text = (SKILLS_DIR / rel).read_text()
-            for label in (*ctx_labels, *turn_caps):
-                self.assertRegex(text, rf"\b{re.escape(label)}\b", f"{rel} drifted from models.toml ceiling {label}")
-
         # Zero-subagent roles state explicit 0-subagent/scout bound and depth <= 1.
         zero_subagent_re = re.compile(r"`?0`?\s+(?:child\s+|sub-)?(?:subagents?|scouts?)")
         for rel in ("blind-review/SKILL.md", "blind-review/references/reviewer-brief.md", "critique/SKILL.md"):
@@ -155,36 +140,21 @@ class SkillLintTests(unittest.TestCase):
             self.assertIsNotNone(zero_subagent_re.search(text), f"{rel} missing 0-subagent bound")
             self.assertRegex(text, r"depth\s*<=\s*1", f"{rel} missing depth <= 1")
 
-        # Wide-scout roles state exact 1-3 scouts, <= 15 calls, <= 2,500 chars, depth <= 1.
-        for rel in ("orchestrate/SKILL.md", "orchestration-audit/SKILL.md"):
-            text = (SKILLS_DIR / rel).read_text()
-            for pat in (r"1[–-]3", r"<=\s*15", r"2,500", r"depth\s*<=\s*1"):
-                self.assertRegex(text, pat, f"{rel} missing numeric scout bound {pat}")
-
-        # Reviewer brief keeps canonical JSON trailer schema without the removed Part 3 Markdown table.
-        rbrief = (SKILLS_DIR / "blind-review" / "references" / "reviewer-brief.md").read_text()
-        part3 = rbrief.split("## Part 3:", 1)[1].split("## Part 4:", 1)[0]
-        self.assertNotRegex(part3, r"(?m)^\|.*\|$", "Part 3 triage table should stay removed")
-        json_blocks = re.findall(r"```json\s*\n(\{.*?\})\s*\n```", rbrief, re.S)
-        self.assertEqual(len(json_blocks), 1, "reviewer-brief.md must carry exactly one fenced json trailer template")
-        for field in ("tip", "tree", "verdict", "findings", "falsifier"):
-            self.assertRegex(json_blocks[0], rf'"{field}"', f"JSON trailer template missing {field!r}")
-
     def test_audit_skills_and_security_docs_match_producers_and_eval_flags(self):
-        # Every *-audit skill tags filed issues with `audit`.
-        for skill in sorted(SKILLS_DIR.glob("*-audit/SKILL.md")):
-            self.assertRegex(skill.read_text(), r"`audit`\s+label", f"{skill.relative_to(ROOT)} missing `audit` label rule")
+        # audit and retro tag filed issues with `audit`.
+        for rel in ("audit/SKILL.md", "retro/SKILL.md"):
+            self.assertRegex((SKILLS_DIR / rel).read_text(), r"`audit`\s+label", f"{rel} missing `audit` label rule")
 
-        # Backticked *_pct / *_share health fields cited in orchestration-audit must match real producer keys.
+        # Backticked *_pct / *_share health fields cited in audit must match real producer keys.
         known_health_fields = {
             "unattributed_wu_pct",
             "unknown_cache_miss_pct",
             "unknown_cache_miss_wu_pct",
             "promoted_without_finished_review_share",
         }
-        orch_audit = (SKILLS_DIR / "orchestration-audit" / "SKILL.md").read_text()
-        cited = set(re.findall(r"`([a-z0-9_]+_(?:pct|share))`", orch_audit))
-        self.assertTrue(cited, "orchestration-audit must cite producer partial-coverage fields")
+        audit_text = (SKILLS_DIR / "audit" / "SKILL.md").read_text()
+        cited = set(re.findall(r"`([a-z0-9_]+_(?:pct|share))`", audit_text))
+        self.assertTrue(cited, "audit/SKILL.md must cite producer partial-coverage fields")
         self.assertEqual(cited - known_health_fields, set(), f"unknown producer health fields cited: {cited - known_health_fields}")
 
         # If bin/eval uses --dangerously-skip-permissions, SECURITY.md and evals/README.md must disclose it.
@@ -194,21 +164,12 @@ class SkillLintTests(unittest.TestCase):
 
     def test_orchestration_coordinator_scope_burst_cap_and_pilot_rule(self):
         orch_text = (SKILLS_DIR / "orchestrate" / "SKILL.md").read_text()
-        orch_audit_text = (SKILLS_DIR / "orchestration-audit" / "SKILL.md").read_text()
         models_md = (ROOT / "models.md").read_text()
 
-        # Coordinator effort, subagent-only ceilings, routing rule, burst cap, and multi-repo pilot rule.
         self.assertRegex(orch_text, r"Run\s+the\s+coordinator\s+at\s+`medium`")
-        self.assertNotRegex(orch_text, r"hand\s+off\s+between\s+waves\s+at")
-        self.assertNotRegex(orch_text, r"step\s+3's\s+handoff\s+ceiling")
-        self.assertRegex(orch_text, r"subagents?\s+only")
-        self.assertRegex(orch_text, r"never\s+impose\s+a\s+handoff\s+ceiling")
-        self.assertRegex(orch_text, r"Route\s+code\s+edits\s+and\s+failing\s+build/lint/test\s+debug\s+loops\s+to\s+implementer\s+lanes")
+        self.assertRegex(orch_text, r"Route\s+code\s+edits\s+and\s+failing\s+build/lint/test\s+debug\s+loops\s+to\s+implementers")
         self.assertRegex(orch_text, r"at\s+most\s+5\s+per\s+turn")
         self.assertRegex(orch_text, r"pilot\s+repo\s+→\s+blind\s+review\s+→\s+fold\s+findings\s+into\s+brief\s+→\s+fan\s+out")
-
-        self.assertRegex(orch_audit_text, r"subagents?\s+only")
-        self.assertRegex(orch_audit_text, r"compaction\s+threshold\s+\(subagents\)")
         self.assertRegex(models_md, r"subagent\s+warm\s+reuse\s+only")
 
     def test_release_skill_checks_ci_and_worktree_allowed_by_git_guard(self):
@@ -240,11 +201,10 @@ class SkillLintTests(unittest.TestCase):
             )
         )
 
-    def test_audit_close_rule_and_friction_lint_baseline_schema(self):
+    def test_audit_close_rule_and_retro_lint_baseline_schema(self):
         retro_text = (SKILLS_DIR / "retro" / "SKILL.md").read_text()
         batch_text = (SKILLS_DIR / "orchestrate" / "references" / "batch-verification.md").read_text()
-        test_audit_text = (SKILLS_DIR / "test-audit" / "SKILL.md").read_text()
-        friction_audit_text = (SKILLS_DIR / "friction-audit" / "SKILL.md").read_text()
+        audit_text = (SKILLS_DIR / "audit" / "SKILL.md").read_text()
 
         self.assertRegex(
             retro_text,
@@ -254,12 +214,12 @@ class SkillLintTests(unittest.TestCase):
             batch_text,
             r"`audit`-labeled\s+ticket\s+closes\s+as\s+fixed\s+only\s+with\s+a\s+linked\s+check\s+or\s+guard\s+seen\s+to\s+bite",
         )
-        self.assertRegex(test_audit_text, r"\.\./retro/SKILL\.md#prove-it-bites")
+        self.assertRegex(audit_text, r"\.\./retro/SKILL\.md#prove-it-bites")
         self.assertRegex(
-            friction_audit_text,
+            retro_text,
             r"\{description,\s*findings:\s*\{file:\s*\{rule:\s*\{count,\s*reason\}\}\}\}",
         )
-        self.assertNotIn("`category`, `component`, `remove`", friction_audit_text)
+        self.assertNotIn("`category`, `component`, `remove`", retro_text)
 
 
 if __name__ == "__main__":

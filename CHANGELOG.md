@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+- **Major simplification of skills and hooks:**
+  - `skills/iterate`, `skills/orchestrate`, `skills/blind-review`: positioned
+    `iterate` as the default day-to-day workflow and reserved `orchestrate` for
+    3+ large independent tickets driven natively via T3 Code
+    `delegate_task(isolation: "worktree")` (or plain git worktrees). Removed
+    `lanefather` lane/review state-machine ceremony (`start`/`land`/`review
+    --record`/`--mark`/`--fix-lane`), mandatory pre-lane Specifier /
+    `--no-specifier` waivers (`specifier-and-scouting.md`,
+    `evals/orchestrate/launch-specifier.md`), numeric byte/token/turn caps,
+    rigid 4-line `Garden` / 14-field report and 11-field JSON trailer schemas,
+    `audits.json` tracking, and `bin/lane-receipt` (keeping `bin/quiet-cap` as
+    an optional helper). Kept `blind-review`'s core (fresh blind model,
+    falsifier-first, no patch code, 1 fix round, owner's decisions lookup, and
+    concise `missed_by` / `fix_layer` lens) and optional `lanefather stamp
+    review`.
+  - Collapsed `orchestration-audit`, `test-audit`, and `friction-audit` into
+    `skills/audit` (cost & speed: `tokenfather`, top-3 transcript spot check,
+    verify/flake timing, slow/flaky test suites) and `skills/retro` (session
+    retros, package friction via `bin/friction`, test blindspots, and explicit
+    rule pruning), keeping `agent-docs` and `deps-update` standalone.
+  - Removed noisy Claude-only hooks (`slot_label.py`, `zsh_word_split.py`,
+    `unguarded_sequence.py`, `shell_pitfalls.py`, `codex_credits.py`, and
+    `PostToolUse` `friction_hook.py` — `hooks/register.py` now cleanly removes
+    any legacy `friction_hook.py` entry on install/reinstall) while keeping all
+    active safety hooks (`release_guard.py`, `git_guard.py`, `lease_guard.py`,
+    `docker_desktop.py`, `simctl_boot.py`, `pgrep_self_match.py`,
+    `agent_role.py`, `lifecycle.py`) and offline `bin/friction` /
+    `hooks/friction_journal.py`.
+
 - `skills/orchestrate`, `skills/agent-docs`, `tests/test_skill_lint.py`:
   extracted Specifier/Advisor/scouting budgets into
   `skills/orchestrate/references/specifier-and-scouting.md` and unreviewed-land

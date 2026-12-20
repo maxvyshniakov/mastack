@@ -46,20 +46,20 @@ when an incident proves it wrong. Take what fits, adapt the rest.
   seams/adapters, deletion test, explicit state machines, *design it twice*)
   draws clear module boundaries and testable seams; `to-spec` emits contract
   tickets; `prototype` tests UI ideas as real-page `?variant=` variants.
-- **Closed-loop audits that keep the system sharp.** `retro` ("prove it bites",
-  promoting recurring Judgment findings to Mechanical checks), `agent-docs`
-  (keeping prompts lean and non-contradictory), `test-audit` (`runs × time`
-  cost, web-UI blindspots, ratchets over noisy warnings), `friction-audit`,
-  `orchestration-audit` (token burn, review yield, `Garden yield`), and
-  `deps-update` (forward pass + back pass retiring fixed `UPSTREAM(...)`
-  workarounds).
+- **Closed-loop audits that keep the system sharp.** `audit` (token burn via
+  `tokenfather`, top-3 transcript waste, verify/flake timing, and slow/flaky
+  test suites), `retro` ("prove it bites", package friction via `bin/friction`,
+  test blindspots, promoting recurring findings to mechanical checks, and
+  explicit rule pruning), `agent-docs` (keeping prompts lean and
+  non-contradictory), and `deps-update` (forward pass + back pass retiring
+  fixed `UPSTREAM(...)` workarounds).
 - **Concise, reusable, deterministic where an LLM isn't needed.**
   [CONTRACT.md](CONTRACT.md) separates portable process from repo facts
   (`docs/agents/*.md`), so one skill pack works across repositories without
-  guessing. Deterministic CLIs (`bin/role`, `bin/lane-receipt`, `bin/quiet-cap`,
-  `bin/check`, `bin/sync-docs`) and Bash/lifecycle hooks (`unguarded_sequence`,
-  `pgrep_self_match`, `release_guard`, `lease_guard`, `codex_credits`) enforce
-  rules mechanically instead of relying on prose.
+  guessing. Deterministic CLIs (`bin/role`, `bin/quiet-cap`, `bin/friction`,
+  `bin/check`, `bin/sync-docs`) and safety hooks (`git_guard`, `release_guard`,
+  `lease_guard`, `docker_desktop`, `simctl_boot`, `pgrep_self_match`) enforce
+  hard invariants mechanically instead of relying on prose.
 
 ## Companion suite: `fathers`
 
@@ -71,16 +71,15 @@ historical telemetry, pair `mastack` with the public
 
 | Tool | Role alongside `mastack` |
 |---|---|
-| [`slotfather`](https://github.com/maxvyshniakov/fathers/tree/main/slotfather) | Machine capacity queue and leases for heavy checks (`lease_guard`, `slot_label`) |
-| [`lanefather`](https://github.com/maxvyshniakov/fathers/tree/main/lanefather) | Worktree lanes, path claims, integration, review state, and `lanefather stats` |
+| [`slotfather`](https://github.com/maxvyshniakov/fathers/tree/main/slotfather) | Machine capacity queue and leases for heavy checks (`lease_guard`) |
+| [`lanefather`](https://github.com/maxvyshniakov/fathers/tree/main/lanefather) | Optional reviewed-tree stamps (`lanefather stamp review`) and lane helpers |
 | [`spawnfather`](https://github.com/maxvyshniakov/fathers/tree/main/spawnfather) | Owned lifetimes and guarded teardown for long-lived processes and worktrees (supersedes `junkfather`; `mastack` hooks recognize both names) |
-| [`tokenfather`](https://github.com/maxvyshniakov/fathers/tree/main/tokenfather) | Multi-provider token usage and lane-attributed history for `orchestration-audit` |
+| [`tokenfather`](https://github.com/maxvyshniakov/fathers/tree/main/tokenfather) | Multi-provider token usage history for `audit` |
 | [`godfather`](https://github.com/maxvyshniakov/fathers/tree/main/godfather) | Unified terminal dashboard across the suite |
 
-**`fathers` is public and optional.** Delivery and shipping skills degrade
-cleanly without it, falling back to plain Git worktrees, branches, and `gh`
-(`orchestration-audit` is the one skill that directly reads `tokenfather` and
-`lanefather stats`).
+**`fathers` is public and optional.** Delivery and shipping skills work cleanly
+without it via T3 Code `delegate_task` or plain Git worktrees, branches, and
+`gh` (`audit` reads `tokenfather` when present).
 
 ## Flow
 
@@ -109,8 +108,8 @@ flowchart TD
   end
 
   subgraph audit ["Closed-Loop Audits"]
-    env_audit["retro / agent-docs / friction-audit"]
-    eng_audit["test-audit / orchestration-audit / deps-update"]
+    env_audit["retro / agent-docs"]
+    eng_audit["audit / deps-update"]
   end
 
   spec --> orch
@@ -127,21 +126,22 @@ flowchart TD
   council) without executing. Multi-session work starts in `roadmap` (a map of
   decision tickets), checks boundaries with `architecture`, and joins at
   `to-spec` to produce contract tickets.
-- **Build & Check**: `orchestrate` runs tickets in parallel worktree lanes (or a
-  single session runs `tdd` and `debug` directly), emitting warm-context
-  `Garden` leads alongside the diff. A bug with no clean seam is an
-  `architecture` finding. `blind-review` checks blind with a dedicated review
-  model and allows one fix round; `browser-verify` proves UI across Chromium, Firefox,
-  WebKit, and Safari; `benchmark` vets performance measurements and runs
-  frozen-harness hillclimb loops; `rate` drives work to 10/10 against a fixed rubric with
-  blind re-scoring.
+- **Build & Check**: `iterate` is the default day-to-day workflow (one worktree,
+  fast commits, checkpoint blind-review, single gate + promote); `orchestrate`
+  is reserved for 3+ large independent tickets in parallel worktrees via T3
+  `delegate_task(isolation: "worktree")` or plain git worktrees. A bug with no
+  clean seam is an `architecture` finding. `blind-review` checks blind with a
+  dedicated review model and allows one fix round; `browser-verify` proves UI
+  across Chromium, Firefox, WebKit, and Safari; `benchmark` vets performance
+  measurements and runs frozen-harness hillclimb loops; `rate` drives work to
+  10/10 against a fixed rubric with blind re-scoring.
 - **Ship**: `finish` chains `commit`, `push`, `release`, and `cleanup` in order,
   stopping on first failure and reporting risk and what stays unverified.
   `babysit-pr` takes an open pull request through checks and review threads.
-- **Closed-Loop Audits**: `retro` after a rough session, `agent-docs` for prompt
-  hygiene, `friction-audit` for package misuse, `test-audit` for suite cost and
-  blindspots, `orchestration-audit` for token burn and review/`Garden` yield,
-  and `deps-update` to move pins and retire fixed workarounds.
+- **Closed-Loop Audits**: `audit` for token burn, top transcripts, and
+  slow/flaky test suites; `retro` for incident retros, package friction, test
+  blindspots, and rule pruning; `agent-docs` for prompt hygiene; and
+  `deps-update` to move pins and retire fixed workarounds.
 - **Between sessions**: `status` reports what runs, blocks, or waits for you;
   `handoff` writes a clean pause file for the next agent.
 
@@ -156,8 +156,8 @@ flowchart TD
 | [research](skills/research/SKILL.md) | A background agent, primary sources, one cited file |
 | [to-spec](skills/to-spec/SKILL.md) | The agreed design as a spec and contract tickets |
 | [architecture](skills/architecture/SKILL.md) | Finding shallow modules, designing an interface twice |
-| [orchestrate](skills/orchestrate/SKILL.md) | Parallel lanes, blind review, one gate per batch |
-| [iterate](skills/iterate/SKILL.md) | Interactive rapid UI/backend/dependency iteration with bounded checkpoints |
+| [orchestrate](skills/orchestrate/SKILL.md) | 3+ large independent tickets in parallel worktrees, blind review, one gate per batch |
+| [iterate](skills/iterate/SKILL.md) | Default day-to-day workflow: one worktree, fast commits, checkpoint review, single gate + promote |
 | [tdd](skills/tdd/SKILL.md) | Red-green slices at public seams |
 | [debug](skills/debug/SKILL.md) | Reproduce first, falsifiable hypotheses, fix the class |
 | [benchmark](skills/benchmark/SKILL.md) | Vet performance numbers and run frozen-harness hillclimb loops |
@@ -174,11 +174,9 @@ flowchart TD
 | [deps-update](skills/deps-update/SKILL.md) | Updating every pin, then retiring fixed workarounds |
 | [status](skills/status/SKILL.md) | What runs, what waits for you, what is blocked |
 | [handoff](skills/handoff/SKILL.md) | A clean pause and a handoff file |
-| [retro](skills/retro/SKILL.md) | Fixing the environment after a session went wrong |
+| [audit](skills/audit/SKILL.md) | Cost & speed audit: token burn, top transcripts, and slow/flaky test suites |
+| [retro](skills/retro/SKILL.md) | Session retros, package friction, test blindspots, and pruning stale rules/hooks |
 | [agent-docs](skills/agent-docs/SKILL.md) | Writing and auditing what agents read |
-| [friction-audit](skills/friction-audit/SKILL.md) | What confuses agents in a package, and the layer that fixes it |
-| [test-audit](skills/test-audit/SKILL.md) | Tests that cost time or confidence, and the change for each |
-| [orchestration-audit](skills/orchestration-audit/SKILL.md) | Token burn, orchestration mechanics and blind-review yield across providers |
 | [friction](skills/friction/SKILL.md) | `/friction <text>`: log the owner's correction of package usage (user-invoked) |
 | [video-feedback](skills/video-feedback/SKILL.md) | Recorded feedback to timestamped, verified requirements |
 
@@ -204,11 +202,11 @@ because the model matches requests against them.
   [`spawnfather`](https://github.com/maxvyshniakov/fathers/tree/main/spawnfather)
   for owned process/worktree lifetimes,
   [`tokenfather`](https://github.com/maxvyshniakov/fathers/tree/main/tokenfather)
-  for `orchestration-audit`, and
+  for `audit`, and
   [`godfather`](https://github.com/maxvyshniakov/fathers/tree/main/godfather)
-  for live visibility — delivery and shipping skills work without them via plain
-  worktrees, branches, and `gh`, while `orchestration-audit` reads `tokenfather`
-  and `lanefather stats`); `ffmpeg` and a local Whisper for `video-feedback`;
+  for live visibility — delivery and shipping skills work without them via T3
+  `delegate_task` or plain worktrees, branches, and `gh`, while `audit` reads
+  `tokenfather`); `ffmpeg` and a local Whisper for `video-feedback`;
   Playwright (and Safari Technology Preview on macOS) for `browser-verify`.
 
 ## Install
@@ -227,9 +225,9 @@ git clone https://github.com/maxvyshniakov/mastack ~/mastack
 Links point at the checkout, so `git pull` updates every agent at once. An
 existing entry with the same name in the user skill directories is left alone
 and reported. Without `--skip hooks`, install also registers the Claude Code hooks
-(`bash_guard`, `agent_role`, `friction_hook`, and configured `lifecycle`
-handlers), which need `~/.config/mastack/hooks.json` first (see
-[Hooks](#hooks)); `--skip hooks` installs skills only.
+(`bash_guard`, `agent_role`, and configured `lifecycle` handlers) and removes
+any legacy `friction_hook.py` entry, which need `~/.config/mastack/hooks.json`
+first (see [Hooks](#hooks)); `--skip hooks` installs skills only.
 
 A user-level skill beats a project skill of the same name in Claude Code, and
 Codex shows both (see [CONTRACT.md](CONTRACT.md#skills-with-a-pack-skills-name)).
@@ -303,26 +301,20 @@ are the author's; edit the table, not the skills, to use yours.
 
 `bin/install` registers Claude Code hooks in `~/.claude/settings.json`:
 `hooks/bash_guard.py` on `PreToolUse[Bash]`, `hooks/agent_role.py` on
-`PreToolUse[Agent]`, `hooks/friction_hook.py` on `PostToolUse[Bash]` (oversized Bash outputs plus
-TypeScript errors and package lint findings when `friction.json` exists), and
-`hooks/lifecycle.py` for configured `lifecycle` events. `bash_guard.py` runs
-every check below in one process and imports a check only when the command holds
-the text it looks for. Each check is a standalone module and runs alone as a
-hook too; its docstring defines exactly what it denies.
+`PreToolUse[Agent]`, and `hooks/lifecycle.py` for configured `lifecycle`
+events (and cleanly removes any legacy `hooks/friction_hook.py` entry).
+`bash_guard.py` runs every check below in one process and imports a check only
+when the command holds the text it looks for. Each check is a standalone module
+and runs alone as a hook too; its docstring defines exactly what it denies.
 
 | Check | Denies |
 |---|---|
 | `git_guard` | a mutating git step piped into a filter mid-chain; pushing `main`, `dev` or `HEAD` by name in a configured primary checkout's repository (`push-by-name`); force pushes and `--no-verify`; discarding uncommitted work in a configured primary checkout (`shared-checkout`); untagged or implicit stash use |
-| `unguarded_sequence` | a mutating step (git merge, push, commit ..., `gh pr merge`, `gh issue close`, Lanefather lane/ref mutations, and the project's own steps) after `;` or a newline whose earlier step may have failed |
-| `zsh_word_split` | on macOS or when `$SHELL` is `zsh`, an unquoted scalar `$var` that zsh passes as one word where bash splits it |
 | `pgrep_self_match` | a `pgrep -f` that waits (an if, while or until condition, a loop body) or a `pkill -f` anywhere, whose literal pattern matches its own command, so it finds every agent shell running that text (a wait loop never ends) |
-| `slot_label` | a `slotfather run` (also in chains, substitutions and `sh -c`) without `--label`, or labelled with its directory's name or only generic words (`scratchpad`, `test`, `run` ...); the message shows `<task or ticket> <what it does>` with an example built from the command. Wrappers that lease on their own (Lanefather, repo-kit, verify scripts) pass |
-| `codex_credits` | a headless `codex exec` (`codex e`) or `codex review` offline with zero subprocesses whenever `openai` is absent from `active_families` in `models.toml` (or `models.toml` fails validation); the message names what `bin/role review` picks instead and the inline prefix override `MASTACK_ALLOW_CREDITS=1`. Help, login and non-run subcommands pass |
 | `docker_desktop` | quitting, killing or restarting Docker Desktop (`killall`/`pkill` of its processes, `kill` of a pid found by name, `docker desktop stop`/`restart`, plus on macOS `osascript` quit and `open` without `-g` and `-j`); the message names `docker compose restart`, `docker compose up -d --force-recreate`, `docker info` and `open -gja Docker`. Other docker CLI use and OrbStack's `orb`/`orbctl` pass |
 | `simctl_boot` | `xcrun simctl boot` (or `bootstatus -b`) not run under `spawnfather own --kind simulator` (or legacy `junkfather own --kind simulator`), which shuts the simulator down at session end or its TTL; the message shows the wrapped command. Passes when neither is installed |
 | `release_guard` | Releases, publishes, release workflow dispatches, `v*` tag pushes and `lanefather promote --ship`, in their ordinary spellings, unless the environment carries an owner go-ahead (`MASTACK_RELEASE_OK=<package>@<version>`, not set in the command itself) or the project's `release_standing` (on the remote's `main`) covers it: one plain documented release command, alone, from the repository root, for a patch or minor of its one already-published package with no Breaking entry and unchanged access, read from the commit and the remote. Visibility, access and Pages changes are always the owner's. A refused command gets a permission card only where it reaches the owner (T3 Code Claude sessions in default, accept-edits or full-access mode, not a subagent); elsewhere a deny naming the missing fact. It fails closed: an unreadable release command or a spent hook budget refuses |
 | `lease_guard` | a `kill`, `pkill` or `killall` that reaches a process inside another holder's `slotfather` lease; passes when slotfather is absent |
-| `shell_pitfalls` | on macOS, GNU-only forms that fail against BSD tools: GNU `timeout`, GNU cat's show-all flag |
 
 A deny from any check wins and names each check that denied. Every check except
 `release_guard` fails open: unreadable input, configuration or project files
@@ -422,8 +414,8 @@ Moments an agent misread or misused one of your packages land in one local
 JSONL file, `$XDG_STATE_HOME/friction/events.jsonl` (repo-kit's friction
 schema; `bin/friction report` ranks it with `large-bash-output` noise separated
 by default — pass `--include-tool-noise` to include it inline — and
-`repo-kit friction export` writes a redacted bundle to share), so
-`friction-audit` starts from counts. Package-specific `type-error` matching uses
+`repo-kit friction export` writes a redacted bundle to share), so `retro`
+starts from counts. Package-specific `type-error` matching uses
 `~/.config/mastack/friction.json` (`$MASTACK_CONFIG`; see
 `hooks/friction_journal.py`), while oversized Bash output (`large-bash-output`
 over 8K) is recorded even before `friction.json` exists;
@@ -447,16 +439,6 @@ names), `lint_prefixes` (extra lint rule prefixes mapped to the package beyond
 its short name), and `types` (`.d.ts` declaration files for component-name
 matching).
 
-- **As commands run (`PostToolUse`)**: `bin/install` registers
-  `hooks/friction_hook.py` as a `PostToolUse` hook for Bash (unless `--skip
-  hooks`). It logs `large-bash-output` events over 8K and, when `friction.json`
-  configures packages, `type-error` events (TypeScript errors naming a module
-  under a configured scope or an imported type/component) and `lint-finding`
-  events (package lint ratchet output, unexplained `lint-baseline.json`
-  entries, and unified diffs raising `lint-baseline.json` counts; note that
-  viewing historical `lint-baseline.json` diffs via `git show` or `git log -p`
-  can also match unified diff hunks). Ordinary type errors and errors inside a
-  package's own repository never count. It never prints or blocks.
 - **`/friction <text>`** (`skills/friction`) logs the owner's correction with
   the project and session.
 - **Ordinary sessions**: `bin/friction scan` reads new Claude Code transcripts,
@@ -511,8 +493,7 @@ another language. See [evals/README.md](evals/README.md).
 - `bin/role <role> --harness <auto|claude|codex|t3>` prints ready-to-use launch
   targets; `bin/role --cooldown <family> <duration>` temporarily skips an
   exhausted family via `provider-health.json`.
-- `bin/lane-receipt` emits verified git fields for implementer reports;
-  `bin/quiet-cap -- <cmd>` caps >8K command output to a temp log file.
+- `bin/quiet-cap -- <cmd>` caps >8K command output to a temp log file.
 - After a new model ships: run the evals (use `--without-skill` for no-op
   checks), then reread each skill and delete any line the model would follow
   without being told.
@@ -526,7 +507,7 @@ MIT. See [LICENSE](LICENSE). Ideas in `grill-me`, `roadmap`, `prototype`,
 `blind-review`, `agent-docs` and `retro` come from
 [Matt Pocock's skills](https://github.com/mattpocock/skills), also MIT, and
 ideas in `benchmark`, `tdd`, `architecture`, `debug`, `blind-review`,
-`grill-me`, `research`, `agent-docs`, `retro`, `friction-audit`,
+`grill-me`, `research`, `agent-docs`, `retro`, `audit`,
 `orchestrate`, `babysit-pr`, `browser-verify`, `finish`, and `bin/eval` draw on
 [Lauren Tan's pstack](https://github.com/cursor/plugins/tree/main/pstack), also
 MIT; the texts here are rewritten, and both notices are in

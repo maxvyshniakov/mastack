@@ -1,3 +1,0 @@
-interface:
-  display_name: "Orchestration audit"
-  short_description: "Audit token burn, orchestration mechanics and blind-review yield"

@@ -492,8 +492,7 @@ class SkillTests(unittest.TestCase):
         """`<this skill's directory>/scripts/role` works whether the path is resolved physically or by text, as an
         agent normalising `..` would, since the link sits inside the installed skill directory."""
         named = [path.parent for path in (ROOT / "skills").glob("*/SKILL.md")
-                 if path.parent.name != "orchestration-audit"
-                 and any(text in path.read_text() for text in ("bin/role", "scripts/role", "models.toml"))]
+                 if any(text in path.read_text() for text in ("bin/role", "scripts/role", "models.toml"))]
         self.assertGreaterEqual({p.name for p in named}, {"blind-review", "orchestrate", "research", "rate"})
         for skill in named:
             with self.subTest(skill.name):

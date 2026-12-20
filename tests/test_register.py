@@ -91,6 +91,34 @@ class RegisterTests(HookCase):
         self.assertEqual(len(calls), 2)
         self.assertIn("retry", "".join(str(call) for call in out.write.call_args_list))
 
+    def test_install_removes_legacy_friction_hook_and_keeps_foreign_post_tool_use(self):
+        import register
+        settings = self.tmp / "settings.json"
+        legacy = "sh -c '[ -f \"$0\" ] || exit 0; exec python3 \"$0\"' /old/mastack/hooks/friction_hook.py"
+        foreign = {"type": "command", "command": "python3 /opt/other/post.py"}
+        settings.write_text(json.dumps({
+            "hooks": {
+                "PostToolUse": [
+                    {"matcher": "Bash", "hooks": [{"type": "command", "command": legacy}, foreign]},
+                    {"matcher": "Bash", "hooks": [{"type": "command", "command": register.friction_command()}]},
+                ]
+            }
+        }, indent=2) + "\n")
+        argv = ["register.py", "--settings", str(settings), "--config", str(self.config), "--from-worktree"]
+        with mock.patch.object(sys, "argv", argv), mock.patch("sys.stdout"):
+            self.assertEqual(register.main(), 0)
+        result = json.loads(settings.read_text())
+        self.assertEqual(result["hooks"]["PostToolUse"], [{"matcher": "Bash", "hooks": [foreign]}])
+        self.assertNotIn("friction_hook", (self.config / "hooks-installed.json").read_text())
+
+        # When only legacy friction_hook was present, PostToolUse is dropped completely.
+        settings.write_text(json.dumps({
+            "hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": legacy}]}]}
+        }, indent=2) + "\n")
+        with mock.patch.object(sys, "argv", argv), mock.patch("sys.stdout"):
+            self.assertEqual(register.main(), 0)
+        self.assertNotIn("PostToolUse", json.loads(settings.read_text())["hooks"])
+
 
 if __name__ == "__main__":
     unittest.main()

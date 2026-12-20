@@ -9,12 +9,12 @@ longer docs it summarises instead of copying them.
 | File | Read by |
 |---|---|
 | `docs/agents/publishing.md` | `push`, `release`, `finish`, `cleanup`, `orchestrate`, `babysit-pr`, `iterate` |
-| `docs/agents/checks.md` | `commit`, `tdd`, `benchmark`, `blind-review`, `browser-verify`, `test-audit`, `deps-update`, `orchestration-audit`, `iterate` |
+| `docs/agents/checks.md` | `commit`, `tdd`, `benchmark`, `blind-review`, `browser-verify`, `audit`, `retro`, `deps-update`, `iterate` |
 | `docs/agents/domain.md` | `grill-me`, `to-spec`, `architecture`, `research`, `debug`, `orchestrate`, `blind-review`, `ui-review`, `iterate` |
 | `docs/agents/issue-tracker.md` | `status`, `roadmap`, `to-spec`, `blind-review`, `orchestrate` |
 | `docs/agents/orchestration.md` | `orchestrate` |
-| `docs/agents/ui-review.md` (projects with a UI) | `ui-review`, `orchestrate` implementers, `friction-audit`, `iterate` |
-| `docs/agents/hooks.json` | the Bash hook's `unguarded_sequence` and `release_guard` checks |
+| `docs/agents/ui-review.md` (projects with a UI) | `ui-review`, `orchestrate` implementers, `retro`, `iterate` |
+| `docs/agents/hooks.json` | the Bash hook's `release_guard` check |
 
 `AGENTS.md` stays the entry point and points at these files; it does not repeat
 them.
@@ -192,15 +192,11 @@ stay out. Aim for under 40 entries: merge repeats into one broader rule.
 
 ## `docs/agents/hooks.json`
 
-Machine-read, so JSON. The project's own mutating steps: the unguarded-sequence
-check denies them after `;` or a newline whose earlier step may have failed,
-like `git push`. The hook reads the file of the session's worktree, else of its
-main checkout.
+Machine-read, so JSON. Holds project-specific hook settings (such as
+`release_standing` for `release_guard`).
 
 ```json
 {
-  "lanefather_commands": ["tools/lane"],
-  "mutating_steps": ["deploy/deploy.sh"],
   "release_standing": {"packages": ["@scope/pkg"], "levels": ["patch", "minor"]}
 }
 ```
@@ -213,19 +209,6 @@ release and publish without asking, and the levels (`patch`, `minor`; both when
 left out, none for `[]`). The guard supports one publishable package per
 repository, at the root or in `packages/<name>`. Declare it only after its
 first publication. Say the same in `publishing.md` under Release.
-
-`lanefather` has shared mutation semantics, including its global `--config PATH`
-and `--config=PATH` forms. `lanefather_commands` names project wrappers with that
-same CLI; paths match literally or by suffix, including absolute/interpreter forms.
-The machine file can declare wrappers too. Keep project deployment/install scripts
-in `mutating_steps`; existing entries remain supported.
-
-A step is `PROGRAM [VERB] [--OPTION]...`. PROGRAM matches the command's path
-or its end after a `/` (`tools/lane` matches `$ROOT/tools/lane`, also run
-through `bash` or `python3`); VERB must be the first argument; with OPTIONs,
-one of them must follow the verb (`--mark` matches `--mark=clean`). Keep the
-list to steps that change shared state: landing, promoting, deploying,
-installing.
 
 ## Workaround marks
 

@@ -19,8 +19,7 @@ ones it added and removes them once no entry lists them, or on uninstall. A rule
 whoever put it there. The Bash handlers an entry lists under `replaces` (what a tool registered itself before) are
 removed.
 
-Install also adds one PostToolUse group (matcher Bash) that runs hooks/friction_hook.py (hooks/friction_journal.py),
-which logs oversized Bash outputs and, when DIR/friction.json configures packages, TypeScript errors about them.
+Install also removes any legacy PostToolUse Bash entry for hooks/friction_hook.py that an earlier install added.
 
 Install refuses (exit 1) when DIR/hooks.json, the machine settings the checks read, is missing or unreadable:
 without it git-guard protects no checkout and the lease guard knows no lane (hooks/hooks.example.json shows the
@@ -48,7 +47,6 @@ sys.path.insert(0, str(ROOT / "hooks") if (ROOT / "hooks" / "hook_io.py").is_fil
 
 import agent_role
 import bash_guard
-import friction_hook
 import hook_io
 import lifecycle
 
@@ -56,6 +54,7 @@ GUARD = ROOT / "hooks" / "bash_guard.py"
 AGENT_ROLE = ROOT / "hooks" / "agent_role.py"
 LIFECYCLE = ROOT / "hooks" / "lifecycle.py"
 FRICTION = ROOT / "hooks" / "friction_hook.py"
+REPLACED_FRICTION = re.compile(r"hooks/friction_hook\.py(?:['\"\s]|$)")
 REPLACED = re.compile(r"agent-hooks/(git-guard|zsh-word-split|unguarded-sequence|lease-guard)\.py[\"']?\s*$"
                       r"|\.claude/hooks/macos-shell-pitfalls\.sh[\"']?\s*$")
 RECORD = "hooks-installed.json"
@@ -90,38 +89,30 @@ def agent_role_handler() -> dict:
 
 
 def friction_command() -> str:
-    """Runs the friction hook when its file exists and nothing when it does not."""
+    """Legacy command string for hooks/friction_hook.py, kept so install/uninstall cleanly removes old entries."""
     return f"sh -c '[ -f \"$0\" ] || exit 0; exec python3 \"$0\"' {shlex.quote(str(FRICTION))}"
 
 
-def friction_handler() -> dict:
-    return {"type": "command", "command": friction_command(), "timeout": friction_hook.HOOK_TIMEOUT}
-
-
-def friction_groups(hooks: dict, want: bool, ours: set[str], report: list[str]) -> None:
-    """Keep exactly one PostToolUse Bash group running the friction hook when wanted, none otherwise."""
+def remove_legacy_friction_groups(hooks: dict, ours: set[str], report: list[str]) -> None:
+    """Remove any previously installed PostToolUse Bash entry for hooks/friction_hook.py; leave foreign hooks alone."""
     groups = hooks.get("PostToolUse", [])
     if not isinstance(groups, list):
         raise Refused("`hooks.PostToolUse` is not a list")
-    mine, kept, present = {"matcher": "Bash", "hooks": [friction_handler()]}, [], False
+    kept = []
     for group in groups:
         entries = group.get("hooks") if isinstance(group, dict) else None
         if not isinstance(entries, list):
             kept.append(group)
             continue
-        if want and not present and group == mine:
-            present = True
-            kept.append(group)
-            continue
-        remaining = [e for e in entries if not (isinstance(e, dict) and e.get("command") in ours)]
+        remaining = []
         for entry in entries:
-            if entry not in remaining:
-                report.append(f"remove PostToolUse Bash: {tilde(entry.get('command'))}")
+            text = entry.get("command") if isinstance(entry, dict) else None
+            if isinstance(text, str) and (text in ours or REPLACED_FRICTION.search(text)):
+                report.append(f"remove PostToolUse Bash: {tilde(text)}")
+            else:
+                remaining.append(entry)
         if remaining:
             kept.append(group if len(remaining) == len(entries) else {**group, "hooks": remaining})
-    if want and not present:
-        kept.append(mine)
-        report.append(f"add    PostToolUse Bash: {tilde(friction_command())}")
     if kept:
         hooks["PostToolUse"] = kept
     else:
@@ -325,8 +316,8 @@ def updated(settings: dict, uninstall: bool, ours: set[str], report: list[str], 
     for event in lifecycle.EVENTS:
         if event in hooks or event in events:
             lifecycle_groups(hooks, event, not uninstall and event in events, ours, report)
-    if "PostToolUse" in hooks or friction:
-        friction_groups(hooks, friction and not uninstall, ours | {friction_command()}, report)
+    if "PostToolUse" in hooks:
+        remove_legacy_friction_groups(hooks, ours | {friction_command()}, report)
     rules = permission_rules(result, [] if uninstall else list(allow or []), set(ours_allow or ()), report)
     if claimed is not None:
         claimed[:] = rules
@@ -392,7 +383,7 @@ def main() -> int:
             except ValueError as error:
                 raise Refused(f"not JSON: {error}") from None
             report: list[str] = []
-            after_settings = updated(settings, args.uninstall, ours, report, events, True, allow, ours_allow,
+            after_settings = updated(settings, args.uninstall, ours, report, events, False, allow, ours_allow,
                                      claimed, lifecycle_replaces(args.config))
             if after_settings == settings:
                 print("  ok     hooks" if not args.uninstall else "  ok     no mastack hook")
@@ -427,7 +418,7 @@ def main() -> int:
         print(f"  refuse {error}", file=sys.stderr)
         return 1
     if not args.dry_run:
-        record(args.config, [] if args.uninstall else [command(), agent_role_command(), friction_command()]
+        record(args.config, [] if args.uninstall else [command(), agent_role_command()]
                + [lifecycle_command(e) for e in events], [] if args.uninstall else claimed)
     return 0
 

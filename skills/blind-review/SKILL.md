@@ -11,7 +11,7 @@ description: Use when asked for a review, what a diff could break (blast radius)
    is non-empty.
 2. **Spec.** The issue, spec, or brief answered. None: skip spec pass, say so.
 3. **Standards.** Repo coding standards, `docs/agents/checks.md` Review section,
-   `docs/agents/domain.md` (`## Owned dependencies`, when present), and three
+   `docs/agents/domain.md` (`## Owned dependencies`, when present), and four
    baselines (documented rules override):
    - **Smells:** unclear names, duplication, feature envy, data clumps,
      primitive obsession, repeated switches, shotgun surgery, speculative
@@ -38,14 +38,13 @@ description: Use when asked for a review, what a diff could break (blast radius)
    `active_families`, and cooldowns). Launch per
    [orchestrate Launch](../orchestrate/SKILL.md#launch) and include its note in
    the report.
-5. **Depth.** Choose at lane start, tell the lane tool, and state depth + why in
-   the report (`docs/agents/checks.md` overrides):
+5. **Depth.** Choose before review and state depth + why in the report
+   (`docs/agents/checks.md` overrides):
    - **None (exempt):** mechanical docs, generated files, or renames with zero
      remaining hits of the old name across code, strings, config, and docs
      (changelogs and release history excepted); owner-decided look with a guard
      (cite owner quote/date or guard); non-shipped tooling; tiny CI/config
-     tweaks (never exempt diffs touching oracle law files). Audit 1 in 5 exempt
-     lanes post-hoc (non-blocking).
+     tweaks (never exempt diffs touching oracle law files).
    - **Spec only:** ordinary change.
    - **Both passes:** core behavior change, blast-radius check, or "behavior
      identical" refactor.
@@ -53,44 +52,41 @@ description: Use when asked for a review, what a diff could break (blast radius)
      auth, money, deletion, process signals, releasing shared holds).
 6. **Unit.** One contract per review: one subsystem, <= ~20 files or 1,500
    changed lines. Split larger diffs by subsystem into parallel reviews (each
-   gets full file list and shared seams). Batch small unreviewed lanes of one
+   gets full file list and shared seams). Batch small unreviewed changes of one
    subsystem into one diff. When doc/changelog claims need mechanical
    verification, the **coordinator** spawns a flat sibling `scout` pass beside
    the reviewer. A second reviewer must be a different model, not a repeat run.
 
 ## Review blind
 
-Pass only the diff command, spec, and standards — never the implementer's report
-or self-assessment. Reviewers are read-only, run no gates, and use `0` subagents
-(`depth <= 1`): never spawn child subagents; batch parallel whole-file reads of
-changed files and immediate callers first-hand. Run required passes in separate
-contexts, never merged or reranked:
+Pass only the diff command (or diff file), spec, and standards — never the
+implementer's report or self-assessment. Reviewers are read-only, run no gates,
+and use `0` subagents (`depth <= 1`): never spawn child subagents; batch
+parallel whole-file reads of changed files and immediate callers first-hand. Run
+required passes in separate contexts, never merged or reranked:
 
 - **Standards:** each violation with its rule, separating hard violations from
   judgment calls; skip what tooling already enforces.
 - **Spec:** missing, partial, unasked, or wrong behavior, quoting the spec line.
 
 Include [references/reviewer-brief.md](references/reviewer-brief.md) in every
-brief. With both passes, only the spec pass writes leads and Part 3 triage.
-Every review pass (headless or T3 `delegate_task`) must end with the brief's
-canonical fenced `json` findings trailer; save the review output to a file and
-record it via `lanefather review <id> --record <file> --reviewer <alias>`.
+brief. With both passes, only the spec pass writes wider leads and triage.
+Return concise markdown findings (or use T3 `delegate_task` `outputSchema` when
+structured output is useful). When a project requires reviewed-tree stamps on
+promote, run `lanefather stamp review` on the reviewed tip after dispositioning
+findings.
 
 ## One round of fixes
 
-Triage findings as soon as review finishes while the diff is fresh; the lane
-tool's gate enforces this before further lands. Mark every finding before
-promotion or release: `fixed: <commit>` or `rejected: <reason>` (wrong premise,
-out of scope, or falsifier passes).
+Triage findings as soon as review finishes while the diff is fresh. Disposition
+every finding before promotion or release: `fixed: <commit>` or
+`rejected: <reason>` (wrong premise, out of scope, or falsifier passes).
 
-Pre-land reviews (`orchestrate` step 5) fix in the same lane and land once.
-Already-landed lanes take one fix round via `lanefather review <id> --fix-lane`
-or `start <fix-id> --fix-of A,B,C`, never plain `start` (which loops reviews).
-No second review of fixes: on a stray fix-round review, mark findings
-`rejected: fix round, not reviewed again (one review per lane)`. Only if the
-coordinator verifies a `P0` finding ([reviewer brief](references/reviewer-brief.md))
-by running its falsifier and seeing it fail, fix it via the fix-round path
-(`--fix-lane` / `--fix-of`), and that fix lands with no further review.
+Take one fix round only. Do not run a second review on the fix round: on a stray
+fix-round review, mark findings `rejected: fix round, not reviewed again (one
+review per change)`. Only if the coordinator verifies a `P0` finding
+([reviewer brief](references/reviewer-brief.md)) by running its falsifier and
+seeing it fail, fix it with no further review.
 
 Start each fix by running the finding's falsifier as a failing test; if it
 passes, reject with that test. Leads are not findings: route `Follow-ups` per

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for shared shell AST walker (hooks/shell.py) and -c parsing across all 5 AST-walking hooks."""
+"""Tests for shared shell AST walker (hooks/shell.py) and -c parsing across AST-walking hooks."""
 from __future__ import annotations
 
 import json
@@ -92,7 +92,7 @@ class ShellWalkerTests(unittest.TestCase):
 
 
 class CrossHookShellCTests(HookCase):
-    """Verify -rcfile -c, -c --, and -norc behavior across all 5 AST-walking hooks."""
+    """Verify -rcfile -c, -c --, and -norc behavior across AST-walking hooks."""
 
     def setUp(self):
         super().setUp()
@@ -103,12 +103,10 @@ class CrossHookShellCTests(HookCase):
         fake_jf.chmod(0o755)
         self.env["MASTACK_JUNKFATHER"] = str(fake_jf)
 
-    def test_rcfile_c_and_c_double_dash_deny_across_all_five_hooks(self):
+    def test_rcfile_c_and_c_double_dash_deny_across_hooks(self):
         hooks = [
             ("release_guard.py", "npm publish", "release-guard denied"),
-            ("codex_credits.py", "codex exec hi", "codex-credits denied"),
             ("simctl_boot.py", "xcrun simctl boot UDID-1", "simctl-boot denied"),
-            ("slot_label.py", "slotfather run -- pytest", "slot-label denied"),
             ("docker_desktop.py", "pkill -f docker", "docker-desktop denied"),
         ]
         for script, inner, marker in hooks:
@@ -120,12 +118,10 @@ class CrossHookShellCTests(HookCase):
                     reason = self.denied(self.bash(script, wrapper, "{home}/app"))
                     self.assertIn(marker, reason)
 
-    def test_bash_norc_does_not_treat_script_file_as_inline_c_across_all_five_hooks(self):
+    def test_bash_norc_does_not_treat_script_file_as_inline_c_across_hooks(self):
         cases = [
             ("release_guard.py", "bash -norc 'npm publish'"),
-            ("codex_credits.py", "bash -norc 'codex exec hi'"),
             ("simctl_boot.py", "bash -norc 'xcrun simctl boot UDID-1'"),
-            ("slot_label.py", "bash -norc 'slotfather run -- pytest'"),
             ("docker_desktop.py", "bash -norc 'pkill -f docker'"),
         ]
         for script, cmd in cases:

@@ -42,7 +42,7 @@ scope and give it:
 4. Starting screenshots of the version under review: `1280px` and `600px`, light and dark.
 5. The SHA, the screens, and the one or two tasks a user comes to them to do.
 6. The report path: `${XDG_STATE_HOME:-$HOME/.local/state}/mastack/ui-review/<repo>/<YYYY-MM-DD>-<scope>-r<round>.md`,
-   with captures in a folder of the same name. `friction-audit` reads these later;
+   with captures in a folder of the same name. `retro` reads these later;
    `/tmp` loses them.
 
 Leave out what you expect it to find and which parts you think are fine.
@@ -63,7 +63,7 @@ Leave out what you expect it to find and which parts you think are fine.
   or answers one of the critic's questions, add the decision with its date to the
   project's `docs/agents/ui-review.md` in the same session: one bullet with the
   rule, its reason and the date. A decision that was already there and got broken again goes to
-  [friction-audit](../friction-audit/SKILL.md): writing it down did not work, so
+  [retro](../retro/SKILL.md): writing it down did not work, so
   the design system's lint, API or docs has to.
 
 ## Report

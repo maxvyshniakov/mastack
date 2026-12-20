@@ -207,59 +207,8 @@ class TypeErrorTests(FrictionCase):
         self.assertEqual([(e["rule"], e["component"]) for e in consumer_found],
                          [("TS2322", "CollapsibleTrigger"), ("TS2724", "Bell")])
 
-    def test_hook_isolates_type_errors_failure_so_large_bash_output_is_preserved(self):
-        import friction_hook
-        big = ("x" * (friction_journal.LARGE_OUTPUT_THRESHOLD + 200)) + "\nsrc/a.tsx:1:1 - error TS2322: bad\n"
-        payload = json.dumps({
-            "hook_event_name": "PostToolUse", "tool_name": "Bash", "session_id": "sess-iso",
-            "cwd": str(self.app), "tool_input": {"command": "bunx tsc --noEmit"},
-            "tool_response": {"stdout": big, "stderr": ""},
-        })
-        env_patch = {
-            "FRICTION_JOURNAL": str(self.journal),
-            "MASTACK_CONFIG": str(self.config),
-            "MASTACK_HOOK_STATE": str(self.tmp / "hook-state"),
-        }
-        with mock.patch.dict(os.environ, env_patch), \
-                mock.patch.object(sys, "stdin", mock.Mock(read=lambda: payload)), \
-                mock.patch.object(friction_journal, "type_errors", side_effect=RuntimeError("boom")):
-            self.assertEqual(friction_hook.main(), 0)
-        events = self.events()
-        self.assertEqual([(e["kind"], e["rule"], e["component"]) for e in events],
-                         [("note", "large-bash-output", "bunx")])
-        self.assertIn("friction_hook type_errors failed: boom",
-                      (self.tmp / "hook-state" / "guard.log").read_text())
-
-    def run_hook(self, payload) -> subprocess.CompletedProcess:
-        stdin = payload if isinstance(payload, str) else json.dumps(payload)
-        return subprocess.run([sys.executable, str(HOOKS / "friction_hook.py")], input=stdin, capture_output=True,
-                              text=True, env=self.env, timeout=30)
-
-    def test_the_hook_logs_kit_type_errors_from_bash_output_and_never_speaks(self):
-        done = self.run_hook({"hook_event_name": "PostToolUse", "tool_name": "Bash", "session_id": "sess-1",
-                              "cwd": str(self.app), "tool_input": {"command": "bunx tsc --noEmit"},
-                              "tool_response": {"stdout": TSC_OUTPUT, "stderr": "", "interrupted": False}})
-        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
-        events = self.events()
-        self.assertEqual([(e["kind"], e["rule"], e["session"], e["source"]) for e in events],
-                         [("type-error", "TS2322", "sess-1", "mastack-hook"), ("type-error", "TS2724", "sess-1", "mastack-hook")])
-        self.assertEqual(list(events[0]), SCHEMA_FIELDS)
-
-    def test_the_hook_passes_on_garbage_other_tools_and_a_disabled_journal(self):
-        for payload in ("not json", {"tool_name": "Read", "tool_response": TSC_OUTPUT}):
-            done = self.run_hook(payload)
-            self.assertEqual((done.returncode, done.stdout), (0, ""))
-        self.env["FRICTION_JOURNAL"] = "off"
-        self.run_hook({"tool_name": "Bash", "cwd": str(self.app), "tool_response": {"stdout": TSC_OUTPUT}})
-        self.assertEqual(self.events(), [])
-
 
 class LargeBashOutputTests(FrictionCase):
-    def run_hook(self, payload) -> subprocess.CompletedProcess:
-        stdin = payload if isinstance(payload, str) else json.dumps(payload)
-        return subprocess.run([sys.executable, str(HOOKS / "friction_hook.py")], input=stdin, capture_output=True,
-                              text=True, env=self.env, timeout=30)
-
     def test_command_label_names_the_command_through_wrappers_and_cd(self):
         cases = [
             ("git diff HEAD~1", "git/diff"),
@@ -321,98 +270,19 @@ class LargeBashOutputTests(FrictionCase):
         self.assertIn("color.ui=false", ev_bearer["detail"])
         self.assertNotIn("secret_jwt", ev_bearer["detail"])
 
-    def test_hook_journals_bash_output_over_8k_chars_and_ignores_smaller_output(self):
+    def test_large_bash_output_threshold_and_schema(self):
         small = "x" * friction_journal.LARGE_OUTPUT_THRESHOLD
-        done_small = self.run_hook({"hook_event_name": "PostToolUse", "tool_name": "Bash", "session_id": "sess-2",
-                                    "cwd": str(self.app), "tool_input": {"command": "git diff HEAD~1"},
-                                    "tool_response": {"stdout": small, "stderr": ""}})
-        self.assertEqual((done_small.returncode, done_small.stdout, done_small.stderr), (0, "", ""))
-        self.assertEqual(self.events(), [], "output at or under 8,000 chars is not journaled")
+        self.assertIsNone(friction_journal.large_bash_output(small, "git diff HEAD~1", self.app, source="test"))
 
         big = "x" * (friction_journal.LARGE_OUTPUT_THRESHOLD + 500)
-        (self.config / "friction.json").unlink()  # works even without friction.json
-        done_big = self.run_hook({"hook_event_name": "PostToolUse", "tool_name": "Bash", "session_id": "sess-2",
-                                  "cwd": str(self.app), "tool_input": {"command": "git diff HEAD~1"},
-                                  "tool_response": {"stdout": big, "stderr": ""}})
-        self.assertEqual((done_big.returncode, done_big.stdout, done_big.stderr), (0, "", ""))
-        events = self.events()
-        self.assertEqual(len(events), 1)
-        ev = events[0]
+        ev = friction_journal.large_bash_output(big, "git diff HEAD~1", self.app, session="sess-2", source="mastack-scan")
+        self.assertIsNotNone(ev)
         self.assertEqual(list(ev), SCHEMA_FIELDS)
         self.assertEqual(friction_journal.problems(ev), [])
         self.assertEqual((ev["package"], ev["kind"], ev["component"], ev["rule"], ev["project"], ev["session"],
                           ev["source"]),
-                         ("mastack", "note", "git/diff", "large-bash-output", "app", "sess-2", "mastack-hook"))
+                         ("mastack", "note", "git/diff", "large-bash-output", "app", "sess-2", "mastack-scan"))
         self.assertIn("8500 chars: git diff HEAD~1", ev["detail"])
-
-    def test_output_of_avoids_newline_inflation_and_double_counting(self):
-        import friction_hook
-        # stdout + stderr totaling exactly 8000 must not be inflated to 8001 by a synthetic newline.
-        half = friction_journal.LARGE_OUTPUT_THRESHOLD // 2
-        text, size = friction_hook.output_of({"tool_response": {"stdout": "a" * half, "stderr": "b" * half}})
-        self.assertEqual(size, friction_journal.LARGE_OUTPUT_THRESHOLD)
-        self.assertIn("\n", text)
-        self.run_hook({"tool_name": "Bash", "cwd": str(self.app), "tool_input": {"command": "git diff"},
-                       "tool_response": {"stdout": "a" * half, "stderr": "b" * half}})
-        self.assertEqual(self.events(), [])
-
-        # stdout + output must not double-count.
-        self.run_hook({"tool_name": "Bash", "cwd": str(self.app), "tool_input": {"command": "git diff"},
-                       "tool_response": {"stdout": "a" * 5000, "stderr": "", "output": "a" * 5000}})
-        self.assertEqual(self.events(), [])
-
-        # When stdout/stderr are empty, fall back to output.
-        self.run_hook({"tool_name": "Bash", "cwd": str(self.app), "tool_input": {"command": "git diff"},
-                       "tool_response": {"stdout": "", "stderr": "", "output": "c" * 8001}})
-        self.assertEqual(len(self.events()), 1)
-        self.assertIn("8001 chars: git diff", self.events()[0]["detail"])
-
-    def test_large_output_respects_disabled_journal(self):
-        self.env["FRICTION_JOURNAL"] = "off"
-        big = "y" * (friction_journal.LARGE_OUTPUT_THRESHOLD + 100)
-        done = self.run_hook({"tool_name": "Bash", "cwd": str(self.app), "tool_input": {"command": "cat big.log"},
-                              "tool_response": {"stdout": big}})
-        self.assertEqual((done.returncode, done.stdout), (0, ""))
-        self.assertEqual(self.events(), [])
-
-    def test_hook_short_circuits_before_reading_stdin_when_journal_is_off(self):
-        import friction_hook
-
-        class GuardedStdin:
-            def read(self):
-                raise AssertionError("stdin must not be read when FRICTION_JOURNAL=off")
-
-        with mock.patch.dict(os.environ, {"FRICTION_JOURNAL": "off"}), mock.patch.object(sys, "stdin", GuardedStdin()):
-            self.assertEqual(friction_hook.main(), 0)
-
-
-class RegisterTests(FrictionCase):
-    def test_install_registers_friction_hook_unconditionally_and_uninstall_removes_it(self):
-        import register
-        report: list[str] = []
-        ours = {register.command(), register.friction_command()}
-        added = register.updated({}, False, ours, report)
-        post = added["hooks"]["PostToolUse"]
-        self.assertEqual(post, [{"matcher": "Bash", "hooks": [register.friction_handler()]}])
-        kept = {"hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "other"}]}]}}
-        again = register.updated(register.updated(kept, False, ours, []), False, ours, [])
-        self.assertEqual(len(again["hooks"]["PostToolUse"]), 2, "install is idempotent and keeps other hooks")
-        removed = register.updated(again, True, ours, [])
-        self.assertEqual(removed["hooks"]["PostToolUse"], kept["hooks"]["PostToolUse"])
-
-        # main() registers PostToolUse[Bash] even without friction.json.
-        (self.config / "friction.json").unlink()
-        (self.config / "hooks.json").write_text("{}")
-        settings = self.tmp / "settings.json"
-        argv = ["register.py", "--settings", str(settings), "--config", str(self.config), "--from-worktree"]
-        with mock.patch.object(sys, "argv", argv), mock.patch("sys.stdout"):
-            self.assertEqual(register.main(), 0)
-        installed = json.loads(settings.read_text())
-        self.assertEqual(installed["hooks"]["PostToolUse"],
-                         [{"matcher": "Bash", "hooks": [register.friction_handler()]}])
-        with mock.patch.object(sys, "argv", argv + ["--uninstall"]), mock.patch("sys.stdout"):
-            self.assertEqual(register.main(), 0)
-        self.assertNotIn("hooks", json.loads(settings.read_text()))
 
 
 def claude_line(kind: str, content, **extra) -> str:
@@ -1263,20 +1133,7 @@ class LintFindingTests(FrictionCase):
             [],
         )
 
-    def test_hook_and_scanner_capture_and_deduplicate_lint_findings(self):
-        payload = {
-            "hook_event_name": "PostToolUse", "tool_name": "Bash", "session_id": "sess-lint",
-            "cwd": str(self.app), "tool_input": {"command": "bun run lint"},
-            "tool_response": {"stdout": LINT_RATCHET_OUTPUT, "stderr": ""},
-        }
-        done = subprocess.run([sys.executable, str(HOOKS / "friction_hook.py")],
-                              input=json.dumps(payload), capture_output=True, text=True, env=self.env, timeout=30)
-        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
-        hook_events = self.events()
-        self.assertEqual(len(hook_events), 4)
-        self.assertEqual({e["kind"] for e in hook_events}, {"lint-finding"})
-
-        # Scanning a Claude transcript for the same session deduplicates against the hook events.
+    def test_scanner_captures_and_deduplicates_lint_findings(self):
         claude = self.tmp / "claude"
         (claude / "app").mkdir(parents=True)
         cfg = self.config_data()
@@ -1287,7 +1144,13 @@ class LintFindingTests(FrictionCase):
             "message": {"role": "user", "content": [{"type": "tool_result", "content": LINT_RATCHET_OUTPUT}]},
         }) + "\n")
         self.run_friction("scan", "--quiet")
-        self.assertEqual(len(self.events()), 4, "scanner deduplicates lint findings already logged by hook")
+        first_events = self.events()
+        self.assertEqual(len(first_events), 4)
+        self.assertEqual({e["kind"] for e in first_events}, {"lint-finding"})
+
+        # Re-scanning the same transcript deduplicates.
+        self.run_friction("scan", "--quiet")
+        self.assertEqual(len(self.events()), 4, "rescanning deduplicates lint findings")
 
         # A fresh session's transcript records the lint findings via `mastack-scan`.
         (claude / "app" / "sess-lint-2.jsonl").write_text(json.dumps({

@@ -35,13 +35,8 @@ BUDGET = 7.0       # seconds the checks may spend; the rest is the interpreter's
 CHECKS = (
     ("release_guard", "release-guard", ("publish", "release", "promote", "push", "access", "visibility",
                                      "--public", "private=", "pages", "workflow")),
-    ("shell_pitfalls", "shell-pitfalls", ()),
     ("git_guard", "git-guard", ("git",)),
-    ("zsh_word_split", "zsh-word-split", ("$",)),
-    ("unguarded_sequence", "unguarded-sequence", (";", "\n")),
     ("pgrep_self_match", "pgrep-self-match", ("pgrep", "pkill")),
-    ("slot_label", "slot-label", ("slotfather",)),
-    ("codex_credits", "codex-credits", ("codex",)),
     ("docker_desktop", "docker-desktop", ("docker", "Dock")),
     ("simctl_boot", "simctl-boot", ("simctl",)),
     ("lease_guard", "lease-guard", ("kill",)),
