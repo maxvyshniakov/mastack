@@ -24,10 +24,13 @@ Read the glossary and ADRs (`docs/agents/domain.md`) and use their words.
 ## Tickets
 
 Slice into tracer bullets: each cuts a narrow path through every layer, is
-independently verifiable, and fits one fresh agent session. Prefactoring first;
-set blockers so unblocked tickets can start now. Wide mechanical changes
-(codebase renames) are the exception: expand (new beside old), migrate in
-batches, contract (delete old) once unused.
+independently verifiable, and fits one fresh agent session. Check
+`docs/agents/domain.md` (`## Owned dependencies`) before slicing: when a
+requirement needs a fix or primitive in an owned dependency, file and block on
+that package's ticket first instead of scoping a consumer workaround.
+Prefactoring first; set blockers so unblocked tickets can start now. Wide
+mechanical changes (codebase renames) are the exception: expand (new beside
+old), migrate in batches, contract (delete old) once unused.
 
 Confirm the breakdown (title, blocked by, deliverable) with the user before
 publishing via `docs/agents/issue-tracker.md`, blockers first, with native

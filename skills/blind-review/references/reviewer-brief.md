@@ -33,12 +33,31 @@ and omit them from the JSON trailer):
   measurement); and any unseen assumption (effect order, engine or browser
   behaviour — a finding hinging on effect order once arrived as a flat P1 and
   cost a second read to discover).
-- **Should have been caught by.** The existing test that ought to fail and why
-  it does not, else the cheapest new guard (unit test, browser check, lint rule
-  or source-scan test).
-- **Fix direction.** The layer to fix in and the layer not to, size ("about N
-  lines" or "a lane"), and consumer visibility. No fix code: reviewers patch
-  symptoms where seen and implementers anchor on the patch.
+- **Should have been caught by (`missed_by`).** Pick the single cheapest layer
+  that should have prevented or caught this defect, without defaulting to tests
+  when a static, contract, or design layer failed: `lint` (missing or leaky lint
+  rule), `types` (invalid state representable in types), `test` (unit, oracle,
+  or integration/contract gap), `browser` (layout, hit-area, focus, visual, or
+  cross-engine), `api-design` (unsafe default, leaky primitive, or confusing
+  component interface), `docs-spec` (misleading docs, stale example, or unclear
+  spec), `process` (skipped gate, wrong check subset, or release skew), or
+  `none` (novel case or style call). Name the concrete existing check/rule that
+  missed it when one exists.
+- **Fix direction (`fix_layer`).** State `app` (this repository), `owned-pkg`
+  (an owned dependency listed in `docs/agents/domain.md`, naming its package),
+  or `third-party`, plus which layer *not* to patch, size ("about N lines" or
+  "a lane"), and consumer visibility. No fix code: reviewers patch symptoms
+  where seen and implementers anchor on the patch.
+- **Consumer workarounds and package internals.** In a consumer repository
+  (never inside the owning package itself), any diff-introduced workaround for
+  an **owned** dependency (even if marked `UPSTREAM(...)`), any diff-introduced
+  workaround for a **third-party** dependency lacking `UPSTREAM(owner/repo#N)`,
+  or any diff-introduced reach-in to undocumented/private package internals
+  (internal DOM selectors, private CSS variables/classes, `!important` overrides)
+  is an `F*` finding (use `category: "package-misuse"` for consumer reach-ins/misuse,
+  and `category: "bug"` or `"design"` with `fix_layer: "owned-pkg"` and `package`
+  for defects inside an owned package). Pre-existing reach-ins in untouched base
+  code stay in Part 2 `W*`.
 - **Parameterized browser checks.** For every loop over states (`for (const
   side of ...)` / `args=...`), verify the script asserts the requested state
   took effect in the DOM (`data-side`, `dir`, `data-variant`, etc.) rather than
@@ -112,10 +131,15 @@ a file and record it via `lanefather review <id> --record <file> --reviewer <ali
     {
       "id": "F1",
       "severity": "P0 | P1 | P2 | P3",
+      "category": "bug | standards | docs | package-misuse | design",
       "file": "path/to/file.ext",
       "line": 42,
       "summary": "concise defect statement",
-      "falsifier": "cheapest test or command that confirms or kills the finding"
+      "falsifier": "cheapest test or command that confirms or kills the finding",
+      "missed_by": "lint | types | test | browser | api-design | docs-spec | process | none",
+      "fix_layer": "app | owned-pkg | third-party",
+      "package": "@scope/pkg (required when category is package-misuse or fix_layer is owned-pkg/third-party, else omit)",
+      "component": "ComponentName (optional when category is package-misuse, else omit)"
     }
   ]
 }
@@ -123,4 +147,5 @@ a file and record it via `lanefather review <id> --record <file> --reviewer <ali
 
 Use `"findings": []` when there are none (`"verdict": "approve"` may also carry
 non-blocking `P3` findings). Include `"P0"`–`"P3"` severities only (omit `W*`
-leads from `findings`).
+leads from `findings`). Set `missed_by` and `fix_layer` on every `P0`–`P2`
+finding (`P3` may use `"none"` / omit).

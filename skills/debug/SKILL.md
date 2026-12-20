@@ -51,12 +51,23 @@ where the real bug pattern happens. No such seam is an
 [architecture](../architecture/SKILL.md) finding: record it instead of writing a
 test that cannot fail.
 
-Name the defect class, not just this instance. Ask whether the triggering state
-is legitimate: if it should never exist, a guard, retry, or clamp hides the
-producer bug — fix the producer instead. Search for siblings in other paths and
-fix the class with a check or test that turns the next instance red. A bug that
-needs a particular order of events may owe an oracle law
-([tdd](../tdd/SKILL.md#the-loop)).
+Name the defect class, not just this instance. Check **fix ownership** against
+`docs/agents/domain.md` (`## Owned dependencies`, when present) before writing a
+patch:
+- **Producer inside this repo:** ask whether the triggering state is legitimate —
+  if it should never exist, a guard, retry, or clamp hides the producer bug; fix
+  the producer instead.
+- **Owned dependency** (a sibling package you own): fix invariant, contract, or
+  default bugs in the owning repository (use its checkout from
+  `~/.config/mastack/friction.json` when local), not via a consumer-app
+  workaround. Keep one-off screen composition in the app.
+- **Third-party dependency:** isolate the workaround in the consumer with an
+  `UPSTREAM(owner/repo#N)` mark so work stays unblocked, and draft an upstream
+  bug report or PR (ask the owner before posting to an external tracker/repo).
+
+Search for siblings in other paths and fix the class with a check or test that
+turns the next instance red. A bug that needs a particular order of events may
+owe an oracle law ([tdd](../tdd/SKILL.md#the-loop)).
 
 ## 4. Close
 

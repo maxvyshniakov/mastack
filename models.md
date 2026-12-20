@@ -19,7 +19,8 @@ unless `MASTACK_ALLOW_CREDITS=1` is prefixed.
 | review | Neon, high | Fable, high | Independent blind review of finished work. |
 | ui-review | Fable, medium | Opus, high | Visual, product, and design-system UI critique of assembled screens across themes, widths, and interactive states before promotion. |
 | specify | Fable, high | Neon, high | Specs, pre-lane Specifier notes, interface design, critiques, audits, and mid-flight Advisor calls. |
-| scout | none: the caller picks | none | Read-only repository mapping, call-site discovery, research, doc verification, and low-risk mechanical work. `choices = []`: the caller picks a model that fits the task. |
+| research | Opus, medium | Carbon, medium | Analytical read-only investigation: primary-source research, root-cause tracing, hypothesis verification against source code, and classification. |
+| scout | Hydrogen, medium | Sonnet, medium | Mechanical read-only search: repository mapping, call-site discovery, log/issue counts, doc verification, and pointer-only manifests. |
 
 ## Rules behind the table
 
@@ -37,12 +38,20 @@ unless `MASTACK_ALLOW_CREDITS=1` is prefixed.
 - **Two models for dangerous surfaces and Council critiques.** Migrations,
   auth, money, deletion, and Council plan critiques use `bin/role <role> --pair`
   to resolve a `(primary, partner)` pair of two distinct models.
-- **An empty role leaves the model to the caller.** `scout` has
-  `choices = []`: `bin/role scout` answers that no model is set and the caller
-  picks one for the task (exit `0`, `"open": true` and `"model": null` in
+- **An empty role leaves the model to the caller.** Any role configured with
+  `choices = []` is open: `bin/role <role>` answers that no model is set and the
+  caller picks one for the task (exit `0`, `"open": true` and `"model": null` in
   JSON; `--pair` gives the same answer), and `hooks/agent_role.py` leaves the
-  launch as it is. A local pin on the role still wins. A role whose choices
+  launch as it is. A local pin on an open role still wins. A role whose choices
   exist but are all skipped still exits `1`.
+- **Two read-only search tiers: `scout` vs `research`.** `scout` (`hydrogen`
+  `medium`, then `sonnet` `medium`) is strictly for mechanical, pointer-only fact
+  collection. `research` (`opus` `medium`, then `carbon` `medium`) is for
+  analytical investigation (external primary sources via `skills/research`,
+  root-cause tracing, and code-verified classification). In `hooks/agent_role.py`,
+  `research` matches only explicit `Role: research` / `[role: research]` markers
+  (never bare `"Research ..."` descriptions) so casual subagent descriptions are
+  not silently upgraded to Opus.
 - **Subagents name their model.** A subagent inherits the session's model unless
   told otherwise, so a dozen research agents on the frontier model is waste.
   Give every delegated task the role's model explicitly.
@@ -69,8 +78,8 @@ unless `MASTACK_ALLOW_CREDITS=1` is prefixed.
 
 ## Judgment scout policy
 
-Judgment models follow a three-tier boundary for spawning `scout` subagents
-(the role is open: the lead picks an economical model that fits the task):
+Judgment models follow a three-tier boundary for spawning read-only subagents
+(reviewers and Council critics spawn neither `scout` nor `research`):
 
 - **Tier 1 — Single-lane `review` and mid-flight Advisor (`0` scouts):**
   Reviewers and mid-flight Advisors never spawn child subagents (`scout_budget = 0`,
@@ -86,8 +95,8 @@ Judgment models follow a three-tier boundary for spawning `scout` subagents
 - **Tier 3 — Wide `specify` (`1–3` pointer-only scouts):**
   Only when target files are unknown across `>= 2` repositories or `> 25`
   candidate files (or when a brief explicitly grants `Scout budget: 1..3`), a
-  judgment lead may dispatch `1–3` parallel `scout` subagents (model of the
-  lead's choosing, `<= 15` tool calls and `<= 2,500` chars output each, `depth <= 1` — scouts
+  judgment lead may dispatch `1–3` parallel `scout` subagents (`bin/role scout` →
+  `hydrogen`/`sonnet` `medium`, `<= 15` tool calls and `<= 2,500` chars output each, `depth <= 1` — scouts
   never spawn children):
   - **Pointer-only output:** scouts return fact manifests (`file:line` pointers,
     symbol/call-site lists, config keys, raw counts) — never defect verdicts,
@@ -95,6 +104,9 @@ Judgment models follow a three-tier boundary for spawning `scout` subagents
   - **Mandatory first-hand verification:** the judgment model must batch-read
     every load-bearing `file:line` seam first-hand before writing a spec
     contract, architectural decision, or audit finding.
+  - **Standalone `research`:** use `bin/role research` (`opus`/`carbon` `medium`)
+    for standalone primary-source research (`skills/research`) or deep
+    root-cause/classification investigations outside `review`/`critique`.
 
 ## Running a role
 
@@ -111,13 +123,10 @@ review: neon (gemini-4-neon, google), effort high
   delegate_task: target.model="gemini-4-neon", target.options.thought_level="high"
 ```
 
-With `--exclude-family google`, it falls back to `fable` (`high`). An open role
-answers plainly:
-
-```
-$ bin/role scout
-scout: open, no model is set; the caller picks one for the task
-```
+With `--exclude-family google`, it falls back to `fable` (`high`). `bin/role scout`
+picks `hydrogen` (`medium`) with `sonnet` (`medium`) as fallback; `bin/role research`
+picks `opus` (`medium`) with `carbon` (`medium`) as fallback. Any role configured
+with `choices = []` is open and answers that the caller picks the model.
 
 For Council critiques or two-model panels, `--pair` resolves two distinct
 models in one call (exiting `1` if cooldowns or exclusions leave fewer than two

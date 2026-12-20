@@ -23,9 +23,14 @@ time was lost or a mistake was made, and what the agent believed at that moment.
   silently broken guard; wiring it is the fix. A repository with no guard at all
   (no hook, no CI running checks) is itself a finding.
 - **Judgment** (wrong trade-off, misread spec): a reviewer rule in the project's
-  standards (reviewers have the least context pressure, not implementers). When
-  the same review finding recurs across tasks in this session, promote it from
-  Judgment to Mechanical (lint, hygiene, or test check).
+  standards (reviewers have the least context pressure, not implementers).
+- **Escalation threshold** (canonical across `orchestrate`, `friction-audit`,
+  and `orchestration-audit`): act **immediately** (same cycle or batch finish
+  ticket) on any `P0` escape, any gap in an *existing* lint rule, or any
+  confirmed `fix_layer: owned-pkg` defect (file in the owning repo). Evaluate
+  for **promotion** to a new mechanical guard (new lint rule, public API/default
+  change, or new gate) once a defect class recurs **`>= 2` times** — land the
+  guard proven to bite, or record why it was declined.
 - **Navigation**: the agent searched long for something — add a pointer where it
   looked first.
 - **Information access**: the agent lacked visibility (log, service state) —

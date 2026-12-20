@@ -67,6 +67,9 @@ class AgentRoleTests(unittest.TestCase):
             ("ui-review: check Voice screen", "Inspect screenshots", model_id("fable"), "medium"),
             ("ui-critic: verify round 2", "Check fixes", model_id("fable"), "medium"),
             ("implementer: fix-lane alpha", "Fix findings", model_id("opus"), "medium"),
+            ("scout: find callers of parse()", "List call sites", model_id("sonnet"), "medium"),
+            ("Investigate root cause", "Role: research\nVerify against source", model_id("opus"), "medium"),
+            ("Investigate root cause", "[role: researcher] Verify against source", model_id("opus"), "medium"),
         ]
         for description, prompt, expected_model, expected_effort in cases:
             with self.subTest(description=description):
@@ -134,16 +137,20 @@ class AgentRoleTests(unittest.TestCase):
         updated = out["hookSpecificOutput"]["updatedInput"]
         self.assertEqual((updated["model"], updated["effort"]), ("claude-custom-1", "low"))
 
-    def test_leaves_an_open_role_launch_unchanged(self):
-        self.assertEqual(TABLE["roles"]["scout"]["choices"], [])
+    def test_research_role_requires_explicit_marker_and_ignores_casual_descriptions(self):
         for tool_input in (
-            {"description": "scout: find callers of parse()", "prompt": "List call sites"},
-            {"description": "Map callers", "prompt": "Role: scout\nFind call sites"},
-            {"description": "[role: scout] map", "prompt": "Find", "effort": "low"},
+            {"description": "Research where parse() is called", "prompt": "Find call sites"},
+            {"description": "researcher: check README", "prompt": "Read README"},
         ):
             with self.subTest(tool_input=tool_input):
                 self.assertIsNone(self.launch(tool_input))
 
+        explicit = self.launch({"description": "Research where parse() is called", "prompt": "Role: research\nCheck"})
+        self.assertIsNotNone(explicit)
+        updated = explicit["hookSpecificOutput"]["updatedInput"]
+        self.assertEqual((updated["model"], updated["effort"]), (model_id("opus"), "medium"))
+
+    def test_leaves_an_open_role_launch_unchanged(self):
         custom = self.tmp / "open.toml"
         custom.write_text(
             'schema = 1\n'
@@ -151,14 +158,27 @@ class AgentRoleTests(unittest.TestCase):
             '[roles.scout]\nchoices = []\n',
             encoding="utf-8",
         )
-        self.assertIsNone(self.launch({"description": "scout x", "prompt": "Role: scout"}, MASTACK_MODELS=str(custom)))
+        for tool_input in (
+            {"description": "scout: find callers of parse()", "prompt": "List call sites"},
+            {"description": "Map callers", "prompt": "Role: scout\nFind call sites"},
+            {"description": "[role: scout] map", "prompt": "Find", "effort": "low"},
+        ):
+            with self.subTest(tool_input=tool_input):
+                self.assertIsNone(self.launch(tool_input, MASTACK_MODELS=str(custom)))
 
     def test_a_local_pin_on_an_open_role_fills_the_launch(self):
+        custom = self.tmp / "open.toml"
+        custom.write_text(
+            'schema = 1\n'
+            '[models.sonnet]\nid = "claude-sonnet-5-5"\nfamily = "anthropic"\ncli = "claude"\n'
+            '[roles.scout]\nchoices = []\n',
+            encoding="utf-8",
+        )
         (self.config / "role-pins.json").write_text(
             json.dumps({"v": 1, "pins": {"scout": {"model": "sonnet", "effort": "low", "set_at": "2026-12-07"}}}),
             encoding="utf-8",
         )
-        out = self.launch({"description": "scout: map callers", "prompt": "Find call sites"})
+        out = self.launch({"description": "scout: map callers", "prompt": "Find call sites"}, MASTACK_MODELS=str(custom))
         self.assertIsNotNone(out)
         updated = out["hookSpecificOutput"]["updatedInput"]
         self.assertEqual((updated["model"], updated["effort"]), (model_id("sonnet"), "low"))

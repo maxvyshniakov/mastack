@@ -1,0 +1,74 @@
+---
+name: iterate
+description: Use for interactive, rapid multi-tweak sessions (UI polish, backend fixes, and owned-dependency tweaks in dialogue with the user) inside one live worktree with bounded checkpoints instead of parallel ticket lanes.
+---
+
+# Iterate
+
+Interactive co-driving mode: keep high speed across rapid tweaks to UI, backend,
+and owned packages without creating a new lane for every small change, while
+cutting bounded review checkpoints so a session never snowballs into an
+unreviewable diff.
+
+## Setup
+
+1. Read `docs/agents/checks.md`, `docs/agents/publishing.md`,
+   `docs/agents/domain.md` (`## Owned dependencies`, when present), and
+   `docs/agents/ui-review.md` (when touching UI). Never guess the project's slot
+   wrapper, gate, or promote command.
+2. Work on one dedicated session branch in a clean worktree (never dirty the
+   primary checkout on `main`/`dev`).
+3. Run every heavy check, build, and browser run through the project's slot
+   wrapper (`docs/agents/checks.md`), never bare heavy commands.
+
+## Rapid loop
+
+- Make small, coherent commits as each tweak lands so rollbacks and bisects stay
+  cheap. Keep focused tests green as you go ([tdd](../tdd/SKILL.md)).
+- When a UI tweak swaps a component primitive or changes DOM structure, verify
+  focus and layout-shift via the project's focused browser check when wired;
+  otherwise note it for the checkpoint's `ui-review`.
+- **Owned dependencies** (`docs/agents/domain.md` `## Owned dependencies`): fix
+  package defects and missing primitives in the owning repository, never via
+  consumer workarounds or private selector/CSS overrides.
+  - Open or reuse a branch/lane in the owning package repo (local checkout path
+    in `~/.config/mastack/friction.json` when present).
+  - While iterating, link locally via the mechanism documented in
+    `docs/agents/checks.md` (workspace/env-var source override) if configured,
+    keeping local paths out of commits; otherwise batch related kit tweaks on
+    the package branch.
+  - Before promoting the consumer checkpoint, finish the owning package's
+    checkpoint first (`lanefather check` / gate + [blind-review](../blind-review/SKILL.md)
+    recorded + publish/bump per `docs/agents/publishing.md`). Never ship an
+    unreviewed prerelease that the consumer pins.
+- **Third-party dependencies**: isolate a minimal consumer workaround marked
+  `UPSTREAM(owner/repo#N)` so iteration stays unblocked, and draft an upstream
+  bug report or PR (ask the owner before posting externally).
+
+## Checkpoints
+
+Cut a checkpoint whenever a logical screen or flow is complete, before switching
+to an unrelated subsystem, or as soon as the unreviewed branch diff approaches
+the [blind-review unit](../blind-review/SKILL.md#set-up) (~20 files or ~1,500
+changed lines — do not let a session accumulate thousands of unreviewed lines):
+
+1. **Verify.** Run the project's gate or `lanefather verify` on the checkpoint
+   commit (through the configured slot wrapper).
+2. **Review.** Run [blind-review](../blind-review/SKILL.md) on `<base>..HEAD`
+   and record the findings JSON trailer against the checkpoint SHA
+   (`lanefather review --overall <sha> --since <base> --record <file> --reviewer <alias>`
+   when `lanefather` is configured). Fix valid findings (one round, root cause)
+   and mark every finding `fixed:` or `rejected:`.
+3. **UI check.** If the checkpoint changed anything a person sees, run
+   [ui-review](../ui-review/SKILL.md) on the assembled tip before promoting and
+   disposition every finding and Garden item (`fixed:`/`ticket:`/`rejected:`).
+4. **Promote.** Publish via the project's configured promote/push command in
+   `docs/agents/publishing.md` ([push](../push/SKILL.md)), then rebase or branch
+   the next slice from the updated everyday branch and keep iterating.
+
+## Finish
+
+At session end, cut a final checkpoint for any remaining non-exempt changes (or
+commit clean WIP if the user wants to pause with [handoff](../handoff/SKILL.md)),
+confirm no local source-link overrides remain dirty, and summarize promoted SHAs,
+owned-package tickets/bumps, and open follow-ups.

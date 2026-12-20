@@ -66,6 +66,10 @@ class ResolveTests(RoleCase):
             ("ui-review", [], ("fable", "anthropic", "medium", "effort")),
             ("specify", [], ("fable", "anthropic", "high", "effort")),
             ("specify", ["--exclude-family", "anthropic"], ("neon", "google", "high", "thought_level")),
+            ("research", [], ("opus", "anthropic", "medium", "effort")),
+            ("research", ["--exclude-family", "anthropic"], ("carbon", "google", "medium", "thought_level")),
+            ("scout", [], ("hydrogen", "google", "medium", "thought_level")),
+            ("scout", ["--exclude-family", "google"], ("sonnet", "anthropic", "medium", "effort")),
         ]
         for role_name, extra_args, want in expected:
             with self.subTest(role=role_name, extra=extra_args):
@@ -73,8 +77,6 @@ class ResolveTests(RoleCase):
                 self.assertEqual((ans["model"], ans["family"], ans["effort"], ans["option"]), want)
                 self.assertFalse(ans["open"])
                 self.assertEqual(ans["quotas"], {})
-        scout = self.answer("scout")
-        self.assertEqual((scout["open"], scout["model"], scout["quotas"]), (True, None, {}))
 
         ui_pair = self.answer("ui-review", "--pair")
         self.assertEqual((ui_pair["primary"]["model"], ui_pair["primary"]["effort"]), ("fable", "medium"))
@@ -223,7 +225,7 @@ class ResolveTests(RoleCase):
     def test_schema_is_1_and_has_expected_roles_without_retired_fields(self):
         self.assertEqual(TABLE["schema"], 1)
         self.assertEqual(TABLE["active_families"], ["anthropic", "google"])
-        self.assertEqual(set(TABLE["roles"]), {"implement", "review", "ui-review", "specify", "scout"})
+        self.assertEqual(set(TABLE["roles"]), {"implement", "review", "ui-review", "specify", "research", "scout"})
         self.assertNotIn("sol", TABLE["models"])
         self.assertNotIn("codex", TABLE.get("cli", {}))
         self.assertNotIn("openai", TABLE.get("providers", {}))
@@ -233,7 +235,6 @@ class ResolveTests(RoleCase):
         for model in TABLE["models"].values():
             for forbidden_key in ("brief_guard", "competencies", "strengths", "caveats"):
                 self.assertNotIn(forbidden_key, model)
-        self.assertEqual(TABLE["roles"]["scout"]["choices"], [])
         for role_entry in TABLE["roles"].values():
             self.assertNotIn("only_families", role_entry)
             for choice in role_entry["choices"]:
@@ -343,50 +344,64 @@ class ResolveTests(RoleCase):
 
 
 class OpenRoleTests(RoleCase):
-    """A role with an empty `choices` list leaves the model to the caller (scout in the real table)."""
+    """A role with an empty `choices` list leaves the model to the caller."""
+
+    def open_table(self) -> str:
+        return self.table(
+            'schema = 1\n'
+            'active_families = ["anthropic", "google"]\n'
+            '[models.sonnet]\nid = "claude-sonnet-test"\nfamily = "anthropic"\ncli = "claude"\n'
+            '[models.hydrogen]\nid = "gemini-4-hydrogen"\nfamily = "google"\ncli = "antigravity"\n'
+            '[cli.claude]\noption = "effort"\nrun = ["claude", "-p", "--model", "{id}", "--effort", "{effort}"]\n'
+            '[cli.antigravity]\noption = "thought_level"\ndelegate_tool = "delegate_task"\n'
+            '[roles.openrole]\nchoices = []\n'
+        )
 
     def test_open_role_answers_that_the_caller_picks_in_text_and_json(self):
-        proc = self.role("scout")
+        path = self.open_table()
+        proc = self.role("openrole", MASTACK_MODELS=path)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(proc.stdout.strip(), "scout: open, no model is set; the caller picks one for the task")
+        self.assertEqual(proc.stdout.strip(), "openrole: open, no model is set; the caller picks one for the task")
         self.assertNotIn("no choice qualifies", proc.stdout)
 
-        ans = self.answer("scout")
-        self.assertEqual(ans, {"role": "scout", "open": True, "model": None,
+        ans = self.answer("openrole", MASTACK_MODELS=path)
+        self.assertEqual(ans, {"role": "openrole", "open": True, "model": None,
                                "note": "no model is set; the caller picks one for the task",
                                "skipped": [], "quotas": {}})
         for harness in ("claude", "t3"):
             with self.subTest(harness=harness):
-                self.assertEqual(self.answer("scout", "--harness", harness)["model"], None)
-        self.assertTrue(self.answer("scout", "--exclude-family", "anthropic")["open"])
+                self.assertEqual(self.answer("openrole", "--harness", harness, MASTACK_MODELS=path)["model"], None)
+        self.assertTrue(self.answer("openrole", "--exclude-family", "anthropic", MASTACK_MODELS=path)["open"])
 
     def test_open_role_pair_gives_the_same_open_answer(self):
-        proc = self.role("scout", "--pair")
+        path = self.open_table()
+        proc = self.role("openrole", "--pair", MASTACK_MODELS=path)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("scout (pair): open", proc.stdout)
+        self.assertIn("openrole (pair): open", proc.stdout)
         self.assertIn("the caller picks", proc.stdout)
 
-        pair = self.answer("scout", "--pair")
+        pair = self.answer("openrole", "--pair", MASTACK_MODELS=path)
         self.assertEqual((pair["open"], pair["primary"], pair["partner"]), (True, None, None))
         self.assertIn("caller picks", pair["note"])
         self.assertNotIn("error", pair)
 
     def test_a_local_pin_on_an_open_role_still_wins(self):
-        self.assertEqual(self.role("--pin", "scout", "sonnet").returncode, 0)
-        ans = self.answer("scout")
+        path = self.open_table()
+        self.assertEqual(self.role("--pin", "openrole", "sonnet", MASTACK_MODELS=path).returncode, 0)
+        ans = self.answer("openrole", MASTACK_MODELS=path)
         self.assertEqual((ans["open"], ans["model"], ans["effort"], ans["source"]), (False, "sonnet", "medium", "pin"))
-        self.assertIn("scout: sonnet", self.role("scout").stdout)
+        self.assertIn("openrole: sonnet", self.role("openrole", MASTACK_MODELS=path).stdout)
 
-        pair = self.answer("scout", "--pair")
+        pair = self.answer("openrole", "--pair", MASTACK_MODELS=path)
         self.assertEqual((pair["open"], pair["primary"]["model"], pair["partner"]), (True, "sonnet", None))
         self.assertIn("caller picks", pair["note"])
-        self.assertIn("partner: open", self.role("scout", "--pair").stdout)
+        self.assertIn("partner: open", self.role("openrole", "--pair", MASTACK_MODELS=path).stdout)
 
-        self.assertTrue(self.answer("scout", "--no-pins")["open"])
+        self.assertTrue(self.answer("openrole", "--no-pins", MASTACK_MODELS=path)["open"])
 
         # A pin that cannot run leaves the role open, with the reason.
-        self.assertEqual(self.role("--cooldown", "anthropic", "2h").returncode, 0)
-        cooled = self.answer("scout")
+        self.assertEqual(self.role("--cooldown", "anthropic", "2h", MASTACK_MODELS=path).returncode, 0)
+        cooled = self.answer("openrole", MASTACK_MODELS=path)
         self.assertEqual((cooled["open"], cooled["model"]), (True, None))
         self.assertTrue(any("in cooldown" in s["reason"] for s in cooled["skipped"]))
 
@@ -445,9 +460,9 @@ class RolePinTests(RoleCase):
         by_role = {row["role"]: row for row in stale_json["pins"]}
         self.assertTrue(any("old" in w for w in by_role["implement"]["warnings"]))
         self.assertTrue(any("no longer in models.toml" in w for w in by_role["scout"]["warnings"]))
-        # Missing pinned model falls back cleanly to models.toml default (scout: open, the caller picks).
+        # Missing pinned model falls back cleanly to models.toml default (scout: hydrogen medium).
         scout = self.answer("scout")
-        self.assertEqual((scout["open"], scout["model"]), (True, None))
+        self.assertEqual((scout["open"], scout["model"], scout["effort"]), (False, "hydrogen", "medium"))
         self.assertTrue(any("no longer in models.toml" in s["reason"] for s in scout["skipped"]))
 
         # --unpin removes one role; --unpin-all clears the rest.

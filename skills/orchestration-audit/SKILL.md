@@ -13,7 +13,7 @@ tickets or settings.
 **Scouting.** When an audit spans `>= 2` repositories or `> 25`
 unknown candidate files, the audit lead may dispatch `1–3` parallel
 pointer-only `scout` subagents (`<this skill's directory>/scripts/role scout`
-sets no model, so the lead picks one, `<= 15` tool calls and `<= 2,500` chars output each,
+→ `hydrogen`/`sonnet` `medium`, `<= 15` tool calls and `<= 2,500` chars output each,
 `depth <= 1` — scouts never spawn children) returning `file:line` & count
 manifests only, then **must** batch-read every load-bearing seam first-hand
 before writing audit findings.
@@ -77,10 +77,12 @@ Answer each with tool numbers (never generalize from one session):
    follow-ups), and owner questions history already answered.
 7. **Review & effort calibration (`blind-review`).** Findings/lane, findings per
    100k output tokens, `by_model_effort` WU share (`high` vs `medium`), and
-   rejected share by reviewer family and implementer model/effort; recurring
-   `should have been caught by` promoted to checks; 1-in-5 post-hoc audit of
-   exempt lanes. For `ui-review`: batches with UI that skipped it, and owner
-   corrections to screens it had approved.
+   rejected share by reviewer family and implementer model/effort; `lanefather
+   stats --json` `missed_by`, `fix_layer`, and `category` distributions
+   evaluated against [retro's escalation threshold](../retro/SKILL.md#classify-each-finding);
+   1-in-5 post-hoc audit of exempt lanes. For `ui-review`: batches with UI that
+   skipped it, un-dispositioned findings/Garden items, and owner corrections to
+   screens it had approved.
 8. **Parallelism bottleneck.** Machine-bound (slots, CPU/RAM) vs provider
    limit-bound.
 9. **Specifier cost & coverage vs review churn.** Read `lanefather stats --json`

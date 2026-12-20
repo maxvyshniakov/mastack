@@ -68,7 +68,8 @@ delete dead legacy examples so a locally right change stays repo-right.
 
 Per class: evidence with counts and links, coverage gaps from `health`, the
 layer, the change, priority, and whether it is an owner decision (API, visuals,
-breaking changes). Tag tracker issues created from audit findings with the
-`audit` label (create the label if missing). Findings are hypotheses until
-reproduced; each fix starts with a reproduction and ends with a guard that
-turns the next instance red.
+breaking changes). Follow [retro's escalation threshold](../retro/SKILL.md#classify-each-finding)
+when deciding immediate fixes vs promotion at `>= 2` recurrences. Tag tracker
+issues created from audit findings with the `audit` label (create the label if
+missing). Findings are hypotheses until reproduced; each fix starts with a
+reproduction and ends with a guard that turns the next instance red.

@@ -11,7 +11,8 @@ description: Use when asked for a review, what a diff could break (blast radius)
    is non-empty.
 2. **Spec.** The issue, spec, or brief answered. None: skip spec pass, say so.
 3. **Standards.** Repo coding standards, `docs/agents/checks.md` Review section,
-   and three baselines (documented rules override):
+   `docs/agents/domain.md` (`## Owned dependencies`, when present), and three
+   baselines (documented rules override):
    - **Smells:** unclear names, duplication, feature envy, data clumps,
      primitive obsession, repeated switches, shotgun surgery, speculative
      generality, middle men, bare our-code warning/alibi comments (`IMPORTANT`,

@@ -7,11 +7,10 @@ description: Use when asked to orchestrate, run implement-spec, or build several
 
 A **lane** is a registered unit of work with path **claims** in its own worktree; Slotfather leases capacity only for executions.
 
-Read `docs/agents/orchestration.md` (lane tool, report labels, review policy,
-owner queue, brief additions). Report missing project files; never guess tool or
-publishing policy. Drive every step through the lane tool when present, else
-worktrees, branches, `gh`, and a notes file. Default worktree path when
-`docs/agents/publishing.md` names none: `<repo>/.claude/worktrees/<name>`.
+Read `docs/agents/orchestration.md` and `docs/agents/domain.md` (`## Owned
+dependencies`, when present). Report missing project files; never guess tool or
+publishing policy. Drive steps via the lane tool when present, else worktrees,
+branches, `gh`, and notes. Default worktree path: `<repo>/.claude/worktrees/<name>`.
 
 ## Plan
 
@@ -52,8 +51,9 @@ updates keep them, and report active pins (`scripts/role --pins`):
   enforce model/option selection, batched whole-file reads, and bounded output
   via the brief.
 
-**Scouting.** `scripts/role scout` sets no model: pick an economical one that
-fits the task (`<= 15` tool calls and `<= 2,500` chars output each, `depth <= 1` — scouts never spawn children):
+**Scouting.** Use `scripts/role scout` (`hydrogen`/`sonnet` `medium`, `<= 15`
+tool calls and `<= 2,500` chars output each, `depth <= 1` — scouts never spawn
+children; use `scripts/role research` only for standalone analytical probes):
 - `review`, mid-flight Advisor, and delegated Council `critique`: `0` subagents
   (`depth <= 1`); verify changed files and immediate callers first-hand in
   batched whole-file reads (coordinator runs any doc/changelog `scout` sibling
@@ -158,10 +158,10 @@ drops kill foreground commands).
 
 ## Batch
 
-**UI first.** If the batch diff changes anything a person sees (screens,
-styles, UI packages), run [ui-review](../ui-review/SKILL.md) on the
-assembled tip before the gate, and again on screens changed after it.
-Promote only a tip whose UI is `approved`; lane approvals do not count.
+**UI first.** If the batch diff changes anything a person sees (screens, styles,
+UI packages), run [ui-review](../ui-review/SKILL.md) on the assembled tip before
+the gate and again on screens changed after it. Promote only an `approved` tip
+with every finding and Garden item dispositioned (`fixed:`/`ticket:`/`rejected:`).
 
 8. **Gate once per batch** on the batch tip (not per lane); bisect red suites
    across merges. Move to the everyday branch only when green and all reviews
@@ -190,8 +190,8 @@ Route non-code report lines before the final report:
 - `Decisions` (`[owner-visible]`): surface every changed user-facing default in the final report.
 - `Garden` and review `Follow-ups`: fold `small` same-root items into the fix round; deduplicate `lane` items against open issues and file (`Proof / Direction / Verify`); drop noise. Record `Garden yield` (kept vs dropped).
 - `Friction`: fix owned brief/doc/skill now and warn running lanes; file tool defects in the tool's tracker.
-- `Upstream`: file in owned dependency tracker; draft for owner elsewhere.
-- Review's "should have been caught by": promote recurring classes to a check or reviewer rule, not just a ticket.
+- `Upstream`: route owned-dependency defects to the owning repo and `lanefather park` blocked lanes (record tracker link); draft third-party reports/PRs for owner.
+- Review `missed_by` / `fix_layer`: apply [retro's escalation threshold](../retro/SKILL.md#classify-each-finding) (immediate on P0/lint-gap/owned-pkg; evaluate promotion at `>= 2`).
 
 End the final report with routing counts, `orchestration-audit` (weekly) and
 `test-audit` (monthly) dates from `${XDG_STATE_HOME:-$HOME/.local/state}/mastack/audits.json`

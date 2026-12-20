@@ -157,6 +157,7 @@ flowchart TD
 | [to-spec](skills/to-spec/SKILL.md) | The agreed design as a spec and contract tickets |
 | [architecture](skills/architecture/SKILL.md) | Finding shallow modules, designing an interface twice |
 | [orchestrate](skills/orchestrate/SKILL.md) | Parallel lanes, blind review, one gate per batch |
+| [iterate](skills/iterate/SKILL.md) | Interactive rapid UI/backend/dependency iteration with bounded checkpoints |
 | [tdd](skills/tdd/SKILL.md) | Red-green slices at public seams |
 | [debug](skills/debug/SKILL.md) | Reproduce first, falsifiable hypotheses, fix the class |
 | [benchmark](skills/benchmark/SKILL.md) | Vet performance numbers and run frozen-harness hillclimb loops |
@@ -286,11 +287,12 @@ repository's own [docs/agents/](docs/agents/) is a small example.
 
 ## Models
 
-[models.toml](models.toml) maps five roles (`implement`, `review`, `ui-review`, `specify`,
-`scout`) to an ordered list of models with effort, and optional `forbid_models`
+[models.toml](models.toml) maps six roles (`implement`, `review`, `ui-review`, `specify`,
+`research`, `scout`) to an ordered list of models with effort, and optional `forbid_models`
 guards: `implement` neon then opus, `review` neon then fable, `ui-review` fable
-then opus, `specify` fable then neon. `scout` lists no models: the caller picks
-one for the task.
+then opus, `specify` fable then neon, `research` opus then carbon (analytical
+primary-source and code investigations), and `scout` hydrogen then sonnet
+(mechanical pointer-only search).
 `bin/role <role>` evaluates local role pins, `active_families`, and temporary
 cooldowns (`--cooldown`) and prints the model, effort,
 and headless command (from `[cli.*]` or T3 Code `delegate_task`); skills that

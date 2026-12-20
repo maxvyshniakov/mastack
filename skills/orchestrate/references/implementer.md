@@ -30,6 +30,13 @@ only after a command fails: every help or status call rereads your whole context
 - A lane that touches UI reads `docs/agents/ui-review.md` before the first edit
   when the project has one: the owner's decisions there are requirements, and
   the batch's UI critic blocks on them.
+- Check `docs/agents/domain.md` (`## Owned dependencies`, when present): never
+  work around an **owned** package defect inside a consumer app (no silent
+  overrides or private selector/CSS hacks). Complete unaffected scope (or commit
+  clean WIP) and report the minimal repro under `Upstream:` so the coordinator
+  can `lanefather park` the lane and fix the owning package first. For
+  **third-party** dependency bugs, isolate the workaround with an
+  `UPSTREAM(owner/repo#N)` mark and list it under `Upstream:`.
 - Unsettled product question: implement the ticket's default (or today's
   behavior for anything owner-visible) and report it under `Questions`.
 - Unasked refactor (`tdd`, "Where the code goes"): do the small one inside your
@@ -101,9 +108,11 @@ Review runs on your committed tree before land, beside the lane check. Findings
 and check failures come back once while your context is warm. Run each finding's
 falsifier first as a failing test; if it passes on your tree, reject the finding
 with that test as the reason. Fix what holds at its root cause — not with the
-reviewer's patch — one finding or root per commit. Merge the integration tip,
-run focused checks (and the lane check if `Check: yours`), and hand back. There
-is no second review.
+reviewer's patch — one finding or root per commit. When a UI fix swaps a
+component primitive or changes DOM structure, verify focus and layout-shift via
+the project's focused browser check when wired, else record under `Least sure:`
+for batch `ui-review`. Merge the integration tip, run focused checks (and the
+lane check if `Check: yours`), and hand back. There is no second review.
 
 ## Report
 
@@ -149,7 +158,9 @@ Optional fields (omit completely when empty):
     `Verify:` test, lint rule, or command that proves the fix
 - `Friction:` one line per brief, doc, or tool defect costing turns, and the fix
   (code gotchas belong in project docs inside your lane).
-- `Upstream:` dependency defect worked around (`file:line`, upstream ask).
+- `Upstream:` dependency defect found — worked around with `UPSTREAM(owner/repo#N)`
+  for third-party only, never for owned packages (`file:line`, minimal repro,
+  tracker link or upstream ask).
 - `Screenshots:` `<light and dark paths> | n/a: <reason>` — **required** on any
   lane touching UI, layout, or styles (omit on non-UI lanes so missing pictures
   are never silent).

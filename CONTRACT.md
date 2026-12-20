@@ -10,7 +10,7 @@ longer docs it summarises instead of copying them.
 |---|---|
 | `docs/agents/publishing.md` | `push`, `release`, `finish`, `cleanup`, `orchestrate`, `babysit-pr` |
 | `docs/agents/checks.md` | `commit`, `tdd`, `benchmark`, `blind-review`, `browser-verify`, `test-audit`, `deps-update`, `orchestration-audit` |
-| `docs/agents/domain.md` | `grill-me`, `to-spec`, `architecture`, `research` |
+| `docs/agents/domain.md` | `grill-me`, `to-spec`, `architecture`, `research`, `debug`, `orchestrate`, `blind-review`, `ui-review`, `iterate` |
 | `docs/agents/issue-tracker.md` | `status`, `roadmap`, `to-spec`, `blind-review`, `orchestrate` |
 | `docs/agents/orchestration.md` | `orchestrate` |
 | `docs/agents/ui-review.md` (projects with a UI) | `ui-review`, `orchestrate` implementers, `friction-audit` |
@@ -117,6 +117,16 @@ does not hold the glossary terms itself).
 - ADRs: `<dir>` (default `docs/adr/`), numbered `0001-slug.md`.
 - Compatibility policy, if the project has one.
 - Research notes: `<dir>`, one cited file per question.
+
+## Owned dependencies
+Optional table for sibling packages you own (not third-party npm packages), so
+agents fix package defects at the owner instead of writing consumer workarounds.
+Keep local checkout paths out of Git (they live in `~/.config/mastack/friction.json`);
+link `docs/agents/publishing.md` for prerelease or version-bump delivery rules.
+
+| Package | Owns | Tracker | Delivery |
+|---|---|---|---|
+| `@scope/ui-kit` | Shared primitives, tokens, component lint | `owner/ui-kit` | See `publishing.md` |
 ```
 
 ## `docs/agents/issue-tracker.md`

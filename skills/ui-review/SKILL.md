@@ -49,10 +49,12 @@ Leave out what you expect it to find and which parts you think are fine.
 
 ## After the review
 
-- **One outcome per finding and Garden item**, written into the report file:
-  `fixed:<sha>`, `ticket:<link>` or `rejected:<reason>`. `P0`/`P1` introduced by the
-  change are fixed, or the owner accepts them by name. A `P2` without an outcome
-  is lost work.
+- **One outcome per finding and Garden item**, written into the report file
+  before the batch gate: `fixed:<sha>`, `ticket:<link>` or `rejected:<reason>`,
+  with `fix_layer` (`app` vs `owned-pkg` per `docs/agents/domain.md`) assigned
+  by the coordinator during triage. `P0`/`P1` introduced by the change are
+  fixed, or the owner accepts them by name. A `P2` or Garden item without an
+  outcome is lost work.
 - **Another round** after fixing a `P0`/`P1`, until `approved`. Send it to the same
   critic: it checks its own findings and regressions from the fixes, and raises
   nothing new on untouched screens. A fresh critic keeps finding new nits, so the

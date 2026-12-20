@@ -75,9 +75,9 @@ class SkillLintTests(unittest.TestCase):
                 self.assertIsNone(REPO_ISSUE_RE.search(line), f"{path.relative_to(ROOT)}:{lineno}: raw issue ref")
                 self.assertIsNone(GITHUB_ISSUE_URL_RE.search(line), f"{path.relative_to(ROOT)}:{lineno}: raw issue URL")
 
-    def test_models_toml_has_four_roles_without_retired_family_conditions(self):
+    def test_models_toml_has_expected_roles_without_retired_family_conditions(self):
         table = tomllib.loads((ROOT / "models.toml").read_text())
-        self.assertEqual(set(table["roles"]), {"implement", "review", "ui-review", "specify", "scout"})
+        self.assertEqual(set(table["roles"]), {"implement", "review", "ui-review", "specify", "research", "scout"})
         for role_name, entry in table["roles"].items():
             self.assertNotIn("only_families", entry, f"{role_name} should not use retired only_families")
             for choice in entry["choices"]:

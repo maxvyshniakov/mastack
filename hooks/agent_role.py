@@ -29,7 +29,11 @@ ROLE_ALIASES = {
     "ui-critic": "ui-review",
     "specifier": "specify",
     "advisor": "specify",
+    "researcher": "research",
 }
+# Roles that only match explicit `Role: <role>` / `[role: <role>]` markers so casual
+# descriptions like "Research where X is called" are not silently rewritten to Opus.
+EXPLICIT_ONLY_ROLES = {"research"}
 
 TAG_ROLE_RE = re.compile(r"(?i)\[role\s*:\s*([a-z][a-z0-9_-]*)\]")
 LINE_ROLE_RE = re.compile(r"(?im)^\s*(?:[-*]\s*)?(?:\*\*)?role(?:\*\*)?\s*:\s*([a-z][a-z0-9_-]*)\b")
@@ -66,7 +70,7 @@ def extract_role(tool_input: dict, known_roles: set[str]) -> str | None:
         if match:
             word = (match.group(1) or match.group(2) or "").lower()
             candidate = ROLE_ALIASES.get(word, word)
-            if candidate in known_roles:
+            if candidate in known_roles and candidate not in EXPLICIT_ONLY_ROLES:
                 return candidate
     return None
 

@@ -1,0 +1,3 @@
+interface:
+  display_name: "Iterate"
+  short_description: "Interactive rapid iteration in one worktree with bounded review checkpoints"

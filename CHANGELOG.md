@@ -3,14 +3,31 @@
 ## Unreleased
 
 - `models.toml`, `bin/role`, `hooks/model_roles.py`, `hooks/agent_role.py`,
+  `models.md`, `skills/research`: added `hydrogen` (`gemini-4-hydrogen`) and
+  split read-only search into mechanical `scout` (`hydrogen` medium, then
+  `sonnet` medium) and analytical `research` (`opus` medium, then `carbon`
+  medium; matched only on explicit `Role: research` / `[role: research]`
+  markers in `hooks/agent_role.py`, and wired into `skills/research`). Roles
+  with empty `choices = []` remain supported as open roles (`"open": true`,
+  `"model": null`, exit 0).
+- `CONTRACT.md`, `skills/blind-review`, `skills/debug`, `skills/to-spec`,
+  `skills/orchestrate`, `skills/ui-review`, `skills/retro`,
+  `skills/friction-audit`, `skills/orchestration-audit`: added `## Owned
+  dependencies` contract in `docs/agents/domain.md` (fix owned packages at the
+  owner, never via consumer workarounds; isolate third-party workarounds with
+  `UPSTREAM(...)` plus upstream report/PR), structured `category`/`package`/
+  `component`/`missed_by`/`fix_layer` fields in the `blind-review` JSON trailer
+  (removing test-only bias from `Should have been caught by`), canonical
+  escalation thresholds in `retro`, and UI fix-round focus/layout-shift check
+  in `implementer.md`.
+- Added the `iterate` skill (`skills/iterate`, `evals/iterate`): interactive
+  rapid multi-tweak sessions (UI, backend, and owned dependencies) inside one
+  live worktree with bounded review/promote checkpoints at the `blind-review`
+  unit size.
+- `models.toml`, `bin/role`, `hooks/model_roles.py`, `hooks/agent_role.py`,
   `models.md`: new role choices: `implement` neon then opus (medium), `review`
   neon then fable (high, no `forbid_models`), `ui-review` fable medium then opus
-  high, `specify` fable then neon (high). `scout` now lists no models: a role
-  with empty `choices` is open, so `bin/role scout` (and `--pair`) answers that
-  the caller picks the model, exits 0 and gives `"open": true`, `"model": null`
-  in JSON; the Agent hook leaves such a launch as it is. A local pin on an open
-  role still wins. `scout` used to pick sonnet or flash, and an empty role read
-  as a failure (`no choice qualifies`, exit 1).
+  high, `specify` fable then neon (high); open-role support for empty `choices`.
 - `skills/orchestrate`, `skills/blind-review`, `skills/tdd`, `skills/debug`,
   `skills/test-audit`, `CONTRACT.md`: oracle guidance now finds missing laws,
   not only protects existing ones. Lanes that alter oracle-owned code report
