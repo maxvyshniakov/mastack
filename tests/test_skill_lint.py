@@ -11,6 +11,8 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKILLS_DIR = ROOT / "skills"
 MAX_SKILL_LINES = 200
+MAX_SKILL_CHARS = 10_000
+MAX_SKILL_PROSE_LINE = 140
 REPO_ISSUE_RE = re.compile(r"(?<!UPSTREAM\()(?<![\w/])(?!owner/|acme/)(?:[A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+#\d+\b")
 GITHUB_ISSUE_URL_RE = re.compile(r"https?://github\.com/(?!owner/|acme/)[^/\s]+/[^/\s]+/issues/\d+")
 MD_LINK_RE = re.compile(r"\]\(([^)#]+)(?:#[^)]+)?\)")
@@ -30,8 +32,37 @@ class SkillLintTests(unittest.TestCase):
                 self.assertIn("short_description:", yaml_text)
                 text = (skill / "SKILL.md").read_text()
                 lines = text.splitlines()
-                self.assertLessEqual(len(lines), MAX_SKILL_LINES,
-                                     f"{skill.name}/SKILL.md has {len(lines)} lines (limit {MAX_SKILL_LINES})")
+                self.assertLessEqual(
+                    len(lines),
+                    MAX_SKILL_LINES,
+                    f"{skill.name}/SKILL.md has {len(lines)} lines (limit {MAX_SKILL_LINES}); "
+                    "extract branch-only detail into references/ instead of compressing qualifiers",
+                )
+                self.assertLessEqual(
+                    len(text),
+                    MAX_SKILL_CHARS,
+                    f"{skill.name}/SKILL.md has {len(text)} chars (limit {MAX_SKILL_CHARS}); "
+                    "extract branch-only detail into references/ instead of unwrapping paragraphs",
+                )
+                in_fence = False
+                for lineno, line in enumerate(lines, 1):
+                    if line.lstrip().startswith("```"):
+                        in_fence = not in_fence
+                        continue
+                    if (
+                        in_fence
+                        or line.startswith("description:")
+                        or line.lstrip().startswith("|")
+                        or "http://" in line
+                        or "https://" in line
+                    ):
+                        continue
+                    self.assertLessEqual(
+                        len(line),
+                        MAX_SKILL_PROSE_LINE,
+                        f"{skill.name}/SKILL.md:{lineno} has {len(line)} chars (limit {MAX_SKILL_PROSE_LINE}); "
+                        "wrap prose cleanly and extract branch detail into references/ instead of dodging line limits",
+                    )
                 self.assertTrue(text.startswith("---\n"), f"{skill.name}/SKILL.md missing YAML frontmatter")
                 front = text.split("---\n", 2)[1]
                 self.assertRegex(front, rf"(?m)^name:\s*{re.escape(skill.name)}\s*$")

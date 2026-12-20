@@ -28,6 +28,8 @@ description: Use when writing, editing or auditing agent instructions (AGENTS.md
 - **Disclose by branch.** Keep what every path needs in the always-loaded file
   (`SKILL.md` body, `AGENTS.md`; ≤200 lines) and move branch-only detail to a
   linked reference one level deep (references do not link to other references).
+  When approaching the ceiling (~170 lines), extract a branch into `references/`
+  rather than compressing load-bearing qualifiers or unwrapping paragraphs.
 - **Mechanical rule, mechanical check.** A fixed pattern belongs in a lint
   rule, hook or test, not in prose. Delete replaced prose only after proving
   the check bites ([retro](../retro/SKILL.md#prove-it-bites)) — never drop an
@@ -40,7 +42,9 @@ Read every agent-facing file in scope and report:
 
 - broken links, paths and commands that no longer exist;
 - rules and special cases without a reason a reader could judge by;
-- always-loaded files over about 200 lines, and references nested deeper than one link;
+- always-loaded files over about 200 lines, references nested deeper than one
+  link, or prose compressed/unwrapped near a ceiling in ways that drop qualifiers
+  instead of extracting a reference;
 - contradictions between copies of the same rule, with the canonical copy;
 - facts duplicated across files, and where each belongs;
 - stale facts against the current code and tools;

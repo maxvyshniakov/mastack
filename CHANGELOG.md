@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `skills/orchestrate`, `skills/agent-docs`, `tests/test_skill_lint.py`:
+  extracted Specifier/Advisor/scouting budgets into
+  `skills/orchestrate/references/specifier-and-scouting.md` and unreviewed-land
+  recovery, remote-command detaching, and `Finish` routing into
+  `skills/orchestrate/references/batch-verification.md`, bringing
+  `orchestrate/SKILL.md` under 165 lines / 10,000 chars; added mechanical
+  `MAX_SKILL_CHARS` (`10,000`) and `MAX_SKILL_PROSE_LINE` (`140`) guards in
+  `tests/test_skill_lint.py` plus anti-compression guidance in `agent-docs` so
+  skills extract references rather than dropping qualifiers to fit a line cap.
+
 - `models.toml`, `hooks/agent_role.py`, `models.md`, `skills/research`: added
   `hydrogen` (`gemini-4-hydrogen`) and split read-only search into mechanical
   `scout` (`hydrogen` medium, then `sonnet` medium) and analytical `research`
