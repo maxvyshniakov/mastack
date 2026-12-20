@@ -14,7 +14,6 @@ longer docs it summarises instead of copying them.
 | `docs/agents/issue-tracker.md` | `status`, `roadmap`, `to-spec`, `blind-review`, `orchestrate` |
 | `docs/agents/orchestration.md` | `orchestrate` |
 | `docs/agents/ui-review.md` (projects with a UI) | `ui-review`, `orchestrate` implementers, `retro`, `iterate` |
-| `docs/agents/hooks.json` | the Bash hook's `release_guard` check |
 
 `AGENTS.md` stays the entry point and points at these files; it does not repeat
 them.
@@ -189,32 +188,6 @@ stay out. Aim for under 40 entries: merge repeats into one broader rule.
 ## Left to judgment
 - <Where the owner chose differently on purpose, so the critic does not turn it into a rule.>
 ```
-
-## `docs/agents/hooks.json`
-
-Machine-read, so JSON. Holds project-specific settings for `release_guard`:
-
-```json
-{
-  "lanefather_commands": ["tools/lane"],
-  "release_standing": {"packages": ["@scope/pkg"], "levels": ["patch", "minor"]}
-}
-```
-
-`lanefather_commands` (optional) names project wrappers with Lanefather's CLI
-so `release_guard` recognizes `<wrapper> promote --ship` (including global
-`--config PATH` / `--config=PATH` forms); paths match literally or by suffix.
-The machine settings file (`~/.config/mastack/hooks.json`) can declare wrappers
-too.
-
-`release_standing` is the owner's standing permission for routine releases,
-read by the release guard from the file in the commit the remote's `main`
-points at (`git ls-remote origin`; a local branch or an unlanded edit does not
-count). It names the package, by its `package.json` name, that agents may
-release and publish without asking, and the levels (`patch`, `minor`; both when
-left out, none for `[]`). The guard supports one publishable package per
-repository, at the root or in `packages/<name>`. Declare it only after its
-first publication. Say the same in `publishing.md` under Release.
 
 ## Workaround marks
 

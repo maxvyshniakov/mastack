@@ -105,7 +105,6 @@ class CrossHookShellCTests(HookCase):
 
     def test_rcfile_c_and_c_double_dash_deny_across_hooks(self):
         hooks = [
-            ("release_guard.py", "npm publish", "release-guard denied"),
             ("simctl_boot.py", "xcrun simctl boot UDID-1", "simctl-boot denied"),
             ("docker_desktop.py", "pkill -f docker", "docker-desktop denied"),
         ]
@@ -120,7 +119,6 @@ class CrossHookShellCTests(HookCase):
 
     def test_bash_norc_does_not_treat_script_file_as_inline_c_across_hooks(self):
         cases = [
-            ("release_guard.py", "bash -norc 'npm publish'"),
             ("simctl_boot.py", "bash -norc 'xcrun simctl boot UDID-1'"),
             ("docker_desktop.py", "bash -norc 'pkill -f docker'"),
         ]

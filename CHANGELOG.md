@@ -22,11 +22,14 @@
     verify/flake timing, slow/flaky test suites) and `skills/retro` (session
     retros, package friction via `bin/friction`, test blindspots, and explicit
     rule pruning), keeping `agent-docs` and `deps-update` standalone.
+  - Removed `hooks/release_guard.py` (replaced by infrastructure-level npm
+    Trusted Publishing / OIDC with GitHub Environment approval, branch
+    protection, and zero local publish tokens in `~/.npmrc`).
   - Removed noisy Claude-only hooks (`slot_label.py`, `zsh_word_split.py`,
     `unguarded_sequence.py`, `shell_pitfalls.py`, `codex_credits.py`, and
     `PostToolUse` `friction_hook.py` — `hooks/register.py` now cleanly removes
-    any legacy `friction_hook.py` entry on install/reinstall) while keeping all
-    active safety hooks (`release_guard.py`, `git_guard.py`, `lease_guard.py`,
+    any legacy `friction_hook.py` entry on install/reinstall) while keeping
+    active host safety hooks (`git_guard.py`, `lease_guard.py`,
     `docker_desktop.py`, `simctl_boot.py`, `pgrep_self_match.py`,
     `agent_role.py`, `lifecycle.py`) and offline `bin/friction` /
     `hooks/friction_journal.py`.

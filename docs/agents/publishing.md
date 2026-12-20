@@ -24,7 +24,7 @@
 ## Release
 - Cut a release on `main` only after the target commit passes CI: update
   `CHANGELOG.md`, commit `chore: release X.Y.Z`, tag `git tag -a vX.Y.Z -m "vX.Y.Z"`,
-  and push the commit and tag with explicit owner approval (`release_guard`).
+  and push the commit and tag with explicit owner approval.
 - GitHub's `protect-main` and `protect-release-tags` rulesets prevent deletion
   and force-pushes on `main` and `v*` tags.
 

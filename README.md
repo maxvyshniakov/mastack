@@ -57,7 +57,7 @@ when an incident proves it wrong. Take what fits, adapt the rest.
   [CONTRACT.md](CONTRACT.md) separates portable process from repo facts
   (`docs/agents/*.md`), so one skill pack works across repositories without
   guessing. Deterministic CLIs (`bin/role`, `bin/quiet-cap`, `bin/friction`,
-  `bin/check`, `bin/sync-docs`) and safety hooks (`git_guard`, `release_guard`,
+  `bin/check`, `bin/sync-docs`) and safety hooks (`git_guard`,
   `lease_guard`, `docker_desktop`, `simctl_boot`, `pgrep_self_match`) enforce
   hard invariants mechanically instead of relying on prose.
 
@@ -313,16 +313,16 @@ and runs alone as a hook too; its docstring defines exactly what it denies.
 | `pgrep_self_match` | a `pgrep -f` that waits (an if, while or until condition, a loop body) or a `pkill -f` anywhere, whose literal pattern matches its own command, so it finds every agent shell running that text (a wait loop never ends) |
 | `docker_desktop` | quitting, killing or restarting Docker Desktop (`killall`/`pkill` of its processes, `kill` of a pid found by name, `docker desktop stop`/`restart`, plus on macOS `osascript` quit and `open` without `-g` and `-j`); the message names `docker compose restart`, `docker compose up -d --force-recreate`, `docker info` and `open -gja Docker`. Other docker CLI use and OrbStack's `orb`/`orbctl` pass |
 | `simctl_boot` | `xcrun simctl boot` (or `bootstatus -b`) not run under `spawnfather own --kind simulator` (or legacy `junkfather own --kind simulator`), which shuts the simulator down at session end or its TTL; the message shows the wrapped command. Passes when neither is installed |
-| `release_guard` | Releases, publishes, release workflow dispatches, `v*` tag pushes and `lanefather promote --ship`, in their ordinary spellings, unless the environment carries an owner go-ahead (`MASTACK_RELEASE_OK=<package>@<version>`, not set in the command itself) or the project's `release_standing` (on the remote's `main`) covers it: one plain documented release command, alone, from the repository root, for a patch or minor of its one already-published package with no Breaking entry and unchanged access, read from the commit and the remote. Visibility, access and Pages changes are always the owner's. A refused command gets a permission card only where it reaches the owner (T3 Code Claude sessions in default, accept-edits or full-access mode, not a subagent); elsewhere a deny naming the missing fact. It fails closed: an unreadable release command or a spent hook budget refuses |
 | `lease_guard` | a `kill`, `pkill` or `killall` that reaches a process inside another holder's `slotfather` lease; passes when slotfather is absent |
 
-A deny from any check wins and names each check that denied. Every check except
-`release_guard` fails open: unreadable input, configuration or project files
-let the command run, and a check that crashes is logged to `guard.log` and
-skipped (`release_guard` fails closed on commands that name a release or
-publish). Parsers run first; `lease_guard` runs last only while nothing is
-denied, sharing a time budget below the hook's timeout so a slow `slotfather`
-cannot drop a deny already found.
+A deny from any check wins and names each check that denied. Every check fails
+open: unreadable input, configuration or project files let the command run, and
+a check that crashes is logged to `guard.log` and skipped. Parsers run first;
+`lease_guard` runs last only while nothing is denied, sharing a time budget
+below the hook's timeout so a slow `slotfather` cannot drop a deny already
+found. Release and publish protection lives in infrastructure (GitHub Branch
+Protection, npm Trusted Publishing / OIDC with GitHub Environment approval, and
+no local publish tokens) rather than shell parsing.
 
 - **Agent role hook**: `bin/install` also registers `hooks/agent_role.py` as a
   `PreToolUse` hook for the `Agent` tool so a subagent launch naming `Role: <role>`
@@ -359,7 +359,6 @@ cannot drop a deny already found.
   checkouts protected for the owner while agents work in `.claude/worktrees/`,
   where `push-by-name` and `shared-checkout` apply), `state_dir` (for
   `guard.log`), `lane_records` (the lane tool's records, for `lease_guard`),
-  `lanefather_commands` (project wrapper paths recognized by `release_guard`),
   and `slotfather` (its path when not on `PATH`). Start from
   `hooks/hooks.example.json`; `bin/install` refuses to register the hook while
   the file is missing. `{}` is a valid start: `push-by-name` and
@@ -369,8 +368,6 @@ cannot drop a deny already found.
   ```json
   { "checkouts": ["~/code/app"] }
   ```
-- **Project steps**, `docs/agents/hooks.json` in the session's repository
-  (see [CONTRACT.md](CONTRACT.md#docsagentshooksjson)).
 - **Overrides** are the owner's: a command starting `GIT_GUARD_OK="<reason>"`
   passes `git_guard`; `LEASE_GUARD_OK="<reason>"` turns a lease deny into a
   permission prompt. Both are logged.
@@ -388,13 +385,10 @@ cannot drop a deny already found.
   `git_guard` runs `git rev-parse` in directories the command names, and
   `lease_guard` (only on commands with `kill`) runs `slotfather status`, `ps`,
   and the read-only producer the command names (`pgrep`, `lsof -t`, or reading
-  the pid file of `cat FILE`). General checks make no network requests and fail
-  open, with two explicit exceptions in `release_guard`: it **fails closed** on
-  release-matching commands and performs **one read-only network call**
-  (`git ls-remote origin`) when evaluating `release_standing`. Only `guard.log`
-  is written in the state directory (default `$XDG_STATE_HOME/mastack`). Hooks
-  catch agent mistakes; they are not a sandbox, and a script file can bypass
-  them.
+  the pid file of `cat FILE`). Every check makes no network requests and fails
+  open. Only `guard.log` is written in the state directory (default
+  `$XDG_STATE_HOME/mastack`). Hooks catch agent mistakes; they are not a
+  sandbox, and a script file can bypass them.
 - **Harness scope boundary.** Claude Code hooks (`PreToolUse` and `lifecycle`)
   run in **Claude-backed sessions** (standalone Claude Code and
   Claude-backed T3 Code threads). Non-Claude harnesses (Antigravity `agy` and

@@ -39,11 +39,11 @@ Read these before installing; they are short.
   To decide, it may run `git rev-parse` in a directory the command names,
   `slotfather status`, `ps`, and `pgrep` or `lsof -t` with the arguments the
   command itself gives them, and read a pid file the command names with `cat`.
-  It writes only `guard.log` in its state directory. General checks make no
-  network requests and fail open (on any error the command runs), with two
-  explicit exceptions in `release_guard`: it **fails closed** on
-  release-matching commands and performs **one read-only network call**
-  (`git ls-remote origin`) when evaluating `release_standing`.
+  It writes only `guard.log` in its state directory. Every check makes no
+  network requests and fails open (on any error the command runs). Release
+  protection belongs in infrastructure (GitHub Branch Protection, npm Trusted
+  Publishing / OIDC with GitHub Environment approval, and no local publish
+  tokens in the agent shell) rather than shell-string parsing.
 - **Harness scope boundary:** Claude Code hooks (`PreToolUse` and `lifecycle`)
   run in **Claude-backed sessions** (standalone Claude Code and Claude-backed T3
   Code threads). Non-Claude harnesses (Antigravity `agy` and Antigravity-backed

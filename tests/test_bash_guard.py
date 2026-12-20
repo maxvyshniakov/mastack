@@ -15,7 +15,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import test_docker_desktop  # noqa: E402
 import test_git_guard  # noqa: E402
 import test_pgrep_self_match  # noqa: E402
-import test_release_guard  # noqa: E402
 import test_simctl_boot  # noqa: E402
 from hook_test_support import HOOKS, HookCase, hook_io_reset  # noqa: E402
 
@@ -35,9 +34,6 @@ class BashGuardTests(HookCase):
                  lambda t, c: t.decide(c["command"], "bash_guard.py")),
                 (test_simctl_boot.SimctlBootTests, test_simctl_boot.SimctlBootTests.cases,
                  test_simctl_boot.SimctlBootTests.expect, ("simctl-boot denied",),
-                 lambda t, c: t.decide(c["command"], "bash_guard.py")),
-                (test_release_guard.ReleaseGuardTests, test_release_guard.ReleaseGuardTests.cases,
-                 test_release_guard.ReleaseGuardTests.expect, ("release-guard denied",),
                  lambda t, c: t.decide(c["command"], "bash_guard.py"))]
         for kind, cases, expect, mine, decide in sets:
             runner = kind()
