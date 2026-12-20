@@ -33,10 +33,9 @@ unreviewable diff.
   consumer workarounds or private selector/CSS overrides.
   - Open or reuse a branch/lane in the owning package repo (local checkout path
     in `~/.config/mastack/friction.json` when present).
-  - While iterating, link locally via the mechanism documented in
-    `docs/agents/checks.md` (workspace/env-var source override) if configured,
-    keeping local paths out of commits; otherwise batch related kit tweaks on
-    the package branch.
+  - If `docs/agents/checks.md` documents a local source override
+    (workspace/env-var link), use it while iterating and keep local paths out of
+    commits; otherwise batch related kit tweaks on the package branch.
   - Before promoting the consumer checkpoint, finish the owning package's
     checkpoint first (`lanefather check` / gate + [blind-review](../blind-review/SKILL.md)
     recorded + publish/bump per `docs/agents/publishing.md`). Never ship an
@@ -52,16 +51,18 @@ to an unrelated subsystem, or as soon as the unreviewed branch diff approaches
 the [blind-review unit](../blind-review/SKILL.md#set-up) (~20 files or ~1,500
 changed lines — do not let a session accumulate thousands of unreviewed lines):
 
-1. **Verify.** Run the project's gate or `lanefather verify` on the checkpoint
-   commit (through the configured slot wrapper).
-2. **Review.** Run [blind-review](../blind-review/SKILL.md) on `<base>..HEAD`
+1. **Review.** Run [blind-review](../blind-review/SKILL.md) on `<base>...HEAD`
    and record the findings JSON trailer against the checkpoint SHA
    (`lanefather review --overall <sha> --since <base> --record <file> --reviewer <alias>`
    when `lanefather` is configured). Fix valid findings (one round, root cause)
    and mark every finding `fixed:` or `rejected:`.
-3. **UI check.** If the checkpoint changed anything a person sees, run
-   [ui-review](../ui-review/SKILL.md) on the assembled tip before promoting and
+2. **UI check.** If the checkpoint changed anything a person sees, run
+   [ui-review](../ui-review/SKILL.md) on the assembled tip before the gate and
    disposition every finding and Garden item (`fixed:`/`ticket:`/`rejected:`).
+3. **Verify.** Gate once on the final post-fix tip through the project's
+   configured slot wrapper (`docs/agents/checks.md`) — or let the promote
+   pre-push hook run it when `docs/agents/publishing.md` says not to run the
+   gate by hand first.
 4. **Promote.** Publish via the project's configured promote/push command in
    `docs/agents/publishing.md` ([push](../push/SKILL.md)), then rebase or branch
    the next slice from the updated everyday branch and keep iterating.

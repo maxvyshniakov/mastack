@@ -8,12 +8,12 @@ longer docs it summarises instead of copying them.
 
 | File | Read by |
 |---|---|
-| `docs/agents/publishing.md` | `push`, `release`, `finish`, `cleanup`, `orchestrate`, `babysit-pr` |
-| `docs/agents/checks.md` | `commit`, `tdd`, `benchmark`, `blind-review`, `browser-verify`, `test-audit`, `deps-update`, `orchestration-audit` |
+| `docs/agents/publishing.md` | `push`, `release`, `finish`, `cleanup`, `orchestrate`, `babysit-pr`, `iterate` |
+| `docs/agents/checks.md` | `commit`, `tdd`, `benchmark`, `blind-review`, `browser-verify`, `test-audit`, `deps-update`, `orchestration-audit`, `iterate` |
 | `docs/agents/domain.md` | `grill-me`, `to-spec`, `architecture`, `research`, `debug`, `orchestrate`, `blind-review`, `ui-review`, `iterate` |
 | `docs/agents/issue-tracker.md` | `status`, `roadmap`, `to-spec`, `blind-review`, `orchestrate` |
 | `docs/agents/orchestration.md` | `orchestrate` |
-| `docs/agents/ui-review.md` (projects with a UI) | `ui-review`, `orchestrate` implementers, `friction-audit` |
+| `docs/agents/ui-review.md` (projects with a UI) | `ui-review`, `orchestrate` implementers, `friction-audit`, `iterate` |
 | `docs/agents/hooks.json` | the Bash hook's `unguarded_sequence` and `release_guard` checks |
 
 `AGENTS.md` stays the entry point and points at these files; it does not repeat
@@ -70,6 +70,9 @@ them.
 
 ## Focused
 - Per area: the command that checks one change quickly (a test file, a filter).
+- Local source links (optional): how to point the app at a sibling owned-package
+  checkout during interactive iteration (workspace or env-var override), keeping
+  local paths out of Git.
 
 ## Full gate
 - The command, how long it takes, what it covers, when to run it (usually once,

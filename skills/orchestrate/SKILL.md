@@ -7,10 +7,10 @@ description: Use when asked to orchestrate, run implement-spec, or build several
 
 A **lane** is a registered unit of work with path **claims** in its own worktree; Slotfather leases capacity only for executions.
 
-Read `docs/agents/orchestration.md` and `docs/agents/domain.md` (`## Owned
-dependencies`, when present). Report missing project files; never guess tool or
-publishing policy. Drive steps via the lane tool when present, else worktrees,
-branches, `gh`, and notes. Default worktree path: `<repo>/.claude/worktrees/<name>`.
+Read `docs/agents/orchestration.md` and `docs/agents/domain.md` (`## Owned dependencies`, when present).
+Report missing project files; never guess tool or publishing policy. Drive steps via the lane tool when present,
+else worktrees, branches, `gh`, and notes. Default worktree path (when `docs/agents/publishing.md` names none):
+`<repo>/.claude/worktrees/<name>`.
 
 ## Plan
 

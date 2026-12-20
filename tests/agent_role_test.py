@@ -170,7 +170,7 @@ class AgentRoleTests(unittest.TestCase):
         custom = self.tmp / "open.toml"
         custom.write_text(
             'schema = 1\n'
-            '[models.sonnet]\nid = "claude-sonnet-5-5"\nfamily = "anthropic"\ncli = "claude"\n'
+            '[models.sonnet]\nid = "claude-fixture-sonnet"\nfamily = "anthropic"\ncli = "claude"\n'
             '[roles.scout]\nchoices = []\n',
             encoding="utf-8",
         )
@@ -181,7 +181,7 @@ class AgentRoleTests(unittest.TestCase):
         out = self.launch({"description": "scout: map callers", "prompt": "Find call sites"}, MASTACK_MODELS=str(custom))
         self.assertIsNotNone(out)
         updated = out["hookSpecificOutput"]["updatedInput"]
-        self.assertEqual((updated["model"], updated["effort"]), (model_id("sonnet"), "low"))
+        self.assertEqual((updated["model"], updated["effort"]), ("claude-fixture-sonnet", "low"))
 
     def test_honors_local_claude_role_pin(self):
         (self.config / "role-pins.json").write_text(

@@ -2,14 +2,13 @@
 
 ## Unreleased
 
-- `models.toml`, `bin/role`, `hooks/model_roles.py`, `hooks/agent_role.py`,
-  `models.md`, `skills/research`: added `hydrogen` (`gemini-4-hydrogen`) and
-  split read-only search into mechanical `scout` (`hydrogen` medium, then
-  `sonnet` medium) and analytical `research` (`opus` medium, then `carbon`
-  medium; matched only on explicit `Role: research` / `[role: research]`
-  markers in `hooks/agent_role.py`, and wired into `skills/research`). Roles
-  with empty `choices = []` remain supported as open roles (`"open": true`,
-  `"model": null`, exit 0).
+- `models.toml`, `hooks/agent_role.py`, `models.md`, `skills/research`: added
+  `hydrogen` (`gemini-4-hydrogen`) and split read-only search into mechanical
+  `scout` (`hydrogen` medium, then `sonnet` medium) and analytical `research`
+  (`opus` medium, then `carbon` medium; matched only on explicit
+  `Role: research` / `[role: research]` markers in `hooks/agent_role.py`, and
+  wired into `skills/research`). Roles with empty `choices = []` remain
+  supported as open roles (`"open": true`, `"model": null`, exit 0).
 - `CONTRACT.md`, `skills/blind-review`, `skills/debug`, `skills/to-spec`,
   `skills/orchestrate`, `skills/ui-review`, `skills/retro`,
   `skills/friction-audit`, `skills/orchestration-audit`: added `## Owned

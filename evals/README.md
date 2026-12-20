@@ -15,8 +15,8 @@ bin/eval push --agent agy                    # the same scenarios with Antigravi
 bin/eval push --agent codex --model <id>     # Codex requires an explicit --model
 ```
 
-The runner covers 8 skills (`benchmark`, `browser-verify`, `commit`,
-`deps-update`, `orchestrate`, `push`, `rate`, `ui-review`). It links every mastack skill (except the target
+The runner covers 9 skills (`benchmark`, `browser-verify`, `commit`,
+`deps-update`, `iterate`, `orchestrate`, `push`, `rate`, `ui-review`). It links every mastack skill (except the target
 skill under `--without-skill`) into the scratch repository's `.claude/skills`
 and `.agents/skills`, and runs Claude with project settings only, so user-level
 hooks and skills do not decide the result. Execution mode per harness: Claude runs
