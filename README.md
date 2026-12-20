@@ -29,12 +29,12 @@ when an incident proves it wrong. Take what fits, adapt the rest.
   "what is Red-Green-Refactor" filler: `tdd` goes straight to public seams,
   independent expected values, the cheapest layer (`model` / `render` /
   `browser` / `process`), zero sleeps, and non-tautological assertions.
-- **Warm-context "Garden" leads (~10–20% extra output, high leverage).** Standard
+- **Warm-context follow-ups (high leverage, low extra output).** Standard
   agent loops wear blinders: implementers build strictly to spec, reviewers check
-  strictly against spec. Here, both implementers (`Garden`, `Least sure`) and
-  reviewers (`Part 2: Follow-ups` — repeating defect classes, symmetry gaps,
+  strictly against spec. Here, both implementers (`Follow-ups`, `Least sure`)
+  and reviewers (`Part 2: Follow-ups` — repeating defect classes, symmetry gaps,
   wrong-layer patches) surface systemic problems while their context is already
-  warm, structured as `Proof / Direction / Verify` so the next agent starts warm.
+  warm, with concrete proof, owning seam, and verification steps.
 - **Blind independent review with falsifiers and no patch code.** A dedicated
   judgment model reviews blind (`models.toml` + `bin/role` routing). Every
   finding carries a concrete **falsifier** (run first as a failing test; if it
@@ -94,7 +94,7 @@ flowchart TD
   end
 
   subgraph build ["Build & Blind Review"]
-    orch["orchestrate (parallel worktree lanes)"] --> loop["tdd / debug + Garden leads"]
+    orch["iterate (default) / orchestrate (3+ tickets)"] --> loop["tdd / debug + Follow-ups"]
     loop --> lane_commit["commit on lane branch"]
     lane_commit --> review["blind-review"]
     review -.->|"1 fix round"| loop
@@ -198,7 +198,7 @@ because the model matches requests against them.
   suite ([`slotfather`](https://github.com/maxvyshniakov/fathers/tree/main/slotfather)
   for machine slots and `lease_guard`,
   [`lanefather`](https://github.com/maxvyshniakov/fathers/tree/main/lanefather)
-  for `orchestrate` lanes and `lanefather stats`,
+  for optional reviewed-tree stamps (`lanefather stamp review`),
   [`spawnfather`](https://github.com/maxvyshniakov/fathers/tree/main/spawnfather)
   for owned process/worktree lifetimes,
   [`tokenfather`](https://github.com/maxvyshniakov/fathers/tree/main/tokenfather)
@@ -359,7 +359,7 @@ cannot drop a deny already found.
   checkouts protected for the owner while agents work in `.claude/worktrees/`,
   where `push-by-name` and `shared-checkout` apply), `state_dir` (for
   `guard.log`), `lane_records` (the lane tool's records, for `lease_guard`),
-  `mutating_steps` (extra steps for every project, added to the project's own)
+  `lanefather_commands` (project wrapper paths recognized by `release_guard`),
   and `slotfather` (its path when not on `PATH`). Start from
   `hooks/hooks.example.json`; `bin/install` refuses to register the hook while
   the file is missing. `{}` is a valid start: `push-by-name` and
@@ -395,8 +395,8 @@ cannot drop a deny already found.
   is written in the state directory (default `$XDG_STATE_HOME/mastack`). Hooks
   catch agent mistakes; they are not a sandbox, and a script file can bypass
   them.
-- **Harness scope boundary.** Claude Code hooks (`PreToolUse`, `PostToolUse`,
-  and `lifecycle`) run in **Claude-backed sessions** (standalone Claude Code and
+- **Harness scope boundary.** Claude Code hooks (`PreToolUse` and `lifecycle`)
+  run in **Claude-backed sessions** (standalone Claude Code and
   Claude-backed T3 Code threads). Non-Claude harnesses (Antigravity `agy` and
   Antigravity-backed T3 Code threads) do not run Claude Code hooks and instead
   rely on isolated worktrees and repository Git hooks (such as `lanefather` /

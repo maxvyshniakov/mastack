@@ -9,7 +9,6 @@ Machine settings come from `$MASTACK_CONFIG/hooks.json` (default `~/.config/mast
       "checkouts": ["~/app", "~/lib"],        shared main checkouts: push-by-name and shared-checkout apply
       "state_dir": "~/some/state",            where guard.log goes (default $XDG_STATE_HOME/mastack)
       "lane_records": "~/some/state/lanes",   the lane tool's records, for the lease guard (default: none)
-      "mutating_steps": ["tools/deploy.sh"],  extra steps for the unguarded-sequence guard, on every project
       "slotfather": "~/bin/slotfather"        the slotfather the lease guard asks (default: PATH, ~/.local/bin)
     }
 
@@ -28,7 +27,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 def strip_heredocs(command: str) -> str:
-    """Re-exported from `shell` while `git_guard` and `zsh_word_split` still call `hook_io.strip_heredocs`."""
+    """Re-exported from `shell` while `git_guard` still calls `hook_io.strip_heredocs`."""
     if "<<" not in command:
         return command
     import shell

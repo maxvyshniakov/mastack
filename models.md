@@ -8,8 +8,7 @@ reasons here if they changed.
 
 Active families are **`anthropic`** and **`google`** (`active_families = ["anthropic", "google"]`).
 `sol` / `codex` (`openai`) is retired; `bin/role` spawns no `codex app-server`
-process, and `hooks/codex_credits.py` denies headless `codex` runs immediately
-unless `MASTACK_ALLOW_CREDITS=1` is prefixed.
+process.
 
 ## Roles
 
@@ -18,7 +17,7 @@ unless `MASTACK_ALLOW_CREDITS=1` is prefixed.
 | implement | Neon, medium | Opus, medium | Structural, architectural, UI, and regular code against a spec or ticket contract. |
 | review | Neon, high | Fable, high | Independent blind review of finished work. |
 | ui-review | Fable, medium | Opus, high | Visual, product, and design-system UI critique of assembled screens across themes, widths, and interactive states before promotion. |
-| specify | Fable, high | Neon, high | Specs, pre-lane Specifier notes, interface design, critiques, audits, and mid-flight Advisor calls. |
+| specify | Fable, high | Neon, high | Specs, interface design, critiques, audits, and mid-flight Advisor calls. |
 | research | Opus, medium | Carbon, medium | Analytical read-only investigation: primary-source research, root-cause tracing, hypothesis verification against source code, and classification. |
 | scout | Hydrogen, medium | Sonnet, medium | Mechanical read-only search: repository mapping, call-site discovery, log/issue counts, doc verification, and pointer-only manifests. |
 
@@ -146,9 +145,3 @@ Exit 0 with a choice, a pair or an open role, 1 when no choice (or second model
 for `--pair`) qualifies, 2 when the table or the role cannot be read. `MASTACK_MODELS` names another table. Every
 skill that starts another model runs it through `scripts/role` in its own
 directory (a symlink to `bin/role`), and uses its answer.
-
-The Bash hook's `codex_credits` check denies headless `codex exec`, `codex e`,
-and `codex review` immediately with zero subprocess latency whenever `openai` is
-absent from `active_families` (or `[cli.codex]` is absent), naming
-`bin/role <role>` as the replacement. `MASTACK_ALLOW_CREDITS=1` before the
-command is the owner's override (logged to `guard.log`).

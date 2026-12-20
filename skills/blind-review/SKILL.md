@@ -35,7 +35,9 @@ description: Use when asked for a review, what a diff could break (blast radius)
 4. **Reviewer.** Use the Review model in `docs/agents/checks.md`, else run
    `<this skill's directory>/scripts/role review` (or `--pair` for two-model
    panels; never read `models.toml` by eye; only `role` evaluates local pins,
-   `active_families`, and cooldowns). Launch per
+   `active_families`, and cooldowns). Use the exact model `scripts/role review`
+   prints — a fresh independent context of the same model family is fine; never
+   override `role review` to force cross-family. Launch per
    [orchestrate Launch](../orchestrate/SKILL.md#launch) and include its note in
    the report.
 5. **Depth.** Choose before review and state depth + why in the report

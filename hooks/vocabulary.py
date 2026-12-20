@@ -1,8 +1,8 @@
 """Shared command vocabulary for the Bash checks.
 
 One definition of the base sets so checks do not drift silently. Checks that
-intentionally narrow a base set (e.g. `git_guard` and `zsh_word_split` on
-`WRAPPERS`) state their difference explicitly against these constants.
+intentionally narrow a base set (e.g. `git_guard` on `WRAPPERS`) state their
+difference explicitly against these constants.
 """
 from __future__ import annotations
 

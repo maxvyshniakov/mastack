@@ -96,11 +96,14 @@ class RegisterTests(HookCase):
         settings = self.tmp / "settings.json"
         legacy = "sh -c '[ -f \"$0\" ] || exit 0; exec python3 \"$0\"' /old/mastack/hooks/friction_hook.py"
         foreign = {"type": "command", "command": "python3 /opt/other/post.py"}
+        custom_bash = {"type": "command", "command": "python3 /custom/hooks/friction_hook.py"}
+        custom_edit = {"matcher": "Edit", "hooks": [{"type": "command", "command": legacy}]}
         settings.write_text(json.dumps({
             "hooks": {
                 "PostToolUse": [
-                    {"matcher": "Bash", "hooks": [{"type": "command", "command": legacy}, foreign]},
+                    {"matcher": "Bash", "hooks": [{"type": "command", "command": legacy}, foreign, custom_bash]},
                     {"matcher": "Bash", "hooks": [{"type": "command", "command": register.friction_command()}]},
+                    custom_edit,
                 ]
             }
         }, indent=2) + "\n")
@@ -108,10 +111,30 @@ class RegisterTests(HookCase):
         with mock.patch.object(sys, "argv", argv), mock.patch("sys.stdout"):
             self.assertEqual(register.main(), 0)
         result = json.loads(settings.read_text())
-        self.assertEqual(result["hooks"]["PostToolUse"], [{"matcher": "Bash", "hooks": [foreign]}])
+        self.assertEqual(
+            result["hooks"]["PostToolUse"],
+            [{"matcher": "Bash", "hooks": [foreign, custom_bash]}, custom_edit],
+        )
         self.assertNotIn("friction_hook", (self.config / "hooks-installed.json").read_text())
 
-        # When only legacy friction_hook was present, PostToolUse is dropped completely.
+        # Uninstall leaves custom Bash/Edit hooks intact (and only removes entries in `ours`).
+        with mock.patch.object(sys, "argv", argv + ["--uninstall"]), mock.patch("sys.stdout"):
+            self.assertEqual(register.main(), 0)
+        uninstalled = json.loads(settings.read_text())
+        self.assertEqual(
+            uninstalled["hooks"]["PostToolUse"],
+            [{"matcher": "Bash", "hooks": [foreign, custom_bash]}, custom_edit],
+        )
+
+        # Direct updated(..., uninstall=True) does not apply REPLACED_FRICTION to foreign checkouts.
+        other_checkout_legacy = {"matcher": "Bash", "hooks": [{"type": "command", "command": legacy}]}
+        after_uninstall = register.updated(
+            {"hooks": {"PostToolUse": [other_checkout_legacy, custom_edit]}},
+            True, set(), [], (), False,
+        )
+        self.assertEqual(after_uninstall["hooks"]["PostToolUse"], [other_checkout_legacy, custom_edit])
+
+        # When only legacy mastack friction_hook was present, PostToolUse is dropped completely on install.
         settings.write_text(json.dumps({
             "hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": legacy}]}]}
         }, indent=2) + "\n")

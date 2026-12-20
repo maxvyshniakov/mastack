@@ -74,7 +74,7 @@ SOFTWARE.
   | `blind-review` | `skills/blast-radius`, `skills/no-comments`, `skills/poteto-mode/playbooks/autopilot-full.md`, `skills/poteto-mode/playbooks/refactoring.md` |
   | `grill-me`, `research` | `skills/sharpen`, `skills/reframe`, `skills/why` |
   | `agent-docs`, `bin/eval`, `evals/` | `skills/no-prose`, `skills/poteto-mode/playbooks/eval.md` |
-  | `retro`, `friction-audit` | `skills/reflect`, `skills/correct` |
+  | `retro`, `audit` | `skills/reflect`, `skills/correct` |
   | `orchestrate` | `skills/poteto-mode/playbooks/autopilot-full.md`, `skills/principle-build-the-lever` |
   | `babysit-pr` | `skills/poteto-mode/playbooks/babysit.md`, `skills/poteto-mode/references/bugbot-triage.md` |
   | `browser-verify` | `skills/create-verification-skill`, `skills/poteto-mode/playbooks/visual-parity.md` |
@@ -117,7 +117,7 @@ when you install it.
 |---|---|---|
 | [Claude Code](https://code.claude.com/docs), [Codex CLI](https://github.com/openai/codex) | every skill, `bin/eval` | The agents the pack is written for |
 | [GitHub CLI](https://cli.github.com) (`gh`) | `push`, `status`, `orchestrate`, others | Tracker and CI access |
-| [fathers](https://github.com/maxvyshniakov/fathers) (`slotfather`, `lanefather`, `spawnfather`, `tokenfather`, `godfather`) | `lease_guard`, `unguarded_sequence`, `simctl_boot`, `orchestrate`, `orchestration-audit`, `status` | Optional companion CLI suite by the same author (MIT) |
+| [fathers](https://github.com/maxvyshniakov/fathers) (`slotfather`, `lanefather`, `spawnfather`, `tokenfather`, `godfather`) | `lease_guard`, `release_guard`, `simctl_boot`, `iterate`, `orchestrate`, `audit`, `status` | Optional companion CLI suite by the same author (MIT) |
 | [FFmpeg](https://ffmpeg.org/legal.html), [OpenAI Whisper](https://github.com/openai/whisper) or [mlx-whisper](https://github.com/ml-explore/mlx-examples) | `video-feedback` | `mlx_whisper` downloads the `mlx-community/whisper-large-v3-mlx` weights on first use |
 | [Playwright](https://playwright.dev), Safari Technology Preview and `safaridriver` | `browser-verify` | Browser engines for screenshots |
 

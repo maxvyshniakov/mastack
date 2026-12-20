@@ -1,5 +1,4 @@
-# Which model takes which role. `bin/role <role>` evaluates it; skills run that,
-# and the Bash hook's codex_credits check reads active_families / [cli.*] from it.
+# Which model takes which role. `bin/role <role>` evaluates it; skills run that.
 # models.md explains the choices. When models change, edit only this file.
 # A project overrides the reviewer in docs/agents/checks.md, under Review.
 #
@@ -119,7 +118,7 @@ choices = [
 ]
 
 [roles.specify]
-purpose = "specs, pre-lane Specifier notes, interface design, critiques, audits, and mid-flight Advisor calls"
+purpose = "specs, interface design, critiques, audits, and mid-flight Advisor calls"
 choices = [
   { model = "fable", effort = "high" },
   { model = "neon", effort = "high" },

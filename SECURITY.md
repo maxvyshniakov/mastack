@@ -19,8 +19,7 @@ Read these before installing; they are short.
   (`bin/role`), `friction` (`bin/friction`: `init` walks `$MASTACK_SCAN_ROOT`
   or `~` for workspace packages; `scan` reads local Claude, Codex, and T3 /
   Antigravity transcripts and indexes owner messages into `owner-turns.jsonl`),
-  `lane-receipt` (`bin/lane-receipt`), `quiet-cap` (`bin/quiet-cap`),
-  `friction/scripts/log.py`, and
+  `quiet-cap` (`bin/quiet-cap`), `friction/scripts/log.py`, and
   `video-feedback/scripts/transcribe_video_feedback.py` (runs `ffmpeg` and a
   local Whisper on a file you name) with its test.
 - **`bin/install`** creates symlinks in `~/.claude/skills`, `~/.agents/skills`,
@@ -30,12 +29,11 @@ Read these before installing; they are short.
   `# mastack-shim` files, and, unless `--skip hooks`, registers Claude Code
   hooks in `~/.claude/settings.json` after writing a backup:
   `hooks/bash_guard.py` on `PreToolUse[Bash]`, `hooks/agent_role.py` on
-  `PreToolUse[Agent]`, `hooks/friction_hook.py` on `PostToolUse[Bash]` (logs
-  oversized Bash output and, when `friction.json` exists, TypeScript errors),
-  and configured `lifecycle` handlers (`hooks/lifecycle.py`). `--dry-run` shows
-  link, shim-cleanup, and hook changes without writing anything. On a live
-  install without `friction.json`, it also runs `bin/friction init --if-found --quiet`
-  (skipped under `--dry-run`).
+  `PreToolUse[Agent]`, and configured `lifecycle` handlers (`hooks/lifecycle.py`),
+  while cleanly removing any legacy mastack `hooks/friction_hook.py` entry from
+  `PostToolUse[Bash]`. `--dry-run` shows link, shim-cleanup, and hook changes
+  without writing anything. On a live install without `friction.json`, it also
+  runs `bin/friction init --if-found --quiet` (skipped under `--dry-run`).
 - **The Bash hook** (`hooks/bash_guard.py`) receives every Bash command your
   Claude Code agent is about to run. It parses the text and never executes it.
   To decide, it may run `git rev-parse` in a directory the command names,
@@ -46,12 +44,12 @@ Read these before installing; they are short.
   explicit exceptions in `release_guard`: it **fails closed** on
   release-matching commands and performs **one read-only network call**
   (`git ls-remote origin`) when evaluating `release_standing`.
-- **Harness scope boundary:** Claude Code hooks (`PreToolUse`, `PostToolUse`,
-  and `lifecycle`) run in **Claude-backed sessions** (standalone Claude Code and
-  Claude-backed T3 Code threads). Non-Claude harnesses (Antigravity `agy` and
-  Antigravity-backed T3 Code threads) do not run Claude Code hooks and instead
-  rely on isolated worktrees and repository Git hooks (such as `lanefather` /
-  `package-kit` `reference-transaction`).
+- **Harness scope boundary:** Claude Code hooks (`PreToolUse` and `lifecycle`)
+  run in **Claude-backed sessions** (standalone Claude Code and Claude-backed T3
+  Code threads). Non-Claude harnesses (Antigravity `agy` and Antigravity-backed
+  T3 Code threads) do not run Claude Code hooks and instead rely on isolated
+  worktrees and repository Git hooks (such as `lanefather` / `package-kit`
+  `reference-transaction`).
 - **`bin/eval`** starts real Claude Code, Antigravity (`agy`), or Codex sessions
   in scratch directories under the system temp directory (see
   [evals/README.md](evals/README.md)): Claude runs in `--permission-mode auto`

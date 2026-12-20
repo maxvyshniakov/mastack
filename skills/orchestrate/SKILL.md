@@ -1,6 +1,6 @@
 ---
 name: orchestrate
-description: Use when building 3+ large independent tickets in parallel with implementer agents. One worktree per ticket chain, blind cross-model review, one writer for the main branches.
+description: Use when building 3+ large independent tickets in parallel with implementer agents. One worktree per ticket chain, blind independent review, one writer for the main branches.
 ---
 
 # Orchestrate

@@ -1,6 +1,6 @@
 """The role table (models.toml) evaluated offline: which model takes a role now.
 
-`bin/role` prints it; the codex_credits check reads active_families and the fallback from it.
+`bin/role` prints it and `hooks/agent_role.py` reads role defaults from it.
 
 A role lists choices in order; the first available choice wins (honoring local role pins,
 `forbid_models`, provider cooldowns, harness compatibility, and `--family`/`--exclude-family`).

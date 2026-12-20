@@ -192,14 +192,20 @@ stay out. Aim for under 40 entries: merge repeats into one broader rule.
 
 ## `docs/agents/hooks.json`
 
-Machine-read, so JSON. Holds project-specific hook settings (such as
-`release_standing` for `release_guard`).
+Machine-read, so JSON. Holds project-specific settings for `release_guard`:
 
 ```json
 {
+  "lanefather_commands": ["tools/lane"],
   "release_standing": {"packages": ["@scope/pkg"], "levels": ["patch", "minor"]}
 }
 ```
+
+`lanefather_commands` (optional) names project wrappers with Lanefather's CLI
+so `release_guard` recognizes `<wrapper> promote --ship` (including global
+`--config PATH` / `--config=PATH` forms); paths match literally or by suffix.
+The machine settings file (`~/.config/mastack/hooks.json`) can declare wrappers
+too.
 
 `release_standing` is the owner's standing permission for routine releases,
 read by the release guard from the file in the commit the remote's `main`

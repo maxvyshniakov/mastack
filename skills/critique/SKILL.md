@@ -1,6 +1,6 @@
 ---
 name: critique
-description: Use when the user asks what you think of an idea, plan or piece of work, whether something is worth doing, or asks for a cross-model critique/council on a plan. Judge it; do not execute it.
+description: Use when the user asks what you think of an idea, plan or piece of work, whether something is worth doing, or asks for a two-model council on a plan. Judge it; do not execute it.
 ---
 
 # Critique
