@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `bin/worktree-gc`, `skills/orchestrate`, `skills/cleanup`: added a safe
+  worktree garbage collector (`bin/worktree-gc`, symlinked into
+  `orchestrate/scripts/` and `cleanup/scripts/`) for T3 Code worktree bundles
+  (`~/.t3/worktrees/<workspace>/<id>/`) and linked git worktrees. Verifies
+  every repo in a bundle is clean, merged into `origin/<base>` (ancestry or
+  `git cherry`), and idle (no active process cwd) before running
+  `git worktree remove`, deleting merged temporary branches, and removing the
+  empty bundle directory without touching T3 threads. Wired into `orchestrate`
+  (post-merge + Finish) and `cleanup`.
+
 - **Major simplification of skills and hooks:**
   - `skills/iterate`, `skills/orchestrate`, `skills/blind-review`: positioned
     `iterate` as the default day-to-day workflow and reserved `orchestrate` for

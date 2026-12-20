@@ -97,7 +97,11 @@ When the owner chooses or changes role models in a session (unless explicitly
    - For findings on **unreviewed merged branches**, take one fix round without
      a second review (see
      [unreviewed merged branches](references/batch-verification.md#unreviewed-merged-branches)).
-   - Remove finished worktrees once merged so they do not fill disk.
+   - Remove finished worktrees once merged so they do not fill disk: for T3
+     worktree bundles (`~/.t3/worktrees/<workspace>/<id>/`) or linked
+     worktrees, run `<this skill's directory>/scripts/worktree-gc <path>`
+     (verifies clean + merged + idle across every repo in the bundle, runs
+     `git worktree remove` + `git branch -d`, and leaves T3 threads intact).
 7. **Recompute the frontier** after every merge and launch ready tickets.
 
 ## Batch
@@ -134,4 +138,5 @@ tickets and accepted requirements with commits and checks,
 route non-code report items (`Least sure`, `Decisions`, `Follow-ups`,
 `Upstream`, `missed_by`/`fix_layer`) per
 [finish routing](references/batch-verification.md#finish-routing), and clean up
-branches and worktrees ([cleanup](../cleanup/SKILL.md)).
+branches and worktrees (`<this skill's directory>/scripts/worktree-gc --prune`
+plus [cleanup](../cleanup/SKILL.md)).

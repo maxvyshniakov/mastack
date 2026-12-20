@@ -1,0 +1,450 @@
+#!/usr/bin/env python3
+"""Safely garbage-collect merged, clean, idle git worktrees and T3 worktree bundles.
+
+    bin/worktree-gc [--dry-run] [--json] [--keep-branches]
+                    [--root DIR] [--workspace NAME]... (--prune | PATH...)
+
+T3 Code's `delegate_task(isolation: "worktree")` creates linked worktrees under
+`~/.t3/worktrees/<workspace>/<id>/` (either a single linked worktree or a
+multi-repo bundle containing one linked worktree per workspace repo) and keeps
+them after the child finishes. Removing a bundle by hand is error-prone because
+every repo inside the bundle must be checked and unregistered with
+`git worktree remove` before removing the bundle directory.
+
+Safety invariants (all repos in a bundle must pass before anything is removed):
+  - Every target repo must be a linked git worktree (`.git` file, never a
+    primary checkout `.git/` directory).
+  - No live process has its working directory inside the target (checked via
+    `lsof -d cwd -Fn`, plus the caller's own `cwd`).
+  - Every worktree in the bundle has a clean working tree (`git status` empty).
+  - Every worktree's `HEAD` is merged into a base ref (`origin/dev`,
+    `origin/main`, `origin/master`, or `origin/HEAD` when `origin` exists;
+    local `dev`/`main`/`master` only in repos with no `origin` remote), either
+    by ancestry (`merge-base --is-ancestor`) or by content (`git cherry`).
+  - Never uses `rm -rf`; removes worktrees via `git worktree remove`, deletes
+    merged non-protected branches with `git branch -d` (`-D` only for
+    content-merged squash/rebase branches), and removes an empty bundle dir
+    only when nothing unknown remains inside it. Never touches T3 threads.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import subprocess
+import sys
+from dataclasses import dataclass, field
+
+PROTECTED_BRANCHES = frozenset({"main", "dev", "master"})
+IGNORABLE_LEFTOVERS = frozenset({".DS_Store"})
+
+
+@dataclass
+class WorktreeCheck:
+    path: pathlib.Path
+    repo_root: pathlib.Path | None = None
+    head_sha: str | None = None
+    branch: str | None = None
+    merged_by: str | None = None  # "ancestry" | "content"
+    merged_into: str | None = None
+    reason: str | None = None  # None means safe to remove
+
+
+@dataclass
+class TargetResult:
+    target: pathlib.Path
+    is_bundle: bool
+    status: str  # "removed" | "would_remove" | "skipped" | "error"
+    reasons: list[str] = field(default_factory=list)
+    worktrees: list[str] = field(default_factory=list)
+    deleted_branches: list[str] = field(default_factory=list)
+    leftover_entries: list[str] = field(default_factory=list)
+
+
+def run_git(cwd: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def collect_active_cwds() -> set[pathlib.Path]:
+    if os.environ.get("MASTACK_WORKTREE_GC_SKIP_LSOF") == "1":
+        return set()
+    try:
+        proc = subprocess.run(
+            ["lsof", "-d", "cwd", "-Fn"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=10,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return set()
+    cwds: set[pathlib.Path] = set()
+    my_pid = str(os.getpid())
+    current_pid: str | None = None
+    for line in proc.stdout.splitlines():
+        if line.startswith("p"):
+            current_pid = line[1:]
+        elif line.startswith("n") and current_pid != my_pid:
+            raw = line[1:]
+            if raw.startswith("/"):
+                try:
+                    cwds.add(pathlib.Path(os.path.realpath(raw)))
+                except OSError:
+                    pass
+    return cwds
+
+
+def is_within(path: pathlib.Path, parent: pathlib.Path) -> bool:
+    try:
+        path.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
+def has_active_process(target: pathlib.Path, active_cwds: set[pathlib.Path], caller_cwd: pathlib.Path) -> str | None:
+    if is_within(caller_cwd, target):
+        return "active: caller cwd is inside worktree"
+    for cwd in active_cwds:
+        if is_within(cwd, target):
+            return f"active: live process cwd at {cwd}"
+    return None
+
+
+def classify_target(target: pathlib.Path) -> tuple[bool, list[pathlib.Path], str | None]:
+    """Return (is_bundle, worktree_paths, error_reason)."""
+    if not target.exists():
+        return False, [], "missing path"
+    if not target.is_dir():
+        return False, [], "not a directory"
+    dot_git = target / ".git"
+    if dot_git.is_file():
+        return False, [target], None
+    if dot_git.is_dir():
+        return False, [], "refusing primary repository checkout (.git is a directory)"
+
+    worktrees: list[pathlib.Path] = []
+    for child in sorted(target.iterdir()):
+        if child.name in IGNORABLE_LEFTOVERS:
+            continue
+        if not child.is_dir():
+            continue
+        child_git = child / ".git"
+        if child_git.is_dir():
+            return True, [], f"refusing bundle containing primary repository checkout: {child.name}"
+        if child_git.is_file():
+            worktrees.append(child)
+    if not worktrees:
+        return True, [], "no linked git worktrees found inside directory"
+    return True, worktrees, None
+
+
+def candidate_base_refs(repo_root: pathlib.Path) -> list[str]:
+    remote_candidates = [
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/dev",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/master",
+    ]
+    remotes: list[str] = []
+    for ref in remote_candidates:
+        if run_git(repo_root, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}").returncode == 0:
+            if ref == "refs/remotes/origin/HEAD":
+                sym = run_git(repo_root, "symbolic-ref", "-q", ref)
+                resolved = sym.stdout.strip() if sym.returncode == 0 else ref
+                if resolved not in remotes:
+                    remotes.append(resolved)
+            elif ref not in remotes:
+                remotes.append(ref)
+    if remotes:
+        return remotes
+
+    # Only fall back to local base branches when the repo has no origin remote at all.
+    has_origin = run_git(repo_root, "remote", "get-url", "origin").returncode == 0
+    if has_origin:
+        return []
+    locals_: list[str] = []
+    for ref in ("refs/heads/dev", "refs/heads/main", "refs/heads/master"):
+        if run_git(repo_root, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}").returncode == 0:
+            locals_.append(ref)
+    return locals_
+
+
+def inspect_worktree(wt: pathlib.Path) -> WorktreeCheck:
+    check = WorktreeCheck(path=wt)
+    common = run_git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if common.returncode != 0 or not common.stdout.strip():
+        check.reason = f"{wt.name}: orphan or invalid git worktree"
+        return check
+    common_dir = pathlib.Path(os.path.realpath(common.stdout.strip()))
+    repo_root = common_dir.parent if common_dir.name == ".git" else common_dir
+    if not common_dir.exists():
+        check.reason = f"{wt.name}: common git dir missing ({common_dir})"
+        return check
+    check.repo_root = repo_root
+
+    # Confirm git itself still tracks this linked worktree (not a dangling .git file).
+    top = run_git(wt, "rev-parse", "--show-toplevel")
+    if top.returncode != 0 or pathlib.Path(os.path.realpath(top.stdout.strip())) != wt:
+        check.reason = f"{wt.name}: orphan worktree path"
+        return check
+
+    status = run_git(wt, "status", "--porcelain", "--untracked-files=normal")
+    if status.returncode != 0:
+        check.reason = f"{wt.name}: git status failed"
+        return check
+    dirty_lines = [line for line in status.stdout.splitlines() if line.strip()]
+    if dirty_lines:
+        check.reason = f"{wt.name}: dirty ({len(dirty_lines)} uncommitted path(s))"
+        return check
+
+    head = run_git(wt, "rev-parse", "--verify", "-q", "HEAD")
+    if head.returncode != 0 or not head.stdout.strip():
+        check.reason = f"{wt.name}: unborn or invalid HEAD"
+        return check
+    check.head_sha = head.stdout.strip()
+
+    sym = run_git(wt, "symbolic-ref", "--quiet", "--short", "HEAD")
+    if sym.returncode == 0 and sym.stdout.strip():
+        check.branch = sym.stdout.strip()
+
+    bases = candidate_base_refs(repo_root)
+    if not bases:
+        check.reason = f"{wt.name}: no base ref (origin/dev, origin/main, origin/master) found"
+        return check
+
+    for base in bases:
+        anc = run_git(repo_root, "merge-base", "--is-ancestor", check.head_sha, base)
+        if anc.returncode == 0:
+            check.merged_by = "ancestry"
+            check.merged_into = base
+            return check
+    for base in bases:
+        cherry = run_git(repo_root, "cherry", base, check.head_sha)
+        if cherry.returncode == 0:
+            unmerged = [line for line in cherry.stdout.splitlines() if line.startswith("+ ")]
+            if not unmerged:
+                check.merged_by = "content"
+                check.merged_into = base
+                return check
+
+    label = check.branch or check.head_sha[:8]
+    short_bases = ", ".join(b.removeprefix("refs/remotes/").removeprefix("refs/heads/") for b in bases)
+    check.reason = f"{wt.name}: unmerged ({label} not in {short_bases})"
+    return check
+
+
+def process_target(
+    raw_target: pathlib.Path,
+    *,
+    dry_run: bool,
+    delete_branches: bool,
+    active_cwds: set[pathlib.Path],
+    caller_cwd: pathlib.Path,
+) -> TargetResult:
+    target = pathlib.Path(os.path.realpath(str(raw_target)))
+    is_bundle, worktrees, err = classify_target(target)
+    if err:
+        return TargetResult(target=target, is_bundle=is_bundle, status="skipped", reasons=[err])
+
+    active_reason = has_active_process(target, active_cwds, caller_cwd)
+    if active_reason:
+        return TargetResult(
+            target=target,
+            is_bundle=is_bundle,
+            status="skipped",
+            reasons=[active_reason],
+            worktrees=[str(w) for w in worktrees],
+        )
+
+    checks = [inspect_worktree(wt) for wt in worktrees]
+    reasons = [c.reason for c in checks if c.reason]
+    if reasons:
+        return TargetResult(
+            target=target,
+            is_bundle=is_bundle,
+            status="skipped",
+            reasons=reasons,
+            worktrees=[str(w) for w in worktrees],
+        )
+
+    if dry_run:
+        return TargetResult(
+            target=target,
+            is_bundle=is_bundle,
+            status="would_remove",
+            worktrees=[str(w) for w in worktrees],
+        )
+
+    deleted_branches: list[str] = []
+    errors: list[str] = []
+    for c in checks:
+        assert c.repo_root is not None
+        rm = run_git(c.repo_root, "worktree", "remove", str(c.path))
+        if rm.returncode != 0:
+            msg = rm.stderr.strip() or rm.stdout.strip() or "git worktree remove failed"
+            errors.append(f"{c.path.name}: {msg}")
+            continue
+
+        if delete_branches and c.branch and c.branch not in PROTECTED_BRANCHES and c.head_sha:
+            ref_check = run_git(c.repo_root, "rev-parse", "--verify", "-q", f"refs/heads/{c.branch}")
+            if ref_check.returncode == 0 and ref_check.stdout.strip() == c.head_sha:
+                flag = "-D" if c.merged_by == "content" else "-d"
+                br = run_git(c.repo_root, "branch", flag, c.branch)
+                if br.returncode == 0:
+                    deleted_branches.append(f"{c.repo_root.name}:{c.branch}")
+
+    leftovers: list[str] = []
+    if is_bundle and not errors and target.exists():
+        for entry in sorted(target.iterdir()):
+            if entry.name in IGNORABLE_LEFTOVERS and entry.is_file():
+                try:
+                    entry.unlink()
+                except OSError as exc:
+                    leftovers.append(f"{entry.name} ({exc})")
+            else:
+                leftovers.append(entry.name)
+        if not leftovers:
+            try:
+                target.rmdir()
+            except OSError as exc:
+                errors.append(f"rmdir {target}: {exc}")
+
+    return TargetResult(
+        target=target,
+        is_bundle=is_bundle,
+        status="error" if errors else "removed",
+        reasons=errors,
+        worktrees=[str(w) for w in worktrees],
+        deleted_branches=deleted_branches,
+        leftover_entries=leftovers,
+    )
+
+
+def discover_prune_targets(root: pathlib.Path, workspaces: list[str] | None) -> list[pathlib.Path]:
+    if not root.is_dir():
+        return []
+    targets: list[pathlib.Path] = []
+    allowed = set(workspaces) if workspaces else None
+    for ws in sorted(root.iterdir()):
+        if not ws.is_dir() or ws.name.startswith("."):
+            continue
+        if allowed is not None and ws.name not in allowed:
+            continue
+        if (ws / ".git").exists():
+            targets.append(ws)
+            continue
+        for bundle in sorted(ws.iterdir()):
+            if not bundle.is_dir() or bundle.name.startswith("."):
+                continue
+            targets.append(bundle)
+    return targets
+
+
+def format_path(path: pathlib.Path) -> str:
+    home = pathlib.Path.home().resolve()
+    try:
+        rel = path.resolve().relative_to(home)
+        return f"~/{rel}"
+    except ValueError:
+        return str(path)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Safely remove merged, clean, idle git worktrees and T3 worktree bundles."
+    )
+    parser.add_argument("--dry-run", action="store_true", help="Report what would be removed without mutating anything.")
+    parser.add_argument("--prune", action="store_true", help="Scan all worktree bundles under --root.")
+    parser.add_argument(
+        "--root",
+        default=os.environ.get("MASTACK_T3_WORKTREES", str(pathlib.Path.home() / ".t3" / "worktrees")),
+        help="Root directory scanned by --prune (default: ~/.t3/worktrees or $MASTACK_T3_WORKTREES).",
+    )
+    parser.add_argument(
+        "--workspace",
+        action="append",
+        dest="workspaces",
+        help="Limit --prune to one or more workspace directory names under --root.",
+    )
+    parser.add_argument(
+        "--keep-branches",
+        action="store_true",
+        help="Do not delete merged temporary branches after removing worktrees.",
+    )
+    parser.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON summary.")
+    parser.add_argument("paths", nargs="*", help="Explicit worktree or multi-repo bundle path(s) to remove.")
+    args = parser.parse_args(argv)
+
+    if args.prune and args.paths:
+        parser.error("pass either --prune or explicit PATH arguments, not both")
+    if not args.prune and not args.paths:
+        parser.error("pass --prune or at least one PATH")
+
+    if args.prune:
+        targets = discover_prune_targets(pathlib.Path(args.root).expanduser(), args.workspaces)
+    else:
+        targets = [pathlib.Path(p).expanduser() for p in args.paths]
+
+    active_cwds = collect_active_cwds()
+    caller_cwd = pathlib.Path(os.path.realpath(os.getcwd()))
+    results = [
+        process_target(
+            target,
+            dry_run=args.dry_run,
+            delete_branches=not args.keep_branches,
+            active_cwds=active_cwds,
+            caller_cwd=caller_cwd,
+        )
+        for target in targets
+    ]
+
+    if args.as_json:
+        payload = [
+            {
+                "target": str(r.target),
+                "is_bundle": r.is_bundle,
+                "status": r.status,
+                "worktrees": r.worktrees,
+                "deleted_branches": r.deleted_branches,
+                "leftover_entries": r.leftover_entries,
+                "reasons": r.reasons,
+            }
+            for r in results
+        ]
+        print(json.dumps(payload, indent=2))
+    else:
+        if not results:
+            print("worktree-gc: no candidate worktrees found")
+        for r in results:
+            tag = {
+                "removed": "removed",
+                "would_remove": "would-remove",
+                "skipped": "kept",
+                "error": "error",
+            }[r.status]
+            suffix = f" ({len(r.worktrees)} worktree(s))" if r.worktrees else ""
+            if r.deleted_branches:
+                suffix += f" [deleted {len(r.deleted_branches)} branch(es)]"
+            if r.leftover_entries:
+                suffix += f" [leftovers: {', '.join(r.leftover_entries)}]"
+            if r.reasons:
+                suffix += f" — {'; '.join(r.reasons)}"
+            print(f"{tag}: {format_path(r.target)}{suffix}")
+
+    has_errors = any(r.status == "error" for r in results)
+    if has_errors:
+        return 1
+    if not args.prune and not args.dry_run and any(r.status == "skipped" for r in results):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
