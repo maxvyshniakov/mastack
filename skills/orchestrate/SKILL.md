@@ -52,8 +52,8 @@ updates keep them, and report active pins (`scripts/role --pins`):
   enforce model/option selection, batched whole-file reads, and bounded output
   via the brief.
 
-**Scouting.** Use `scripts/role scout` (`sonnet`/`flash`, `<= 15` tool calls and
-`<= 2,500` chars output each, `depth <= 1` — scouts never spawn children):
+**Scouting.** `scripts/role scout` sets no model: pick an economical one that
+fits the task (`<= 15` tool calls and `<= 2,500` chars output each, `depth <= 1` — scouts never spawn children):
 - `review`, mid-flight Advisor, and delegated Council `critique`: `0` subagents
   (`depth <= 1`); verify changed files and immediate callers first-hand in
   batched whole-file reads (coordinator runs any doc/changelog `scout` sibling

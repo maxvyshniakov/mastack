@@ -58,15 +58,14 @@ class AgentRoleTests(unittest.TestCase):
         self.assertEqual(updated["description"], "Build lane alpha")
         self.assertNotIn("permissionDecision", out["hookSpecificOutput"])
 
-    def test_fills_specify_scout_review_and_implement_roles_with_claude_choices(self):
+    def test_fills_specify_review_and_implement_roles_with_claude_choices(self):
         cases = [
             ("[role: specify] Write ticket contract", "Specify invariants", model_id("fable"), "high"),
             ("specifier: pre-lane note", "Write pre-lane note", model_id("fable"), "high"),
             ("advisor: mid-flight check", "Check architecture", model_id("fable"), "high"),
-            ("scout: find callers of parse()", "List call sites", model_id("sonnet"), "medium"),
             ("Review lane beta", "Check diff", model_id("fable"), "high"),
-            ("ui-review: check Voice screen", "Inspect screenshots", model_id("fable"), "high"),
-            ("ui-critic: verify round 2", "Check fixes", model_id("fable"), "high"),
+            ("ui-review: check Voice screen", "Inspect screenshots", model_id("fable"), "medium"),
+            ("ui-critic: verify round 2", "Check fixes", model_id("fable"), "medium"),
             ("implementer: fix-lane alpha", "Fix findings", model_id("opus"), "medium"),
         ]
         for description, prompt, expected_model, expected_effort in cases:
@@ -134,6 +133,35 @@ class AgentRoleTests(unittest.TestCase):
         self.assertIsNotNone(out)
         updated = out["hookSpecificOutput"]["updatedInput"]
         self.assertEqual((updated["model"], updated["effort"]), ("claude-custom-1", "low"))
+
+    def test_leaves_an_open_role_launch_unchanged(self):
+        self.assertEqual(TABLE["roles"]["scout"]["choices"], [])
+        for tool_input in (
+            {"description": "scout: find callers of parse()", "prompt": "List call sites"},
+            {"description": "Map callers", "prompt": "Role: scout\nFind call sites"},
+            {"description": "[role: scout] map", "prompt": "Find", "effort": "low"},
+        ):
+            with self.subTest(tool_input=tool_input):
+                self.assertIsNone(self.launch(tool_input))
+
+        custom = self.tmp / "open.toml"
+        custom.write_text(
+            'schema = 1\n'
+            '[models.custom]\nid = "claude-custom-1"\nfamily = "anthropic"\ncli = "claude"\n'
+            '[roles.scout]\nchoices = []\n',
+            encoding="utf-8",
+        )
+        self.assertIsNone(self.launch({"description": "scout x", "prompt": "Role: scout"}, MASTACK_MODELS=str(custom)))
+
+    def test_a_local_pin_on_an_open_role_fills_the_launch(self):
+        (self.config / "role-pins.json").write_text(
+            json.dumps({"v": 1, "pins": {"scout": {"model": "sonnet", "effort": "low", "set_at": "2026-12-07"}}}),
+            encoding="utf-8",
+        )
+        out = self.launch({"description": "scout: map callers", "prompt": "Find call sites"})
+        self.assertIsNotNone(out)
+        updated = out["hookSpecificOutput"]["updatedInput"]
+        self.assertEqual((updated["model"], updated["effort"]), (model_id("sonnet"), "low"))
 
     def test_honors_local_claude_role_pin(self):
         (self.config / "role-pins.json").write_text(

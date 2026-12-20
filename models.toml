@@ -5,6 +5,7 @@
 #
 # A role lists choices in order. The first choice whose conditions hold wins:
 #   forbid_models   models that must never appear in this role's choices
+# A role with `choices = []` is open: no model is set and the caller picks one.
 # A choice may carry `note`, shown to the person reading the plan.
 
 schema = 1
@@ -95,40 +96,32 @@ purpose = "structural, architectural, UI, and regular code against a spec or tic
 choices = [
   { model = "neon", effort = "medium" },
   { model = "opus", effort = "medium" },
-  { model = "argon", effort = "medium" },
 ]
 
 [roles.review]
 purpose = "independent blind review of finished work"
-forbid_models = ["opus", "neon", "sonnet", "flash"]
 choices = [
+  { model = "neon", effort = "high" },
   { model = "fable", effort = "high" },
-  { model = "carbon", effort = "medium" },
 ]
 
 [roles.ui-review]
 purpose = "visual, product, and design-system UI review of assembled screens across themes, widths, and interactive states"
 choices = [
-  { model = "fable", effort = "high" },
+  { model = "fable", effort = "medium" },
   { model = "opus", effort = "high" },
-  { model = "carbon", effort = "high" },
 ]
 
 [roles.specify]
 purpose = "specs, pre-lane Specifier notes, interface design, critiques, audits, and mid-flight Advisor calls"
 choices = [
   { model = "fable", effort = "high" },
-  { model = "carbon", effort = "medium" },
+  { model = "neon", effort = "high" },
 ]
 
 [roles.scout]
 purpose = "read-only repository mapping, call-site discovery, research, doc verification, and low-risk mechanical work"
-forbid_models = ["opus", "neon", "fable", "carbon"]
-choices = [
-  { model = "sonnet", effort = "medium" },
-  { model = "flash", effort = "medium" },
-  { model = "argon", effort = "medium" },
-]
+choices = []
 
 # Relative price weights read by `tokenfather` (tokenfather/pricing.py).
 # `cache_write_short` / `cache_write_long` map to providers with tiered cache-write TTLs

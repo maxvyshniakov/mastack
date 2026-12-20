@@ -103,7 +103,7 @@ them.
   modules whose result depends on the order of events, each with its oracle
   file or the ticket for its missing law.
 - Reviewer model, only when it differs from what `bin/role review` picks,
-  with the reason, e.g. "Carbon medium: Fable has no access to this repository".
+  with the reason, e.g. "Fable high: Neon has no access to this repository".
 ```
 
 ## `docs/agents/domain.md`

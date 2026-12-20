@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `models.toml`, `bin/role`, `hooks/model_roles.py`, `hooks/agent_role.py`,
+  `models.md`: new role choices: `implement` neon then opus (medium), `review`
+  neon then fable (high, no `forbid_models`), `ui-review` fable medium then opus
+  high, `specify` fable then neon (high). `scout` now lists no models: a role
+  with empty `choices` is open, so `bin/role scout` (and `--pair`) answers that
+  the caller picks the model, exits 0 and gives `"open": true`, `"model": null`
+  in JSON; the Agent hook leaves such a launch as it is. A local pin on an open
+  role still wins. `scout` used to pick sonnet or flash, and an empty role read
+  as a failure (`no choice qualifies`, exit 1).
 - `skills/orchestrate`, `skills/blind-review`, `skills/tdd`, `skills/debug`,
   `skills/test-audit`, `CONTRACT.md`: oracle guidance now finds missing laws,
   not only protects existing ones. Lanes that alter oracle-owned code report

@@ -15,8 +15,11 @@ Antigravity / T3 Code), its note, and why every earlier choice was skipped. With
 
 MASTACK_MODELS names another table; MASTACK_ROLE_PINS names another local pins file.
 
-Exit 0 with a choice (or pair), 1 when no choice (or second model for `--pair`) qualifies, 2 when the table or the
-role cannot be read.
+A role whose `choices` list is empty is open: with no local pin it answers that no model is set and the caller
+picks one for the task (`"open": true`, `"model": null` in JSON), and exits 0.
+
+Exit 0 with a choice (or pair) or for an open role, 1 when no choice (or second model for `--pair`) qualifies,
+2 when the table or the role cannot be read.
 """
 from __future__ import annotations
 
@@ -118,6 +121,7 @@ def main() -> int:
         parser.error("the following arguments are required: role")
     try:
         table = model_roles.load()
+        open_role = model_roles.is_open(table, args.role)
         if args.pair:
             primary, partner, skipped, quotas = model_roles.resolve_pair(
                 table, args.role,
@@ -136,16 +140,17 @@ def main() -> int:
     if args.pair:
         if args.json:
             print(json.dumps(model_roles.as_pair_json(args.role, primary, partner, skipped, quotas,
-                                                      harness=args.harness), indent=2))
+                                                      harness=args.harness, open_role=open_role), indent=2))
         else:
             print(model_roles.describe_pair(args.role, primary, partner, skipped,
-                                            harness=args.harness))
-        return 0 if (primary and partner) else 1
+                                            harness=args.harness, open_role=open_role))
+        return 0 if (primary and partner) or open_role else 1
     if args.json:
-        print(json.dumps(model_roles.as_json(args.role, choice, skipped, quotas, harness=args.harness), indent=2))
+        print(json.dumps(model_roles.as_json(args.role, choice, skipped, quotas, harness=args.harness,
+                                             open_role=open_role), indent=2))
     else:
-        print(model_roles.describe(args.role, choice, skipped, harness=args.harness))
-    return 0 if choice else 1
+        print(model_roles.describe(args.role, choice, skipped, harness=args.harness, open_role=open_role))
+    return 0 if choice or open_role else 1
 
 
 if __name__ == "__main__":

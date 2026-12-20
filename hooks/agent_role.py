@@ -7,7 +7,8 @@ Reads the launch's role from an explicit marker in the prompt (`Role: <role>` or
 description (`[role: <role>]`, `role: <role>`, `[<role>]`, or a leading `<role>` word, with `implementer` ->
 `implement` and `reviewer` -> `review`). When the role is defined in `models.toml` and has a Claude choice, any
 missing `model` or `effort` in `tool_input` is filled in via `updatedInput`. Explicit `model` and `effort` values
-already passed on the launch are kept; a launch without a known role passes through unchanged.
+already passed on the launch are kept; a launch without a known role passes through unchanged, and so does one
+for an open role (empty `choices`, no local Claude pin), whose model the caller picks.
 
 Fails open on malformed input or an unreadable table.
 """

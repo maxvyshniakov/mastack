@@ -4,6 +4,8 @@
 
 A role lists choices in order; the first available choice wins (honoring local role pins,
 `forbid_models`, provider cooldowns, harness compatibility, and `--family`/`--exclude-family`).
+A role with an empty `choices` list is open: no model is set and the caller picks one for the task
+(a local pin on it still wins).
 """
 from __future__ import annotations
 
@@ -131,6 +133,16 @@ def role_of(table: dict, role: str) -> dict:
     if not isinstance(entry, dict) or not isinstance(entry.get("choices"), list):
         raise TableError(f"no role `{role}` in the table; roles: {', '.join(sorted(table['roles']))}")
     return entry
+
+
+OPEN_NOTE = "no model is set; the caller picks one for the task"
+OPEN_PAIR_NOTE = "no model is set; the caller picks the models for the task"
+OPEN_PARTNER_NOTE = "no partner is set; the caller picks one for the task"
+
+
+def is_open(table: dict, role: str) -> bool:
+    """True when `role` lists no choices: the caller picks the model (a local pin still wins)."""
+    return not role_of(table, role)["choices"]
 
 
 def model_of(table: dict, name) -> dict:
@@ -546,11 +558,14 @@ def _choice_lines(choice: Choice, harness: str = "auto", indent: str = "  ") -> 
     return lines
 
 
-def describe(role: str, choice: Choice | None, skipped: list, harness: str = "auto") -> str:
+def describe(role: str, choice: Choice | None, skipped: list, harness: str = "auto",
+             open_role: bool = False) -> str:
     lines = []
     if choice:
         lines.append(f"{role}: {choice.model} ({choice.id}, {choice.family}), effort {choice.effort}")
         lines += _choice_lines(choice, harness=harness, indent="  ")
+    elif open_role:
+        lines.append(f"{role}: open, {OPEN_NOTE}")
     else:
         lines.append(f"{role}: no choice qualifies")
     if skipped:
@@ -564,7 +579,7 @@ def _missing_partner_error(primary: Choice) -> str:
 
 
 def describe_pair(role: str, primary: Choice | None, partner: Choice | None, skipped: list,
-                  harness: str = "auto") -> str:
+                  harness: str = "auto", open_role: bool = False) -> str:
     lines = []
     if primary and partner:
         lines.append(f"{role} (pair):")
@@ -572,6 +587,13 @@ def describe_pair(role: str, primary: Choice | None, partner: Choice | None, ski
         lines += _choice_lines(primary, harness=harness, indent="    ")
         lines.append(f"  partner: {partner.model} ({partner.id}, {partner.family}), effort {partner.effort}")
         lines += _choice_lines(partner, harness=harness, indent="    ")
+    elif open_role and primary:
+        lines.append(f"{role} (pair):")
+        lines.append(f"  primary: {primary.model} ({primary.id}, {primary.family}), effort {primary.effort}")
+        lines += _choice_lines(primary, harness=harness, indent="    ")
+        lines.append(f"  partner: open, {OPEN_PARTNER_NOTE}")
+    elif open_role:
+        lines.append(f"{role} (pair): open, {OPEN_PAIR_NOTE}")
     elif primary:
         lines.append(f"{role} (pair): {_missing_partner_error(primary)}; need two distinct models")
         lines.append(f"  primary: {primary.model} ({primary.id}, {primary.family}), effort {primary.effort}")
@@ -594,20 +616,28 @@ def _choice_json(choice: Choice | None, harness: str = "auto") -> dict | None:
 
 
 def as_json(role: str, choice: Choice | None, skipped: list, quotas: dict | None = None,
-            harness: str = "auto") -> dict:
-    answer = asdict(choice) if choice else {"error": "no choice qualifies"}
+            harness: str = "auto", open_role: bool = False) -> dict:
+    if choice:
+        answer = {"open": False, **asdict(choice)}
+    elif open_role:
+        answer = {"open": True, "model": None, "note": OPEN_NOTE}
+    else:
+        answer = {"open": False, "error": "no choice qualifies"}
     extra = {"launch": launch_payload(choice, harness)} if choice and harness != "auto" else {}
     return {"role": role, **answer, **extra, "skipped": skipped, "quotas": {}}
 
 
 def as_pair_json(role: str, primary: Choice | None, partner: Choice | None, skipped: list,
-                 quotas: dict | None = None, harness: str = "auto") -> dict:
+                 quotas: dict | None = None, harness: str = "auto", open_role: bool = False) -> dict:
     result: dict = {
         "role": role,
+        "open": bool(open_role and not (primary and partner)),
         "primary": _choice_json(primary, harness),
         "partner": _choice_json(partner, harness),
     }
-    if primary is None:
+    if result["open"]:
+        result["note"] = OPEN_PARTNER_NOTE if primary else OPEN_PAIR_NOTE
+    elif primary is None:
         result["error"] = "no choice qualifies"
     elif partner is None:
         result["error"] = _missing_partner_error(primary)
