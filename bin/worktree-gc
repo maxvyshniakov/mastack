@@ -356,16 +356,24 @@ def format_path(path: pathlib.Path) -> str:
         return str(path)
 
 
+def default_prune_roots() -> list[pathlib.Path]:
+    t3_root = pathlib.Path(os.environ.get("MASTACK_T3_WORKTREES", str(pathlib.Path.home() / ".t3" / "worktrees"))).expanduser()
+    xdg_state = pathlib.Path(os.environ.get("XDG_STATE_HOME", str(pathlib.Path.home() / ".local" / "state"))).expanduser()
+    mastack_root = pathlib.Path(os.environ.get("MASTACK_WORKTREES", str(xdg_state / "mastack" / "worktrees"))).expanduser()
+    return [t3_root, mastack_root]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Safely remove merged, clean, idle git worktrees and T3 worktree bundles."
     )
     parser.add_argument("--dry-run", action="store_true", help="Report what would be removed without mutating anything.")
-    parser.add_argument("--prune", action="store_true", help="Scan all worktree bundles under --root.")
+    parser.add_argument("--prune", action="store_true", help="Scan all worktree bundles under --root (default: ~/.t3/worktrees and ~/.local/state/mastack/worktrees).")
     parser.add_argument(
         "--root",
-        default=os.environ.get("MASTACK_T3_WORKTREES", str(pathlib.Path.home() / ".t3" / "worktrees")),
-        help="Root directory scanned by --prune (default: ~/.t3/worktrees or $MASTACK_T3_WORKTREES).",
+        action="append",
+        dest="roots",
+        help="Root directory scanned by --prune (repeatable; defaults to ~/.t3/worktrees and ~/.local/state/mastack/worktrees).",
     )
     parser.add_argument(
         "--workspace",
@@ -388,7 +396,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("pass --prune or at least one PATH")
 
     if args.prune:
-        targets = discover_prune_targets(pathlib.Path(args.root).expanduser(), args.workspaces)
+        roots = [pathlib.Path(r).expanduser() for r in args.roots] if args.roots else default_prune_roots()
+        targets = []
+        for root in roots:
+            targets.extend(discover_prune_targets(root, args.workspaces))
     else:
         targets = [pathlib.Path(p).expanduser() for p in args.paths]
 

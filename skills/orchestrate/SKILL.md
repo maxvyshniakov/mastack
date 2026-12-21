@@ -14,8 +14,9 @@ Read `docs/agents/orchestration.md`, `docs/agents/publishing.md`,
 when present). Report missing project files; never guess tool or publishing
 policy. Orchestrate parallel work natively via T3 Code
 `delegate_task(isolation: "worktree")` — or plain `git worktree` + branches
-outside T3. Default worktree path (when `docs/agents/publishing.md` names none):
-`<repo>/.claude/worktrees/<name>`.
+outside T3 (or for a single repo inside a multi-repo T3 workspace). Default
+manual worktree path (when `docs/agents/publishing.md` names none):
+`~/.local/state/mastack/worktrees/<repo>/<name>`.
 
 ## Plan
 

@@ -142,6 +142,10 @@ class GitGuardTests(HookCase):
     def test_unreadable_or_empty_input_passes(self):
         self.assertFailsOpen("git_guard.py")
 
+    def test_dot_worktrees_allowed_as_neutral_repo_worktree_dir(self):
+        self.assertIsNone(self.bash("git_guard.py", "git worktree add .worktrees/feat -b feat", "{home}/app"))
+        self.assertIsNone(self.bash("git_guard.py", "git reset --hard HEAD", "{home}/app/.worktrees/feat"))
+
 
 if __name__ == "__main__":
     unittest.main()

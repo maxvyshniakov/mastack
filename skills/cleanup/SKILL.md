@@ -16,14 +16,16 @@ Fetch with `--prune`, then list:
   content (`git cherry` has no `+` lines — squash/rebase case), or unmerged with
   commit count and last date.
 - **Worktrees** (`git worktree list`): branch, merged state, uncommitted changes,
-  and running processes inside them, including `<repo>/.claude/worktrees/`,
-  T3 Code worktree bundles (`~/.t3/worktrees/<workspace>/<id>/`), and temp-dir
-  worktrees (`/tmp`, `$TMPDIR`, `/var/folders`). Remove tool-owned worktrees
-  through the tool named in `docs/agents/publishing.md`; for T3 Code worktree
-  bundles (T3 has no auto-cleanup or removal tool), inspect with
+  and running processes inside them, including
+  `~/.local/state/mastack/worktrees/`, T3 Code worktree bundles
+  (`~/.t3/worktrees/<workspace>/<id>/`), `<repo>/.worktrees/`, legacy
+  `<repo>/.claude/worktrees/`, and temp-dir worktrees (`/tmp`, `$TMPDIR`,
+  `/var/folders`). Remove tool-owned worktrees through the tool named in
+  `docs/agents/publishing.md`; for T3 and mastack worktrees (which have no
+  auto-cleanup), inspect with
   `<this skill's directory>/scripts/worktree-gc --dry-run --prune`. Also check
-  `<repo>/.claude/worktrees/` for orphans (`.git` file pointing at a worktree git
-  no longer knows) and leftover folders.
+  `<repo>/.worktrees/` and `<repo>/.claude/worktrees/` for orphans (`.git` file
+  pointing at a worktree git no longer knows) and leftover folders.
 - **Folders next to the repository** (`<repo>-*` in parent dir): classify each as
   a repo worktree (treat as above), an orphan (dangling `.git` file or
   `git worktree prune --dry-run` hit), a clone (own `.git` dir — check unpushed

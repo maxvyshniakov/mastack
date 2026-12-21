@@ -11,10 +11,10 @@ Denies the git shapes behind incidents of parallel agents on one machine (audit 
                    (the `checkouts` setting) instead of `<sha>:refs/heads/<branch>`
   push-force       --force, --force-with-lease, +refspec or --no-verify on push
   shared-checkout  reset --hard, checkout -- <paths>, restore, clean -f in a
-                   configured primary checkout (its .claude/worktrees lanes are fine)
+                   configured primary checkout (its .worktrees / .claude/worktrees lanes are fine)
   stash            bare stash, a stash without -m <tag>, implicit pop/apply/drop, clear
   worktree-location git worktree add whose target path is outside
-                   <repo>/.claude/worktrees/, state_dir/worktrees, and the session scratchpad (/tmp, $TMPDIR)
+                   state_dir/worktrees, <repo>/.worktrees/, <repo>/.claude/worktrees/, and the session scratchpad (/tmp, $TMPDIR)
 
 push-by-name applies in the configured primary checkouts and in every worktree of their repositories, found through
 `git rev-parse --git-common-dir`; shared-checkout applies to the primary checkouts themselves, not to their
@@ -55,11 +55,11 @@ SAFE = {
                         "through a fast-forward merge or a SHA push.",
     "push-by-name": "push the verified commit by SHA: `git push {remote} <sha>:refs/heads/<branch>`.",
     "push-force": "push a new commit on top, by SHA. Force pushes and skipped hooks are the owner's to run.",
-    "shared-checkout": "run it in your own worktree under {repo}/.claude/worktrees/, or set work aside with a WIP commit.",
+    "shared-checkout": "run it in your own worktree under ~/.local/state/mastack/worktrees/ (or {repo}/.worktrees/), or set work aside with a WIP commit.",
     "stash": "make a WIP commit, or `git stash push -u -m <unique-tag>`, then `git stash apply <sha>` and drop "
              "your entry by its tag.",
-    "worktree-location": "put the worktree under {repo}/.claude/worktrees/<name>, the tool's state_dir worktrees "
-                         "directory, or the session scratchpad / $TMPDIR, and wrap it with `spawnfather own --kind "
+    "worktree-location": "put the worktree under ~/.local/state/mastack/worktrees/<repo>/<name> (or {repo}/.worktrees/<name>, "
+                         "{repo}/.claude/worktrees/<name>, or $TMPDIR), and wrap it with `spawnfather own --kind "
                          "worktree -- git worktree add ...` so it has an owner.",
 }
 
@@ -165,8 +165,10 @@ def state_worktree_target(target: str) -> bool:
 
 
 def allowed_worktree_target(target: str, repo: str | None) -> bool:
-    if repo is not None and target.startswith(repo.rstrip("/") + "/.claude/worktrees/"):
-        return True
+    if repo is not None:
+        base = repo.rstrip("/")
+        if target.startswith(base + "/.worktrees/") or target.startswith(base + "/.claude/worktrees/"):
+            return True
     if state_worktree_target(target):
         return True
     home = os.path.realpath(os.path.expanduser("~")).rstrip("/")
@@ -179,7 +181,11 @@ def shared_checkout(directory: str | None) -> str | None:
     if directory is None:
         return None
     for repo in hook_io.repos():
-        if (directory == repo or directory.startswith(repo + "/")) and not directory.startswith(repo + "/.claude/worktrees/"):
+        if (
+            (directory == repo or directory.startswith(repo + "/"))
+            and not directory.startswith(repo + "/.worktrees/")
+            and not directory.startswith(repo + "/.claude/worktrees/")
+        ):
             return repo
     return None
 

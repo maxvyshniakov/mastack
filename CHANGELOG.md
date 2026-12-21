@@ -2,10 +2,14 @@
 
 ## Unreleased
 
-- `bin/worktree-gc`, `skills/orchestrate`, `skills/cleanup`: added a safe
-  worktree garbage collector (`bin/worktree-gc`, symlinked into
-  `orchestrate/scripts/` and `cleanup/scripts/`) for T3 Code worktree bundles
-  (`~/.t3/worktrees/<workspace>/<id>/`) and linked git worktrees. Verifies
+- `bin/worktree-gc`, `hooks/git_guard.py`, `skills/orchestrate`,
+  `skills/cleanup`: switched the default manual worktree path from
+  `<repo>/.claude/worktrees/<name>` to vendor-neutral
+  `~/.local/state/mastack/worktrees/<repo>/<name>` (also allowing
+  `<repo>/.worktrees/` alongside `.claude/worktrees/` in `git_guard.py`), and
+  added a safe worktree garbage collector (`bin/worktree-gc`, symlinked into
+  `orchestrate/scripts/` and `cleanup/scripts/`) covering both
+  `~/.t3/worktrees/` bundles and `~/.local/state/mastack/worktrees/`. Verifies
   every repo in a bundle is clean, merged into `origin/<base>` (ancestry or
   `git cherry`), and idle (no active process cwd) before running
   `git worktree remove`, deleting merged temporary branches, and removing the
