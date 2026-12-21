@@ -1,6 +1,6 @@
 ---
 name: iterate
-description: Default day-to-day workflow for interactive coding, UI polish, backend fixes, and owned-dependency tweaks inside one live worktree with bounded review checkpoints.
+description: Default day-to-day workflow for interactive coding, UI polish, backend/CI/test fixes, dependency updates, and owned-dependency tweaks inside one live worktree with bounded review checkpoints.
 ---
 
 # Iterate
@@ -48,9 +48,12 @@ parallel implementer agents or a multi-repo sweep.
 ## Checkpoints
 
 Cut a checkpoint whenever a logical screen or flow is complete, before switching
-to an unrelated subsystem, or as soon as the unreviewed branch diff approaches
-the [blind-review unit](../blind-review/SKILL.md#set-up) (~20 files or ~1,500
-changed lines — do not let a session accumulate thousands of unreviewed lines):
+to an unrelated subsystem, before any `promote` or `release` on a non-exempt
+diff (regardless of size — always when touching `*oracle*.test.*`,
+migrations/compose, or runtime deps), or as soon as the unreviewed branch diff
+approaches the [blind-review unit](../blind-review/SKILL.md#set-up) (~20 files
+or ~1,500 changed lines — do not let a session accumulate thousands of
+unreviewed lines):
 
 1. **Review.** Run [blind-review](../blind-review/SKILL.md) on `<base>...HEAD`
    via T3 `delegate_task` (with `outputSchema` when structured output is useful)

@@ -43,7 +43,10 @@ Run the full gate once ([tdd](../tdd/SKILL.md#checks)). For a published package
 others consume, run a pre-publish smoke install from a packed tarball (`npm pack`
 into a consumer fixture; post-publish registry install checks belong to
 [release](../release/SKILL.md#publish)). Never weaken a check to make an update
-pass; hold back an update that needs that with a reason.
+pass; hold back an update that needs that with a reason. Before `promote` or
+`release`, run [blind-review](../blind-review/SKILL.md) whenever the update
+changes runtime dependencies, code/tests, build/Docker config, or
+`*oracle*.test.*`.
 
 ## Report
 
