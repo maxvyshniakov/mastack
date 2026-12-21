@@ -7,8 +7,9 @@ description: Default day-to-day workflow for interactive coding, UI polish, back
 
 Default day-to-day workflow: work in one clean worktree with fast, coherent
 commits, cut bounded blind-review checkpoints so a session never snowballs into
-an unreviewable diff, then run one gate and promote. Reserve
-[orchestrate](../orchestrate/SKILL.md) for 3+ large independent tickets.
+an unreviewable diff, then run one gate and promote. Switch to
+[orchestrate](../orchestrate/SKILL.md) as soon as a session expands to 2+
+parallel implementer agents or a multi-repo sweep.
 
 ## Setup
 

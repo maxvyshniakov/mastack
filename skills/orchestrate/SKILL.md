@@ -1,13 +1,14 @@
 ---
 name: orchestrate
-description: Use when building 3+ large independent tickets in parallel with implementer agents. One worktree per ticket chain, blind independent review, one writer for the main branches.
+description: Use when orchestrating 2+ parallel implementer agents (multi-ticket batches, multi-repo upgrades/migrations, or when asked to orchestrate / "оркестрировать"). One worktree per lane, blind independent review, one writer for the main branches.
 ---
 
 # Orchestrate
 
-Reserve `orchestrate` for **3+ large independent tickets**. For smaller work,
-interactive iteration, or tightly coupled tweaks, use
-[iterate](../iterate/SKILL.md) in a single worktree instead.
+Use `orchestrate` whenever you launch **2+ parallel implementer agents**
+(multi-ticket batches, multi-repo sweeps/upgrades, or when the user asks to
+orchestrate). For single-worktree interactive iteration or tightly coupled
+tweaks, use [iterate](../iterate/SKILL.md) instead.
 
 Read `docs/agents/orchestration.md`, `docs/agents/publishing.md`,
 `docs/agents/checks.md`, and `docs/agents/domain.md` (`## Owned dependencies`,
