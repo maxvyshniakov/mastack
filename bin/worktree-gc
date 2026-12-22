@@ -11,16 +11,24 @@ them after the child finishes. Removing a bundle by hand is error-prone because
 every repo inside the bundle must be checked and unregistered with
 `git worktree remove` before removing the bundle directory.
 
-Safety invariants (all repos in a bundle must pass before anything is removed):
-  - Every target repo must be a linked git worktree (`.git` file, never a
-    primary checkout `.git/` directory).
+Each target gets one of three answers, the same in a dry run and a real run:
+remove, keep, or unknown. Unknown is kept too, and listed with what could not
+be proven. Remove needs all of:
+  - Every target repo is a linked git worktree (`.git` file, never a primary
+    checkout `.git/` directory), not locked.
   - No live process has its working directory inside the target (checked via
-    `lsof -d cwd -Fn`, plus the caller's own `cwd`).
+    `lsof -d cwd -Fn`, plus the caller's own `cwd`). The check counts only when
+    lsof lists this very process; missing, failed or timed out is unknown.
   - Every worktree in the bundle has a clean working tree (`git status` empty).
   - Every worktree's `HEAD` is merged into a base ref (`origin/dev`,
     `origin/main`, `origin/master`, or `origin/HEAD` when `origin` exists;
     local `dev`/`main`/`master` only in repos with no `origin` remote), either
     by ancestry (`merge-base --is-ancestor`) or by content (`git cherry`).
+  - The branch had commits of its own and they are the merged ones, by the
+    branch's reflog (the worktree's own for a detached HEAD): a brand-new
+    worktree looks merged too. No reflog is unknown. In a bundle one such
+    repository is enough; the others only have to be clean and merged.
+Besides:
   - Never uses `rm -rf`; removes worktrees via `git worktree remove`, deletes
     merged non-protected branches with `git branch -d` (`-D` only for
     content-merged squash/rebase branches), and removes an empty bundle dir
@@ -32,12 +40,20 @@ import argparse
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 from dataclasses import dataclass, field
 
 PROTECTED_BRANCHES = frozenset({"main", "dev", "master"})
 IGNORABLE_LEFTOVERS = frozenset({".DS_Store"})
+
+# Reflog messages of a step that made a commit, as opposed to moving to an existing one.
+MADE_COMMIT = re.compile(r"(?:commit(?: \([^)]*\))?|cherry-pick|revert|am): (?!fast-forward$)|merge .*: Merge made by ")
+# The end of a rebase made commits only when it did not stop at the commit it rebased onto.
+REBASED = re.compile(r"(?:\(finish\)|finished): .* onto ([0-9a-f]{40,64})$")
+# The branch begins (again) here: what its reflog holds before belongs to an earlier use of the name.
+BRANCH_STARTS = re.compile(r"[Bb]ranch: (?:Created from|Reset to|copied) ")
 
 
 @dataclass
@@ -48,14 +64,31 @@ class WorktreeCheck:
     branch: str | None = None
     merged_by: str | None = None  # "ancestry" | "content"
     merged_into: str | None = None
-    reason: str | None = None  # None means safe to remove
+    keep: str | None = None  # why it must stay
+    unknown: str | None = None  # what could not be proven
+    no_commits: str | None = None  # clean and merged, but nothing shows commits of its own
+
+
+@dataclass
+class ProcessCheck:
+    cwds: set[pathlib.Path] = field(default_factory=set)
+    failure: str | None = None  # None means the check worked, so an absent process is not there
+
+
+@dataclass
+class Decision:
+    answer: str  # "remove" | "keep" | "unknown"
+    is_bundle: bool
+    reasons: list[str] = field(default_factory=list)
+    checks: list[WorktreeCheck] = field(default_factory=list)
+    worktrees: list[str] = field(default_factory=list)
 
 
 @dataclass
 class TargetResult:
     target: pathlib.Path
     is_bundle: bool
-    status: str  # "removed" | "would_remove" | "skipped" | "error"
+    status: str  # "removed" | "would_remove" | "skipped" (keep) | "unknown" | "error"
     reasons: list[str] = field(default_factory=list)
     worktrees: list[str] = field(default_factory=list)
     deleted_branches: list[str] = field(default_factory=list)
@@ -71,33 +104,39 @@ def run_git(cwd: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def collect_active_cwds() -> set[pathlib.Path]:
-    if os.environ.get("MASTACK_WORKTREE_GC_SKIP_LSOF") == "1":
-        return set()
+def collect_active_cwds() -> ProcessCheck:
+    """The working directory of every live process. lsof's exit status proves nothing either way (it is 1 for any
+    process it could not read), so the witness is this process, which a working lsof always lists."""
     try:
         proc = subprocess.run(
             ["lsof", "-d", "cwd", "-Fn"],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
+            errors="replace",
             timeout=10,
         )
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        return set()
+    except subprocess.TimeoutExpired:
+        return ProcessCheck(failure="process check failed: lsof timed out")
+    except OSError as exc:
+        return ProcessCheck(failure=f"process check failed: cannot run lsof ({exc.strerror or exc})")
+    if proc.returncode < 0:
+        return ProcessCheck(failure=f"process check failed: lsof was killed by signal {-proc.returncode}")
     cwds: set[pathlib.Path] = set()
     my_pid = str(os.getpid())
+    saw_myself = False
     current_pid: str | None = None
     for line in proc.stdout.splitlines():
         if line.startswith("p"):
             current_pid = line[1:]
-        elif line.startswith("n") and current_pid != my_pid:
-            raw = line[1:]
-            if raw.startswith("/"):
-                try:
-                    cwds.add(pathlib.Path(os.path.realpath(raw)))
-                except OSError:
-                    pass
-    return cwds
+        elif line.startswith("n/"):
+            if current_pid == my_pid:
+                saw_myself = True
+            else:
+                cwds.add(pathlib.Path(os.path.realpath(line[1:])))
+    if not saw_myself:
+        return ProcessCheck(failure=f"process check failed: lsof (exit {proc.returncode}) did not list this process")
+    return ProcessCheck(cwds=cwds)
 
 
 def is_within(path: pathlib.Path, parent: pathlib.Path) -> bool:
@@ -176,37 +215,70 @@ def candidate_base_refs(repo_root: pathlib.Path) -> list[str]:
     return locals_
 
 
+def is_ancestor(cwd: pathlib.Path, commit: str, of: str) -> bool | None:
+    """Whether `commit` is an ancestor of `of`; None when git cannot tell."""
+    return {0: True, 1: False}.get(run_git(cwd, "merge-base", "--is-ancestor", commit, of).returncode)
+
+
+def own_commits(wt: pathlib.Path, branch: str | None) -> list[str] | None:
+    """The commits made on `branch` (for a detached HEAD: in the worktree since it last moved to another commit),
+    newest first, by the reflog. None when the reflog cannot tell: it is missing or its beginning has expired."""
+    log = run_git(wt, "reflog", "show", "--format=%H%x09%gs", f"refs/heads/{branch}" if branch else "HEAD")
+    if log.returncode != 0:
+        return None
+    entries = [line.partition("\t")[::2] for line in log.stdout.splitlines()]
+    made: list[str] = []
+    for index, (sha, message) in enumerate(entries):
+        before = entries[index + 1][0] if index + 1 < len(entries) else None
+        if branch:
+            begins = bool(BRANCH_STARTS.match(message))
+        else:
+            # A new worktree's first entry has no message.
+            begins = message.startswith("checkout: ") and sha != before or before is None and not message
+        if begins:
+            return made
+        rebased = REBASED.search(message)
+        if MADE_COMMIT.match(message) or rebased and rebased.group(1) != sha:
+            made.append(sha)
+    return made or None
+
+
 def inspect_worktree(wt: pathlib.Path) -> WorktreeCheck:
     check = WorktreeCheck(path=wt)
     common = run_git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir")
     if common.returncode != 0 or not common.stdout.strip():
-        check.reason = f"{wt.name}: orphan or invalid git worktree"
+        check.unknown = f"{wt.name}: orphan or invalid git worktree"
         return check
     common_dir = pathlib.Path(os.path.realpath(common.stdout.strip()))
     repo_root = common_dir.parent if common_dir.name == ".git" else common_dir
     if not common_dir.exists():
-        check.reason = f"{wt.name}: common git dir missing ({common_dir})"
+        check.unknown = f"{wt.name}: common git dir missing ({common_dir})"
         return check
     check.repo_root = repo_root
 
     # Confirm git itself still tracks this linked worktree (not a dangling .git file).
     top = run_git(wt, "rev-parse", "--show-toplevel")
     if top.returncode != 0 or pathlib.Path(os.path.realpath(top.stdout.strip())) != wt:
-        check.reason = f"{wt.name}: orphan worktree path"
+        check.unknown = f"{wt.name}: orphan worktree path"
+        return check
+
+    lock = run_git(wt, "rev-parse", "--path-format=absolute", "--git-path", "locked")
+    if lock.returncode == 0 and os.path.exists(lock.stdout.strip()):
+        check.keep = f"{wt.name}: locked (git worktree lock)"
         return check
 
     status = run_git(wt, "status", "--porcelain", "--untracked-files=normal")
     if status.returncode != 0:
-        check.reason = f"{wt.name}: git status failed"
+        check.unknown = f"{wt.name}: git status failed"
         return check
     dirty_lines = [line for line in status.stdout.splitlines() if line.strip()]
     if dirty_lines:
-        check.reason = f"{wt.name}: dirty ({len(dirty_lines)} uncommitted path(s))"
+        check.keep = f"{wt.name}: dirty ({len(dirty_lines)} uncommitted path(s))"
         return check
 
     head = run_git(wt, "rev-parse", "--verify", "-q", "HEAD")
     if head.returncode != 0 or not head.stdout.strip():
-        check.reason = f"{wt.name}: unborn or invalid HEAD"
+        check.unknown = f"{wt.name}: unborn or invalid HEAD"
         return check
     check.head_sha = head.stdout.strip()
 
@@ -216,28 +288,82 @@ def inspect_worktree(wt: pathlib.Path) -> WorktreeCheck:
 
     bases = candidate_base_refs(repo_root)
     if not bases:
-        check.reason = f"{wt.name}: no base ref (origin/dev, origin/main, origin/master) found"
+        check.unknown = f"{wt.name}: no base ref (origin/dev, origin/main, origin/master) found"
         return check
+    find_merge(check, repo_root, bases)
+    if check.merged_by:
+        find_own_commits(check, bases)
+    return check
 
+
+def find_merge(check: WorktreeCheck, repo_root: pathlib.Path, bases: list[str]) -> None:
+    """Set how HEAD is merged, or why it is not (keep) or git cannot tell (unknown)."""
+    assert check.head_sha is not None
+    failed = False
     for base in bases:
-        anc = run_git(repo_root, "merge-base", "--is-ancestor", check.head_sha, base)
-        if anc.returncode == 0:
-            check.merged_by = "ancestry"
-            check.merged_into = base
-            return check
+        ancestor = is_ancestor(repo_root, check.head_sha, base)
+        if ancestor:
+            check.merged_by, check.merged_into = "ancestry", base
+            return
+        failed = failed or ancestor is None
     for base in bases:
         cherry = run_git(repo_root, "cherry", base, check.head_sha)
-        if cherry.returncode == 0:
-            unmerged = [line for line in cherry.stdout.splitlines() if line.startswith("+ ")]
-            if not unmerged:
-                check.merged_by = "content"
-                check.merged_into = base
-                return check
+        if cherry.returncode != 0:
+            failed = True
+        elif not any(line.startswith("+ ") for line in cherry.stdout.splitlines()):
+            check.merged_by, check.merged_into = "content", base
+            return
 
-    label = check.branch or check.head_sha[:8]
+    name = check.path.name
     short_bases = ", ".join(b.removeprefix("refs/remotes/").removeprefix("refs/heads/") for b in bases)
-    check.reason = f"{wt.name}: unmerged ({label} not in {short_bases})"
-    return check
+    if failed:
+        check.unknown = f"{name}: git could not compare HEAD with {short_bases}"
+    else:
+        check.keep = f"{name}: unmerged ({check.branch or check.head_sha[:8]} not in {short_bases})"
+
+
+def find_own_commits(check: WorktreeCheck, bases: list[str]) -> None:
+    """HEAD is merged; set what is missing when no commit made here is shown to be part of that."""
+    assert check.head_sha is not None
+    wt, label = check.path, check.branch or "detached HEAD"
+    made = own_commits(wt, check.branch)
+    if made is None:
+        check.no_commits = f"{wt.name}: no reflog that shows whether {label} had commits of its own"
+        return
+    if not made:
+        check.no_commits = f"{wt.name}: {label} has no commits of its own"
+        return
+    for commit in made:
+        if is_ancestor(wt, commit, check.head_sha):
+            return
+        # Rebased or cherry-picked into the base, and HEAD has moved on since.
+        if any(run_git(wt, "cherry", base, commit, f"{commit}^").stdout.startswith("- ") for base in bases):
+            return
+    check.unknown = f"{wt.name}: {len(made)} commit(s) made on {label} are neither in HEAD nor in a base"
+
+
+def decide(target: pathlib.Path, processes: ProcessCheck, caller_cwd: pathlib.Path) -> Decision:
+    """Remove, keep or unknown, for a dry run and a real run alike. Changes nothing."""
+    is_bundle, worktrees, err = classify_target(target)
+    if err:
+        return Decision("keep", is_bundle, [err])
+    paths = [str(w) for w in worktrees]
+    active_reason = has_active_process(target, processes.cwds, caller_cwd)
+    if active_reason:
+        return Decision("keep", is_bundle, [active_reason], worktrees=paths)
+
+    checks = [inspect_worktree(wt) for wt in worktrees]
+    keep = [c.keep for c in checks if c.keep]
+    if keep:
+        return Decision("keep", is_bundle, keep, checks, paths)
+    unknown = [c.unknown for c in checks if c.unknown]
+    # Sibling repositories a bundle's task never changed are normal; a target where none changed is not proven done.
+    without = [c.no_commits for c in checks if c.no_commits]
+    if len(without) == len(checks):
+        unknown += without
+    if processes.failure:
+        unknown.append(processes.failure)
+    return Decision("unknown" if unknown else "remove", is_bundle, unknown, checks, paths)
 
 
 def process_target(
@@ -245,41 +371,19 @@ def process_target(
     *,
     dry_run: bool,
     delete_branches: bool,
-    active_cwds: set[pathlib.Path],
+    processes: ProcessCheck,
     caller_cwd: pathlib.Path,
 ) -> TargetResult:
     target = pathlib.Path(os.path.realpath(str(raw_target)))
-    is_bundle, worktrees, err = classify_target(target)
-    if err:
-        return TargetResult(target=target, is_bundle=is_bundle, status="skipped", reasons=[err])
-
-    active_reason = has_active_process(target, active_cwds, caller_cwd)
-    if active_reason:
+    decision = decide(target, processes, caller_cwd)
+    is_bundle, checks = decision.is_bundle, decision.checks
+    if decision.answer != "remove" or dry_run:
         return TargetResult(
             target=target,
             is_bundle=is_bundle,
-            status="skipped",
-            reasons=[active_reason],
-            worktrees=[str(w) for w in worktrees],
-        )
-
-    checks = [inspect_worktree(wt) for wt in worktrees]
-    reasons = [c.reason for c in checks if c.reason]
-    if reasons:
-        return TargetResult(
-            target=target,
-            is_bundle=is_bundle,
-            status="skipped",
-            reasons=reasons,
-            worktrees=[str(w) for w in worktrees],
-        )
-
-    if dry_run:
-        return TargetResult(
-            target=target,
-            is_bundle=is_bundle,
-            status="would_remove",
-            worktrees=[str(w) for w in worktrees],
+            status={"remove": "would_remove", "keep": "skipped", "unknown": "unknown"}[decision.answer],
+            reasons=decision.reasons,
+            worktrees=decision.worktrees,
         )
 
     deleted_branches: list[str] = []
@@ -321,7 +425,7 @@ def process_target(
         is_bundle=is_bundle,
         status="error" if errors else "removed",
         reasons=errors,
-        worktrees=[str(w) for w in worktrees],
+        worktrees=decision.worktrees,
         deleted_branches=deleted_branches,
         leftover_entries=leftovers,
     )
@@ -403,14 +507,14 @@ def main(argv: list[str] | None = None) -> int:
     else:
         targets = [pathlib.Path(p).expanduser() for p in args.paths]
 
-    active_cwds = collect_active_cwds()
+    processes = collect_active_cwds()
     caller_cwd = pathlib.Path(os.path.realpath(os.getcwd()))
     results = [
         process_target(
             target,
             dry_run=args.dry_run,
             delete_branches=not args.keep_branches,
-            active_cwds=active_cwds,
+            processes=processes,
             caller_cwd=caller_cwd,
         )
         for target in targets
@@ -438,6 +542,7 @@ def main(argv: list[str] | None = None) -> int:
                 "removed": "removed",
                 "would_remove": "would-remove",
                 "skipped": "kept",
+                "unknown": "unknown",
                 "error": "error",
             }[r.status]
             suffix = f" ({len(r.worktrees)} worktree(s))" if r.worktrees else ""
@@ -452,7 +557,7 @@ def main(argv: list[str] | None = None) -> int:
     has_errors = any(r.status == "error" for r in results)
     if has_errors:
         return 1
-    if not args.prune and not args.dry_run and any(r.status == "skipped" for r in results):
+    if not args.prune and not args.dry_run and any(r.status in ("skipped", "unknown") for r in results):
         return 1
     return 0
 

@@ -15,13 +15,15 @@ a SLOTFATHER_LEASE, the only ones slotfather can place in a lease. Signal 0 and 
 variable is not seen: misses are preferred to false positives, a command this parser cannot read passes, and so does everything
 when slotfather is not installed or does not answer.
 
-The caller owns a lease when it runs under it (the same SLOTFATHER_LEASE) or when the lease's `lane` metadata names
-the lane whose worktree the caller works in (the lane tool's records, `lane_records` in hooks.json). The session's
-main thread (hook input without `agent_id`), which starts lanes, lands and measurements, also owns every lease whose
-`session` metadata is its session and every lease whose holder descends from its Claude Code process (CLAUDE_PID,
-else the nearest `claude` ancestor): its subagents share both, so a subagent owns neither. A lease without a lane is also the caller's when it
-runs in the caller's worktree and names no other session. A lane tool that takes leases writes that metadata
-(`slotfather run --meta lane=<id> --meta session=<id>`).
+Whose lease it is, `Caller.owner` answers, from the tags `slotfather run` writes on every lease it takes for an
+agent: `agent_session` (CLAUDE_CODE_SESSION_ID) and `lane`. The caller owns the lease it runs under (the same
+SLOTFATHER_LEASE), and a session's main thread (hook input without `agent_id`) every lease whose holder descends from
+its Claude Code process (CLAUDE_PID, else the nearest `claude` ancestor). Otherwise a lease of another session is
+another holder's, also in the caller's own checkout. A lease of the caller's session is the main thread's wherever it
+runs; a subagent, which shares the session's id, owns only those of its lane or, without a lane, of its worktree. A
+lease that names only a lane belongs to that lane (the caller's lane comes from the lane tool's records,
+`lane_records` in hooks.json). A lease with neither tag names no owner: the owner of the machine is asked on the
+permission card, and where no card reaches them it is denied.
 
 A command prefixed with LEASE_GUARD_OK="<reason>" that reaches another holder's lease is not denied but asked: the
 permission card shows the reason and the leases, so the owner, not the agent that wrote the prefix, approves it
@@ -395,29 +397,39 @@ class Caller:
             pid = processes[pid][0]
         return pid == self.root
 
-    def owns(self, entry: dict) -> bool:
+    def owner(self, entry: dict) -> str:
+        """Whose lease `entry` is: "caller", "other", or "unknown" when nothing on it says."""
         meta = entry.get("meta") if isinstance(entry.get("meta"), dict) else {}
-        lane, session = meta.get("lane"), meta.get("session")
+        lane, session = meta.get("lane"), meta.get("agent_session")
         if self.lease and entry.get("lease") == self.lease:
-            return True
-        if lane and lane == self.lane:
-            return True
-        if self.main and ((session and session == self.session) or self.descends(entry.get("pid"))):
-            return True
-        if lane or (session and session != self.session):
-            return False
+            return "caller"
+        if self.main and self.descends(entry.get("pid")):
+            return "caller"
+        if session:
+            if not self.session:
+                return "unknown"
+            if session != self.session:
+                return "other"
+            if self.main:
+                return "caller"
+        if lane:
+            return "caller" if lane == self.lane else "other"
+        if not session:
+            return "unknown"
         cwd = entry.get("cwd")
-        return bool(self.worktree and isinstance(cwd, str) and hook_io.worktree_root(cwd) == self.worktree)
+        same = self.worktree and isinstance(cwd, str) and hook_io.worktree_root(cwd) == self.worktree
+        return "caller" if same else "other"
 
 
 def describe(entry: dict) -> str:
     meta = entry.get("meta") if isinstance(entry.get("meta"), dict) else {}
-    named = ", ".join(f"{key} {meta[key]}" for key in ("lane", "ticket", "phase", "kind", "session") if meta.get(key))
+    named = ", ".join(f"{key} {meta[key]}" for key in ("lane", "ticket", "phase", "kind", "agent_session") if meta.get(key))
     return (f"lease {entry.get('label') or entry.get('id')} ({entry.get('state', 'held')}, {entry.get('count')} slot(s)"
             + (f"; {named}" if named else "; no lane or session named") + ")")
 
 
-def findings(kills_found, caller: Caller) -> list[str]:
+def findings(kills_found, caller: Caller) -> list[tuple[str, str]]:
+    """(owner, what the kill reaches) for each lease that is not the caller's; owner is "other" or "unknown"."""
     program = slotfather()
     if program is None or not kills_found:
         return []
@@ -427,8 +439,8 @@ def findings(kills_found, caller: Caller) -> list[str]:
     found = []
     for shown, targets in kills_found:
         if targets.everything:
-            others = [entry for entry in queue["entries"] if not caller.owns(entry)]
-            found += [f"`{shown}` signals every process, so {describe(entry)} too." for entry in others]
+            found += [(owner, f"`{shown}` signals every process, so {describe(entry)} too.")
+                      for entry in queue["entries"] if (owner := caller.owner(entry)) != "caller"]
             continue
         pids = targets.pids | members(targets.groups)
         if len(pids) > PER_PID_LIMIT:
@@ -442,33 +454,36 @@ def findings(kills_found, caller: Caller) -> list[str]:
         for pid, answer in answers.items():
             if answer is None:
                 continue
-            entries = [entry for entry in answer["entries"] if not caller.owns(entry)]
+            entries = [(owner, entry) for entry in answer["entries"] if (owner := caller.owner(entry)) != "caller"]
             if not entries:
                 continue
             seen = (answer.get("query") or {}).get("start")
             if seen is None:
                 continue  # it ended while slotfather looked
             if " ".join(str(seen).split()) != before[pid]:
-                found.append(f"`{shown}`: pid {pid} started at {before[pid]}, slotfather saw one started at {seen}: "
-                             "the pid was reused while this guard looked; look again before signalling it.")
+                found.append(("other", f"`{shown}`: pid {pid} started at {before[pid]}, slotfather saw one started at "
+                              f"{seen}: the pid was reused while this guard looked; look again before signalling it."))
                 continue
-            for entry in entries:
+            for owner, entry in entries:
                 how = ("its holder" if entry.get("pid") == pid else "in its tree" if entry.get("via") == "tree"
                        else "outside its tree, carrying its SLOTFATHER_LEASE")
-                found.append(f"`{shown}` reaches pid {pid}, {how}: {describe(entry)}.")
+                found.append((owner, f"`{shown}` reaches pid {pid}, {how}: {describe(entry)}."))
     return found
 
 
-def message(found: list[str], override: str | None = None) -> str:
-    if override:
-        rule = (f"lease-guard: this command signals a process inside another holder's slotfather lease. "
-                f"Its LEASE_GUARD_OK reason is {override!r}; only the owner approves it, here.")
-        return "\n".join([rule, *(f"- {line}" for line in dict.fromkeys(found))])
-    rule = ("lease-guard denied this command: it signals a process inside another holder's slotfather "
-            "lease, and the owner's rule is never to kill another holder's lease.")
+def message(found: list[tuple[str, str]], override: str | None = None, asking: bool = False) -> str:
+    lines = [f"- {line}" for line in dict.fromkeys(line for _, line in found)]
+    known = any(owner == "other" for owner, _ in found)
+    whose = "another holder's slotfather lease" if known else "a slotfather lease that names no owner (no session or lane)"
+    if asking:
+        reason = f"Its LEASE_GUARD_OK reason is {override!r}; " if override else ""
+        return "\n".join([f"lease-guard: this command signals a process inside {whose}. "
+                          f"{reason}only the owner approves it, here.", *lines])
+    rule = (f"lease-guard denied this command: it signals a process inside {whose}, "
+            "and the owner's rule is never to kill another holder's lease.")
     safe = ("Safe: leave it to the lane or session that holds it, or wait for it (`slotfather status`); signal only "
             "processes of your own lease. A stuck lease of another lane is the orchestrator's or the owner's call.")
-    return "\n".join([rule, *(f"- {line}" for line in dict.fromkeys(found)), safe])
+    return "\n".join([rule, *lines, safe])
 
 
 def check(data: dict):
@@ -492,11 +507,12 @@ def check(data: dict):
         found = findings(kills(command), Caller(data))
     except (shell.Unreadable, ValueError, IndexError, RecursionError):
         return None
-    if found and override and hook_io.card_reaches_owner(data):
+    unknown_only = all(owner == "unknown" for owner, _ in found)
+    if found and (override or unknown_only) and hook_io.card_reaches_owner(data):
         # The prefix is the agent's words; the approval is the owner's, on the permission card.
-        hook_io.log("guard.log", f"lease-guard override asked reason={override!r} agent={data.get('agent_id')} "
+        hook_io.log("guard.log", f"lease-guard {'override' if override else 'unknown owner'} asked reason={override!r} agent={data.get('agent_id')} "
                                  f"cwd={data.get('cwd')} command={command!r}")
-        return hook_io.ask(message(found, override))
+        return hook_io.ask(message(found, override, asking=True))
     if found:
         if override:
             hook_io.log("guard.log", f"lease-guard override denied (no owner card) reason={override!r} "
