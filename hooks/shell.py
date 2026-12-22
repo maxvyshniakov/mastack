@@ -23,6 +23,10 @@ IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 PARAMETER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-]")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=")
 OPERATORS = (";;", ";&", ";|", "&&", "||", "|&", "&|", "&!", ";", "&", "|")
+# Words after which `(` opens a subshell; after another word it belongs to a glob, as in `ls (a|b)*`.
+BEFORE_COMMAND = {"if", "then", "elif", "else", "while", "until", "do", "in", "time", "!", "{", "always"}
+LISTING = {"for", "foreach", "select"}
+NO_PARAMETERS = re.compile(r"\(\s*\)")  # of `name()`
 CASE_ENDS = {";;", ";&", ";|"}
 
 
@@ -359,11 +363,19 @@ def tokens(s: str) -> list:
             i += len(op)
         elif c == "(" and start is not None and "".join(text).endswith("="):
             end = closing(s, i + 1, "(", ")")  # name=( ... ): an array assignment
-            for inner in tokens(s[i + 1:end - 1]):
-                if isinstance(inner, Word):
-                    subs.extend(inner.subs)
+            if text == ["="]:  # zsh =( ... ): the output of a command as a file
+                subs.append(s[i + 1:end - 1])
+            else:
+                for inner in tokens(s[i + 1:end - 1]):
+                    if isinstance(inner, Word):
+                        subs.extend(inner.subs)
+                array = True
             text.append(Expansion(s[i:end]))
-            array = True
+            i = end
+        elif c == "(" and in_glob(result, None if at_start else "".join(text)) and not NO_PARAMETERS.match(s, i):
+            start = i if at_start else start
+            end = closing(s, i + 1, "(", ")")  # *(/), (a|b)*
+            text.append(s[i:end])
             i = end
         elif c in "()":
             end_word(i)
@@ -377,6 +389,16 @@ def tokens(s: str) -> list:
             i += 1
     end_word(len(s))
     return result
+
+
+def in_glob(before: list, word: str | None) -> bool:
+    """Whether a `(` is part of an argument: in `word`, which it touches, or at the start of one after `before`."""
+    if word is not None:
+        return word not in BEFORE_COMMAND
+    if not before or not isinstance(before[-1], Word) or before[-1].literal in BEFORE_COMMAND:
+        return False
+    # `for f (a b)` lists values, and `repeat 2 (...)` runs a subshell.
+    return len(before) < 2 or not isinstance(before[-2], Word) or before[-2].literal not in LISTING | {"repeat"}
 
 
 def test_end(s: str, i: int, subs: list[str]) -> int:
@@ -412,6 +434,7 @@ class Pipeline(list):
 class Parser:
     def __init__(self, items: list):
         self.items = items
+        self.braces = 0  # open { ... }, which zsh closes at a `}` anywhere
         self.at = 0
 
     def peek(self):
@@ -454,7 +477,8 @@ class Parser:
             return item.literal in words
         return item[0] == "op" and item[1] in ops
 
-    def parse_list(self, words=frozenset(), ops=frozenset()) -> list:
+    def parse_list(self, words=frozenset(), ops=frozenset(), braced=False) -> list:
+        """`braced`: a condition, after which zsh takes `{ ... }` in place of then or do."""
         result = []
         while True:
             self.skip_separators()
@@ -464,6 +488,8 @@ class Parser:
             separator = None
             if self.op(";", "\n", "&"):
                 separator = self.take()[1]
+            elif braced and self.word("{"):
+                return [*result, (and_or, None)]
             elif not self.stopped(words, ops):
                 raise Unreadable
             result.append((and_or, separator))
@@ -485,8 +511,9 @@ class Parser:
         negated = self.word("!")
         if negated:
             self.at += 1
-        if self.word("time") and self.items[self.at + 1:self.at + 2] == [("op", "(")]:
-            self.at += 1  # `time ( ... )` times a subshell; before a simple command it is a wrapper
+        if self.word("time") and self.at + 1 < len(self.items) and (
+                (after := self.items[self.at + 1]) == ("op", "(") or isinstance(after, Word) and after.literal == "{"):
+            self.at += 1  # `time ( ... )` times a compound command; before a simple command it is a wrapper
         result = Pipeline([self.parse_command()])
         result.negated = negated
         while self.op("|", "|&"):
@@ -506,23 +533,33 @@ class Parser:
         item = self.peek()
         if item is None:
             raise Unreadable
-        if self.op("("):
+        if self.op("(") and self.items[self.at + 1:self.at + 2] == [("op", ")")]:  # zsh () { ... } arguments
+            self.at += 2
+            command = ("function", self.parse_function_body())
+            while self.word() and not self.word("}"):
+                self.at += 1
+        elif self.op("("):
             self.at += 1
             body = self.parse_list(ops={")"})
             self.expect_op(")")
             command = ("subshell", body)
         elif self.word("{"):
-            command = ("group", self.parse_brace())
+            body = self.parse_brace()
+            if self.word("always"):
+                self.at += 1
+                body = [*body, *self.parse_brace()]
+            command = ("group", body)
         elif self.word("if"):
             command = self.parse_if()
         elif self.word("while") or self.word("until"):
             self.at += 1
-            condition = self.parse_list(words={"do"})
-            self.expect_word("do")
-            command = ("loop", condition, self.parse_list(words={"done"}))
-            self.expect_word("done")
-        elif self.word("for") or self.word("select") or self.word("foreach"):
+            condition = self.parse_list(words={"do"}, braced=True)
+            command = ("loop", condition, self.parse_loop_body())
+        elif self.word() and item.literal in LISTING:
             command = self.parse_for()
+        elif self.word("repeat"):
+            self.at += 2
+            command = ("loop", [], self.parse_loop_body())
         elif self.word("case"):
             command = self.parse_case()
         elif self.word("function"):
@@ -542,7 +579,9 @@ class Parser:
 
     def parse_brace(self) -> list:
         self.expect_word("{")
+        self.braces += 1
         body = self.parse_list(words={"}"})
+        self.braces -= 1
         self.expect_word("}")
         return body
 
@@ -555,36 +594,58 @@ class Parser:
         self.expect_word("if")
         clauses, otherwise = [], None
         while True:
-            condition = self.parse_list(words={"then"})
-            self.expect_word("then")
-            clauses.append((condition, self.parse_list(words={"elif", "else", "fi"})))
+            condition = self.parse_list(words={"then"}, braced=True)
+            if braced := self.word("{"):
+                clauses.append((condition, self.parse_brace()))
+            else:
+                self.expect_word("then")
+                clauses.append((condition, self.parse_list(words={"elif", "else", "fi"})))
             if self.word("elif"):
                 self.at += 1
                 continue
             if self.word("else"):
                 self.at += 1
-                otherwise = self.parse_list(words={"fi"})
-            self.expect_word("fi")
+                otherwise = self.parse_brace() if braced else self.parse_list(words={"fi"})
+            if not braced:
+                self.expect_word("fi")
             return ("if", clauses, otherwise)
 
     def parse_for(self):
         header = [self.take()]
-        while not self.word("do") and not self.word("{"):
-            item = self.take()
-            if isinstance(item, Word):
-                header.append(item)
-            elif isinstance(item, tuple) and item[0] == "op" and item[1] == "(":  # zsh: for x (a b)
+        complete = False
+        while not complete:
+            if self.op("("):  # zsh: for x (a b)
+                self.at += 1
                 while not self.op(")"):
                     inner = self.take()
                     if isinstance(inner, Word):
                         header.append(inner)
                 self.at += 1
+                complete = not any(word.literal == "in" for word in header)
+            elif self.word() and not self.word("do") and not self.word("{"):
+                header.append(self.take())
+                complete = header[-1].text == "(("
+            else:
+                break
+        self.skip_separators()
+        if header[0].literal == "foreach" and not self.word("do") and not self.word("{"):
+            body = self.parse_list(words={"end"})
+            self.expect_word("end")
+        else:
+            body = self.parse_loop_body()
+        return ("loop", [], body, header)
+
+    def parse_loop_body(self) -> list:
+        """do ... done, or what zsh takes in its place: { ... } or one command."""
+        self.skip_separators()
         if self.word("{"):
-            return ("loop", [], self.parse_brace(), header)
-        self.expect_word("do")
+            return self.parse_brace()
+        if not self.word("do"):
+            return [(self.parse_and_or(), None)]
+        self.at += 1
         body = self.parse_list(words={"done"})
         self.expect_word("done")
-        return ("loop", [], body, header)
+        return body
 
     def parse_case(self):
         self.at += 1
@@ -613,6 +674,8 @@ class Parser:
         while True:
             item = self.peek()
             if isinstance(item, Word):
+                if words and (self.braces and item.raw == "}" or words[0].text in ("[[", "((") and item.raw == "{"):
+                    break
                 words.append(item)
                 self.at += 1
             elif isinstance(item, tuple) and item[0] == "redirect":

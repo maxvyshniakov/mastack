@@ -211,6 +211,17 @@ class ShellWalkerTests(unittest.TestCase):
             with self.subTest(command):
                 self.assertEqual(sorted(self.directories(command)), sorted(expected))
 
+    def test_a_parenthesis_groups_commands_or_a_glob(self):
+        for command, expected in {
+            "ls *(/) x": [["ls", "*(/)", "x"]], "ls (a|b)* x": [["ls", "(a|b)*", "x"]],
+            "f() { x; }": [["x"]], "f () { x; }": [["x"]], "function f () { x; }": [["x"]],
+            "if (x) then (y); fi": [["x"], ["y"]], "if(x) then y; fi": [["x"], ["y"]], "a && (x)": [["a"], ["x"]],
+            "case v in (a|b) x;; c(d|e)) y;; esac": [["x"], ["y"]],
+            "for f in (a|b)* c; do x; done": [["x"]],
+        }.items():
+            with self.subTest(command):
+                self.assertEqual(self.walked_programs(command), expected)
+
 
 class CrossHookShellCTests(HookCase):
     """Verify -rcfile -c, -c --, and -norc behavior across AST-walking hooks."""
