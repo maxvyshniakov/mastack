@@ -171,6 +171,23 @@ class ShellWalkerTests(unittest.TestCase):
         small, large = (min(seconds(count) for _ in range(3)) for count in (20_000, 160_000))
         self.assertLess(large, 24 * small)  # 8 times the text; quadratic is 64 times the time
 
+    def test_a_condition_that_fails_leaves_its_directory_behind(self):
+        for command, expected in {
+            "if cd /a; then y; fi; x": ["/a", "/w"],
+            "if cd /a; then y; else x; fi": ["/w"],
+            "if cd /a; then x; fi": ["/a"],
+            "if ! cd /a; then exit 1; fi; x": ["/a"],
+            "if ! cd /a; then x; fi": ["/w"],
+            "if y && cd /a; then exit; fi; x": ["/w"],
+            "if cd /a && y; then exit; fi; x": ["/a", "/w"],
+            "if cd /a || cd /b; then x; fi": ["/a", "/b"],
+            "if (cd /a); then x; fi": ["/w"],
+            "if { cd /a; }; then exit; fi; x": ["/w"],
+            "if cd /a; then exit; elif cd /b; then exit; fi; x": ["/w"],
+        }.items():
+            with self.subTest(command):
+                self.assertEqual(sorted(self.directories(command)), sorted(expected))
+
 
 class CrossHookShellCTests(HookCase):
     """Verify -rcfile -c, -c --, and -norc behavior across AST-walking hooks."""

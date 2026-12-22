@@ -402,8 +402,12 @@ def test_end(s: str, i: int, subs: list[str]) -> int:
 
 # ---- syntax ---------------------------------------------------------------------------------------------------
 # A list is [(and_or, separator)]; an and_or is [(pipeline, op)] with op "&&", "||" or None for the last; a
-# pipeline is [command]; a command is ("simple", [Word]), ("group", list), ("subshell", list),
+# pipeline is a Pipeline of commands; a command is ("simple", [Word]), ("group", list), ("subshell", list),
 # ("if", [(condition, body)], else_body), ("loop", condition, body), ("case", [body]) or ("function", body).
+
+class Pipeline(list):
+    negated = False  # after `!`
+
 
 class Parser:
     def __init__(self, items: list):
@@ -478,11 +482,13 @@ class Parser:
                 return result
 
     def parse_pipeline(self) -> list:
-        if self.word("!"):
+        negated = self.word("!")
+        if negated:
             self.at += 1
         if self.word("time") and self.items[self.at + 1:self.at + 2] == [("op", "(")]:
             self.at += 1  # `time ( ... )` times a subshell; before a simple command it is a wrapper
-        result = [self.parse_command()]
+        result = Pipeline([self.parse_command()])
+        result.negated = negated
         while self.op("|", "|&"):
             self.at += 1
             while self.op("\n"):
@@ -543,7 +549,7 @@ class Parser:
     def parse_function_body(self) -> list:
         self.skip_separators()
         command = self.parse_command()
-        return [([([command], None)], None)]
+        return [([(Pipeline([command]), None)], None)]
 
     def parse_if(self):
         self.expect_word("if")
@@ -893,10 +899,16 @@ class Walker:
         self.worlds = worlds
         self.recurse_shells, self.recurse_eval, self.max_depth = recurse_shells, recurse_eval, max_depth
         self.check = check
+        self.outcomes = worlds, worlds
 
     def walk(self, lst: list, place: Place) -> Iterator[Step]:
+        """The steps of a list. It goes on as if each `cd` worked; `self.outcomes` tells the worlds in which its last
+        and-or list succeeds from those in which it fails, for a condition."""
+        outcomes = self.worlds, self.worlds
         for at, (and_or, _) in enumerate(lst):
+            before_op = None
             for pipeline, op in and_or:
+                start = self.worlds
                 last = op is None and at + 1 == len(lst)
                 here = place if last else place._replace(followed=True, into=None)
                 for stage, command in enumerate(pipeline):
@@ -905,6 +917,19 @@ class Walker:
                     yield from self.command(command, here._replace(into=into), pipeline, stage)
                     if len(pipeline) > 1:  # each stage is a subshell
                         self.worlds = before
+                done = self.worlds
+                kind = pipeline[0][0] if len(pipeline) == 1 else None
+                if kind == "simple" and done is not start and program_name(unwrap(pipeline[0][1])) == "cd":
+                    result = done, start
+                else:
+                    result = self.outcomes if kind == "group" else (done, done)
+                succeeds, fails = reversed(result) if pipeline.negated else result
+                if before_op == "&&":
+                    fails = [*outcomes[1], *fails]
+                elif before_op == "||":
+                    succeeds = [*outcomes[0], *succeeds]
+                outcomes, before_op = (succeeds, fails), op
+        self.outcomes = outcomes
 
     def nested(self, text: str, place: Place, script: bool = False,
                decides: bool = False) -> Iterator[Step]:
@@ -953,7 +978,7 @@ class Walker:
         before, ends = self.worlds, []
         for condition, body in [*clauses, ([], otherwise)]:
             yield from self.walk(condition, place._replace(condition=True, followed=True))
-            start = self.worlds
+            self.worlds, start = map(distinct, self.outcomes)
             yield from self.walk(body, place)
             if not leaves(body):
                 ends += self.worlds
