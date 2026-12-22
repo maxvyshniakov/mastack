@@ -17,16 +17,24 @@
   force push inside a loop no longer pass; backticks inside single quotes are no
   longer read as a command; a piped `git worktree list` is no longer refused.
   Antigravity sessions now run every `git_guard` rule, not only `bundle-worktree`.
+  zsh forms that could not be read (glob qualifiers, `for` without `do`, `=( )`)
+  are read, and what still cannot be is logged to `guard.log`.
+- **`pkill` with options after the pattern is refused.** macOS reads them as more
+  patterns, so `pkill -f X -P 1` signals every process with a "1" in its command
+  line. `pkill -P 1 -f X`, whose `-P` the hooks took for a signal name, now reads
+  correctly in `pgrep_self_match`, `lease_guard` and `docker_desktop`.
 - **Unknown means keep**. `bin/worktree-gc` answers remove, keep or
   unknown. It removes only what had commits of its own that are merged, with
   proof that no process works there; a new worktree or a failed process check is
-  unknown and kept. `lease_guard` reads the owner from `agent_session`, the tag
+  unknown and kept, and so is a branch whose commits were squashed together or
+  dropped, since the reflog cannot tell those apart. `lease_guard` reads the owner from `agent_session`, the tag
   slotfather writes; a lease with no owner is put to the owner.
   `MASTACK_WORKTREE_GC_SKIP_LSOF` is gone.
 - **Role state is locked**. Parallel `bin/role --pin` and `--cooldown` no
   longer lose entries, and the subagent hook picks models through the same
   function as `bin/role`, cooldowns included. `bin/check` gives every test an
-  empty home and fails a test that writes default state there.
+  empty home, fails a test that writes there, stops a hanging test with its
+  children, and lists skipped tests with the reason.
 - **Skills agree with each other.** Temporary worktrees go to
   `~/.local/state/mastack/worktrees/<repo>/` everywhere; `handoff` files no longer
   land in a temp directory; `rate`, `ui-review` and `iterate` prefer a reviewer

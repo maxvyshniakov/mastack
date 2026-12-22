@@ -15,7 +15,11 @@ wait: in the condition of an if, while or until (`until ! pgrep -f X`), or anywh
 (`pgrep -f X || break`). A one-shot pgrep that only looks passes: at worst it lists a few shells too many. Bracketing
 one character (`[l]ane check X`) is the fix: the pattern no longer matches its own text. A pattern in a variable
 or a substitution is not seen, nor is one with -x (exact match) or -v (inverted); pgrep without -f matches
-process names only. shell.walk reads the command; one it cannot parse passes and is logged to guard.log.
+process names only.
+
+Also denies either program with an option after its pattern, wherever it stands: macOS reads every word after the
+first pattern as one more pattern (2026-12-22: `pkill -f "^sleep 300$" -P 1` signalled every process of the user
+with a "1" in its command line). Linux accepts that order, and options first work on both. shell.walk reads the command; one it cannot parse passes and is logged to guard.log.
 """
 from __future__ import annotations
 
@@ -27,29 +31,33 @@ import shell
 from vocabulary import SIGNAL
 
 PROGRAMS = {"pgrep", "pkill"}
-WITH_VALUE = {"-F", "-G", "-g", "-P", "-t", "-U", "-u", "-s", "-J", "-d", "--signal"}
 SHELL = "/bin/zsh -c "
 
 
-def patterns(words) -> list[str]:
-    """The literal patterns of a `pgrep -f` or `pkill -f`; [] when it matches names only, exactly or inverted."""
-    args = words[1:]
+def parse(words) -> tuple[str, list[str], str | None]:
+    """The option letters, the literal patterns, and the first option written after a pattern."""
+    args, letters, found, seen, index = words[1:], "", [], False, 0
     if args and shell.program_name(words) == "pkill" and SIGNAL.fullmatch(args[0].literal or ""):
         args = args[1:]
-    full, found, index = False, [], 0
     while index < len(args):
-        value = args[index].literal
-        if value is not None and value in WITH_VALUE:
-            index += 2
-            continue
-        if value is not None and re.fullmatch(r"-[A-Za-z]+", value):
-            if "x" in value or "v" in value:
-                return []
-            full = full or "f" in value
-        elif value is not None and value not in ("--",) and not value.startswith("--"):
-            found.append(value)
+        word, value = args[index], args[index].literal
         index += 1
-    return found if full else []
+        if value == "--" and not seen:
+            return letters, [w.literal for w in args[index:] if w.literal is not None], None
+        if value is not None and len(value) > 1 and value.startswith("-"):
+            if seen:
+                return letters, found, value
+            option = re.match(r"-([A-Za-z]*?)([FGgPtUusJd])(.*)", value)  # a cluster up to the option with a value
+            if value == "--signal" or option and not option[3]:
+                index += 1
+            if not value.startswith("--"):
+                letters += option[1] if option else value[1:]
+        elif value is not None:
+            seen = True
+            found.append(value)
+        elif not word.param:  # an unquoted $name may hold options
+            seen = True
+    return letters, found, None
 
 
 def matches(pattern: str, text: str) -> bool:
@@ -64,18 +72,31 @@ def check(data: dict):
     if command is None or ("pgrep" not in command and "pkill" not in command):
         return None
     try:
-        found = []
+        found, misplaced = [], []
         for step in shell.walk(command, check="pgrep-self-match"):
             own, waits = step.own, step.place.condition or step.place.loop
             program = shell.program_name(own)
-            if program not in PROGRAMS or (program == "pgrep" and not waits):
+            if program not in PROGRAMS:
                 continue
-            for pattern in patterns(own):
+            letters, patterns, option = parse(own)
+            if option:
+                misplaced.append((shell.show(own), option))
+            if "f" not in letters or "x" in letters or "v" in letters or (program == "pgrep" and not waits):
+                continue
+            for pattern in patterns:
                 if matches(pattern, SHELL + command):
                     found.append((shell.show(own), pattern))
     except (shell.Unreadable, RecursionError):
         hook_io.log_unreadable("pgrep-self-match", command)
         return None
+    if misplaced:
+        lines = [f"- `{shown}`: `{option}` comes after the pattern." for shown, option in dict.fromkeys(misplaced)]
+        return hook_io.deny(
+            "pgrep-self-match denied this command: macOS pgrep and pkill read every word after the first pattern as "
+            "one more pattern, options and their values included, so `pkill -f X -P 1` signals every process of this "
+            "user with a \"1\" in its command line.\n" + "\n".join(lines) + "\n"
+            "Fix: put the options first (`pkill -P 1 -f \"[v]ite --port 5173\"`), or signal the pid you started "
+            "(`kill $pid`).")
     if not found:
         return None
     lines = [f"- `{shown}`: the pattern {pattern!r} matches this command's own text." for shown, pattern in

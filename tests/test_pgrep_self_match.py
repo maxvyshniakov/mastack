@@ -22,6 +22,10 @@ class PgrepSelfMatchTests(HookCase):
 
     @staticmethod
     def expect(test, case, reason):
+        if "misplaced" in case:
+            test.assertIn(f"`{case['misplaced']}` comes after the pattern", reason)
+            test.assertIn("pkill -P 1 -f", reason)
+            return
         for pattern in case["patterns"]:
             test.assertIn(repr(pattern), reason)
         test.assertIn("[l]ane check X", reason)

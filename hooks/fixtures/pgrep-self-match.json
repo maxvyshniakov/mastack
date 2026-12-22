@@ -1,5 +1,5 @@
 {
-  "comment": "pgrep self-match: a pgrep -f that waits (an if, while or until condition, or a loop's body) or a pkill -f anywhere, whose literal pattern matches the command's own text, so it finds every agent shell running a command with the same text, such as an earlier wait loop (must deny, naming the pattern), and forms that do not or only look once (must allow). The first deny case is the 2026-11-04 wait-loop shape verbatim.",
+  "comment": "pgrep self-match: a pgrep -f that waits (an if, while or until condition, or a loop's body) or a pkill -f anywhere, whose literal pattern matches the command's own text, so it finds every agent shell running a command with the same text, such as an earlier wait loop (must deny, naming the pattern), and forms that do not or only look once (must allow). A case with \"misplaced\" instead of \"patterns\" has an option after the pattern, which macOS reads as one more pattern (must deny, naming it). The first deny case is the 2026-11-04 wait-loop shape verbatim.",
   "deny": [
     {"name": "2026-11-04 replay: wait loop on a lane check", "command": "until ! pgrep -f \"lane check X\" >/dev/null; do sleep 15; done", "patterns": ["lane check X"]},
     {"name": "while loop, then a step after it", "command": "while pgrep -f 'tools/lane land 597-x' > /dev/null; do sleep 30; done; echo landed", "patterns": ["tools/lane land 597-x"]},
@@ -13,7 +13,13 @@
     {"name": "wait loop in bash -c", "command": "bash -c 'until ! pgrep -f \"lane check X\"; do sleep 15; done'", "patterns": ["lane check X"]},
     {"name": "pkill in a loop's list", "command": "for p in $(pkill -f 'lane check X'); do echo $p; done", "patterns": ["lane check X"]},
     {"name": "program in a variable directory", "command": "$BIN/pkill -f 'sleep 300'; pkill -f 'other'", "patterns": ["sleep 300", "other"]},
-    {"name": "program in a variable directory in a loop", "command": "while ${DIR}/pgrep -f foo; do sleep 1; done", "patterns": ["foo"]}
+    {"name": "program in a variable directory in a loop", "command": "while ${DIR}/pgrep -f foo; do sleep 1; done", "patterns": ["foo"]},
+    {"name": "2026-12-22 replay: -P after the pattern", "command": "pkill -f \"^sleep 300$\" -P 1", "misplaced": "-P"},
+    {"name": "a signal after the pattern", "command": "pkill vite -9", "misplaced": "-9"},
+    {"name": "an option after the pattern in a cluster with a value", "command": "pkill -fu root node -x", "misplaced": "-x"},
+    {"name": "an option after a pattern in a variable", "command": "pkill -f \"$pattern\" -P $$", "misplaced": "-P"},
+    {"name": "a one-shot pgrep with an option after the pattern", "command": "pgrep -f \"[v]ite\" -l", "misplaced": "-l"},
+    {"name": "pids for kill from a pgrep with an option after the pattern", "command": "kill $(pgrep -f \"[v]ite\" -P 1)", "misplaced": "-P"}
   ],
   "allow": [
     {"name": "one character bracketed", "command": "until ! pgrep -f \"[l]ane check X\" >/dev/null; do sleep 15; done"},
@@ -29,6 +35,11 @@
     {"name": "only text", "command": "echo \"pgrep -f lane\" && grep -c pgrep notes.txt"},
     {"name": "waiting on a pid", "command": "while kill -0 $pid 2>/dev/null; do sleep 5; done"},
     {"name": "escaped dot in double quotes does not match itself", "command": "pkill -f \"lane\\.check\""},
-    {"name": "one look for a loop's list", "command": "for p in $(pgrep -f 'lane check X'); do echo $p; done"}
+    {"name": "one look for a loop's list", "command": "for p in $(pgrep -f 'lane check X'); do echo $p; done"},
+    {"name": "options before the pattern", "command": "pkill -P 1 -f \"^sleep 300$\""},
+    {"name": "a signal, a cluster with a value and a value of its own", "command": "pkill -TERM -fu root -P1 \"[v]ite\""},
+    {"name": "options in a variable", "command": "pkill $OPTIONS -f \"[v]ite\""},
+    {"name": "patterns after --", "command": "pkill -- \"[v]ite\" -P"},
+    {"name": "a redirect after the pattern", "command": "pkill -f \"[v]ite\" 2>/dev/null || true"}
   ]
 }
