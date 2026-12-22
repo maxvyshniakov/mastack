@@ -16,8 +16,8 @@ from typing import NamedTuple
 
 from vocabulary import SHELLS, WRAPPERS
 
-# A heredoc operator and its delimiter: <<EOF, <<-'EOF', << "EOF"; the caller rules out the here-string <<<.
-HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+# A heredoc operator and its delimiter: <<EOF, <<-'END-X', <<\EOF; the caller rules out the here-string <<<.
+HEREDOC = re.compile(r"""<<(-?)[ \t]*(?!\d)((?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s;&|<>()'"\\$`])+)""")
 IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 PARAMETER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-]")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=")
@@ -61,6 +61,15 @@ class Word:
         return None
 
 
+def arithmetic_end(s: str, i: int) -> int | None:
+    """Index just past the `$(( ... ))` or `(( ... ))` at i, or None when it is a subshell in a subshell."""
+    try:
+        end = closing(s, s.index("((", i) + 2, "(", ")")
+    except Unreadable:
+        return None
+    return end + 1 if s[end:end + 1] == ")" else None
+
+
 def strip_heredocs(command: str) -> str:
     """The command without heredoc bodies: their text is data for the receiving command, not shell.
 
@@ -81,6 +90,9 @@ def strip_heredocs(command: str) -> str:
         elif c == "\\":
             out.append(command[i:i + 2])
             i += 2
+        elif context != "'" and command.startswith(("$((", "(("), i) and (end := arithmetic_end(command, i)):
+            out.append(command[i:end])  # its << is a shift
+            i = end
         elif command.startswith("$(", i) and context in ('"', "", "$(", "("):
             stack.append("$(")
             out.append("$(")
@@ -106,7 +118,7 @@ def strip_heredocs(command: str) -> str:
             i = end
         elif command.startswith("<<", i) and not command.startswith("<<<", i) and command[i - 1:i] != "<" \
                 and (match := HEREDOC.match(command, i)):
-            pending.append((match.group(1) == "-", match.group(3)))
+            pending.append((match.group(1) == "-", re.sub(r"""\\(.)|['"]""", r"\1", match.group(2))))
             out.append(match.group(0))
             i = match.end()
         elif c == "\n" and pending:

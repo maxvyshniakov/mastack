@@ -152,7 +152,9 @@
     {"name": "branch named by a loop variable", "cwd": "{home}/app", "command": "for b in x main; do git push origin $b; done", "rules": ["push-by-name"]},
     {"name": "masked in a condition", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "if git merge --ff-only x | tail -1; then git log -1; fi", "rules": ["pipe-mask"]},
     {"name": "masked behind a subshell", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "(git fetch; git merge x) | tail -1; git log -1", "rules": ["pipe-mask"]},
-    {"name": "bundle repositories through xargs", "cwd": "{home}/app", "command": "ls -d ~/.t3/worktrees/w/*/app | xargs -n1 git worktree remove", "rules": ["bundle-worktree"]}
+    {"name": "bundle repositories through xargs", "cwd": "{home}/app", "command": "ls -d ~/.t3/worktrees/w/*/app | xargs -n1 git worktree remove", "rules": ["bundle-worktree"]},
+    {"name": "after a here-document with a delimiter that is no name", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "cat <<'END-NOTES'\nx\nEND-NOTES\ngit stash", "rules": ["stash"]},
+    {"name": "after shifts in arithmetic", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "echo $((1<<n)) $((1<<2))\n((x = 1 << n))\ngit stash", "rules": ["stash"]}
   ],
   "allow": [
     {"name": "audit neighbour: pipefail and a SHA refspec", "cwd": "{home}/app", "command": "set -o pipefail; git merge --ff-only d52ab67d | tail -1 && git push origin d52ab67d:refs/heads/main"},
@@ -215,6 +217,7 @@
     {"name": "last step of a branch", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "if true; then git merge x | tail -1; fi"},
     {"name": "pipefail reaches a substitution", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "set -o pipefail; x=$(git pull | tail -1; echo)"},
     {"name": "listing worktrees in a substitution", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "wt=$(git worktree list | awk '/x/{print $1}'); echo $wt"},
-    {"name": "unbalanced quote", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "git stash 'x"}
+    {"name": "unbalanced quote", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "git stash 'x"},
+    {"name": "here-document with a delimiter that is no name", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "cat > n.md <<'END-NOTES'\ngit stash\nEND-NOTES\ncat <<\\EOF\ngit stash\nEOF\ncat <<\"a b\"\ngit stash\na b"}
   ]
 }
