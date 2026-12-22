@@ -400,14 +400,43 @@ def set_cooldown(family: str, duration: str, now: float | None = None, table: di
     return until
 
 
+def resolve_model_ref(table: dict, ref: str) -> tuple[str, dict]:
+    """Resolve a model short name (e.g. `opus`) or model id (e.g. `claude-opus-5-6`) to `(name, info)`."""
+    cleaned = ref.strip()
+    models = table.get("models") or {}
+    if cleaned in models and isinstance(models[cleaned], dict):
+        return cleaned, model_of(table, cleaned)
+    for name, info in models.items():
+        if isinstance(info, dict) and info.get("id") == cleaned:
+            return name, model_of(table, name)
+    raise TableError(f"unknown model `{ref}` (defined in [models]: {', '.join(sorted(models))})")
+
+
 def resolve(table: dict, role: str,
             family: str | None = None, exclude_families: set[str] | list[str] | tuple[str, ...] | None = None,
             harness: str = "auto", *, ignore_pins: bool = False,
-            exclude_models: set[str] | list[str] | tuple[str, ...] | None = None):
-    """(the winning Choice or None, [{model, reason}] for each choice skipped before it, {})."""
-    entry = role_of(table, role)
+            exclude_models: set[str] | list[str] | tuple[str, ...] | None = None,
+            against: str | None = None):
+    """(the winning Choice or None, [{model, reason}] for each choice skipped before it, {}).
+
+    When `against` names a model (short name or id, e.g. the implementer for a blind review),
+    excludes that model and prefers a different vendor family first, falling back to another
+    distinct model in the same family only when no cross-family choice qualifies."""
     excluded = set(exclude_families or ())
     excluded_models = set(exclude_models or ())
+    if against is not None:
+        against_name, against_info = resolve_model_ref(table, against)
+        excluded_models.add(against_name)
+        against_family = against_info["family"]
+        if family is None and against_family not in excluded:
+            cross_choice, _, _ = resolve(
+                table, role,
+                family=None, exclude_families=excluded | {against_family}, harness=harness,
+                ignore_pins=ignore_pins, exclude_models=excluded_models,
+            )
+            if cross_choice is not None:
+                return cross_choice, [], {}
+    entry = role_of(table, role)
     cooldowns = load_cooldowns()
     skipped = []
     if not ignore_pins:
@@ -488,27 +517,47 @@ def resolve(table: dict, role: str,
 
 def resolve_pair(table: dict, role: str,
                  family: str | None = None, exclude_families: set[str] | list[str] | tuple[str, ...] | None = None,
-                 harness: str = "auto", *, ignore_pins: bool = False):
-    """Resolve (primary, partner, skipped, {}) from two distinct models.
+                 harness: str = "auto", *, ignore_pins: bool = False,
+                 exclude_models: set[str] | list[str] | tuple[str, ...] | None = None,
+                 against: str | None = None):
+    """Resolve (primary, partner, skipped, {}) from two distinct models, preferring different families.
 
-    `partner` is None when cooldowns, exclusions, or table choices leave fewer than two qualifying models."""
+    `partner` first looks outside `primary.family` for cross-family diversity, then falls back to
+    another distinct model in `primary.family` when no other family qualifies. `partner` is None
+    when cooldowns, exclusions, or table choices leave fewer than two qualifying models."""
     caller_excluded = set(exclude_families or ())
+    caller_excluded_models = set(exclude_models or ())
     primary, primary_skipped, _ = resolve(
         table, role,
         family=family, exclude_families=caller_excluded, harness=harness,
-        ignore_pins=ignore_pins,
+        ignore_pins=ignore_pins, exclude_models=caller_excluded_models, against=against,
     )
     if primary is None:
         return None, None, primary_skipped, {}
-    partner, partner_skipped, _ = resolve(
-        table, role,
-        family=None, exclude_families=caller_excluded, harness=harness,
-        ignore_pins=ignore_pins, exclude_models={primary.model},
-    )
+    partner_excluded_models = caller_excluded_models | {primary.model}
+    if against is not None:
+        against_name, _ = resolve_model_ref(table, against)
+        partner_excluded_models.add(against_name)
+    partner = None
+    partner_skipped: list[dict] = []
+    if primary.family not in caller_excluded:
+        cross_partner, _, _ = resolve(
+            table, role,
+            family=None, exclude_families=caller_excluded | {primary.family}, harness=harness,
+            ignore_pins=ignore_pins, exclude_models=partner_excluded_models,
+        )
+        if cross_partner is not None:
+            partner = cross_partner
+    if partner is None:
+        partner, partner_skipped, _ = resolve(
+            table, role,
+            family=None, exclude_families=caller_excluded, harness=harness,
+            ignore_pins=ignore_pins, exclude_models=partner_excluded_models,
+        )
     seen = {(s["model"], s["reason"]) for s in primary_skipped}
     skipped = list(primary_skipped)
     for item in partner_skipped:
-        if item["reason"].endswith(f": model {primary.model} excluded"):
+        if any(item["reason"].endswith(f": model {m} excluded") for m in partner_excluded_models):
             continue
         key = (item["model"], item["reason"])
         if key not in seen:

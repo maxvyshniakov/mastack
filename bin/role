@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Which model takes a role now, by models.toml (offline, zero subprocesses).
 
-    bin/role <role> [--family F] [--exclude-family F] [--pair] [--no-pins] [--json]
+    bin/role <role> [--family F] [--exclude-family F] [--exclude-model M] [--against M] [--pair] [--no-pins] [--json]
     bin/role --pin <role> <model> [effort] [--force]
     bin/role --unpin <role> | --unpin-all | --pins [--json]
 
@@ -9,9 +9,10 @@ Takes a machine-local role pin (from ~/.config/mastack/role-pins.json, preserved
 present and valid, else the role's first available choice in models.toml and prints its model, id, family and effort,
 each headless command of its `[cli.*]` with {id} and {effort} filled (or its `delegate_task` target and option for
 Antigravity / T3 Code), its note, and why every earlier choice was skipped. With `--pair`, resolves a
-`(primary, partner)` pair of two distinct models (exiting 1 if fewer than two models qualify).
-`--family` restricts selection to one provider family (e.g. `google`, `anthropic`); `--exclude-family`
-(repeatable) skips families whose quota is exhausted or unavailable.
+`(primary, partner)` pair of two distinct models, preferring a partner from a different vendor family first
+(exiting 1 if fewer than two models qualify). `--against M` excludes model M (short name or id) and prefers
+a different family for independent blind review. `--family` restricts selection to one provider family
+(e.g. `google`, `anthropic`); `--exclude-family` and `--exclude-model` (repeatable) skip unavailable choices.
 
 MASTACK_MODELS names another table; MASTACK_ROLE_PINS names another local pins file.
 
@@ -39,6 +40,10 @@ def main() -> int:
     parser.add_argument("--family", metavar="F", help="limit selection to one family, e.g. google")
     parser.add_argument("--exclude-family", metavar="F", action="append", default=[],
                         help="skip choices from family F (repeatable)")
+    parser.add_argument("--exclude-model", metavar="M", action="append", default=[],
+                        help="skip specific model M by short name (repeatable)")
+    parser.add_argument("--against", metavar="M",
+                        help="exclude author model M (short name or id) and prefer a different family")
     parser.add_argument("--harness", choices=("auto", "claude", "codex", "t3"), default="auto",
                         help="target harness for launch output (filters incompatible choices)")
     parser.add_argument("--cooldown", nargs=2, metavar=("FAMILY", "DURATION"),
@@ -127,12 +132,14 @@ def main() -> int:
                 table, args.role,
                 family=args.family, exclude_families=args.exclude_family,
                 harness=args.harness, ignore_pins=args.no_pins,
+                exclude_models=args.exclude_model, against=args.against,
             )
         else:
             choice, skipped, quotas = model_roles.resolve(
                 table, args.role,
                 family=args.family, exclude_families=args.exclude_family,
                 harness=args.harness, ignore_pins=args.no_pins,
+                exclude_models=args.exclude_model, against=args.against,
             )
     except model_roles.TableError as error:
         print(f"role: {error}", file=sys.stderr)

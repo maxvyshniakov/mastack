@@ -38,8 +38,12 @@ manual worktree path (when `docs/agents/publishing.md` names none):
 ## Launch
 
 Run `<this skill's directory>/scripts/role <role>` (with
-`[--harness auto|claude|t3]`, `--family`, `--exclude-family`, or `--pair` for
+`[--harness auto|claude|t3]`, `--family`, `--exclude-family`,
+`--exclude-model`, `--against <author-model>`, or `--pair` for cross-family
 two-model panels) and pass its model and reasoning option on **every** launch.
+For task-shape balance in `implement`, use the default (`opus`) for migrations,
+security, and cross-surface work, and `--family google` (`neon`) when fanning
+out fast localized fixes or refactors.
 When the owner chooses or changes role models in a session (unless explicitly
 "only for this task"), persist them via
 `scripts/role --pin <role> <model> [effort]`, and report active pins

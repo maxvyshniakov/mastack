@@ -103,11 +103,12 @@ class ResolveTests(RoleCase):
                       proc.stdout)
 
     def test_pair_resolves_two_distinct_models_and_exits_1_when_only_one_remains(self):
+        # Cross-family preference: primary opus (anthropic) pairs with neon (google) over fable (anthropic).
         pair = self.answer("specify", "--pair")
         self.assertEqual((pair["primary"]["model"], pair["primary"]["effort"], pair["primary"]["family"]),
                          ("opus", "high", "anthropic"))
         self.assertEqual((pair["partner"]["model"], pair["partner"]["effort"], pair["partner"]["family"]),
-                         ("fable", "high", "anthropic"))
+                         ("neon", "high", "google"))
         self.assertEqual(pair["skipped"], [])
         self.assertEqual(pair["quotas"], {})
         self.assertNotIn("error", pair)
@@ -116,11 +117,11 @@ class ResolveTests(RoleCase):
         self.assertEqual(proc_text.returncode, 0, proc_text.stderr)
         self.assertIn("specify (pair):", proc_text.stdout)
         self.assertIn("primary: opus", proc_text.stdout)
-        self.assertIn("partner: fable", proc_text.stdout)
+        self.assertIn("partner: neon", proc_text.stdout)
 
         pair_t3 = self.answer("specify", "--pair", "--harness", "t3")
         self.assertEqual(pair_t3["primary"]["launch"]["target"]["driverKind"], "claudeAgent")
-        self.assertEqual(pair_t3["partner"]["launch"]["target"]["driverKind"], "claudeAgent")
+        self.assertEqual(pair_t3["partner"]["launch"]["target"]["driverKind"], "antigravity")
 
         pair_google = self.answer("specify", "--pair", "--family", "google")
         self.assertEqual((pair_google["primary"]["model"], pair_google["primary"]["family"]), ("neon", "google"))
@@ -128,9 +129,14 @@ class ResolveTests(RoleCase):
 
         pair_anth = self.answer("specify", "--pair", "--family", "anthropic")
         self.assertEqual((pair_anth["primary"]["model"], pair_anth["primary"]["family"]), ("opus", "anthropic"))
-        self.assertEqual((pair_anth["partner"]["model"], pair_anth["partner"]["family"]), ("fable", "anthropic"))
+        self.assertEqual((pair_anth["partner"]["model"], pair_anth["partner"]["family"]), ("neon", "google"))
 
-        # Two distinct models of the same family can pair when available (ui-review: opus + fable).
+        # When google is excluded, specify --pair gracefully falls back to same-family second distinct model (fable).
+        pair_no_google = self.answer("specify", "--pair", "--exclude-family", "google")
+        self.assertEqual((pair_no_google["primary"]["model"], pair_no_google["primary"]["family"]), ("opus", "anthropic"))
+        self.assertEqual((pair_no_google["partner"]["model"], pair_no_google["partner"]["family"]), ("fable", "anthropic"))
+
+        # Two distinct models of the same family pair when no other family exists in the role (ui-review: opus + fable).
         same_fam_pair = self.answer("ui-review", "--pair")
         self.assertEqual((same_fam_pair["primary"]["family"], same_fam_pair["partner"]["family"]),
                          ("anthropic", "anthropic"))
@@ -150,7 +156,43 @@ class ResolveTests(RoleCase):
 
         rev_pair = self.answer("review", "--pair")
         self.assertEqual((rev_pair["primary"]["model"], rev_pair["primary"]["family"]), ("opus", "anthropic"))
-        self.assertEqual((rev_pair["partner"]["model"], rev_pair["partner"]["family"]), ("fable", "anthropic"))
+        self.assertEqual((rev_pair["partner"]["model"], rev_pair["partner"]["family"]), ("neon", "google"))
+
+    def test_against_and_exclude_model_pick_independent_cross_family_reviewers(self):
+        # Single-pass blind review against opus picks cross-family neon first (short name or model id).
+        for ref in ("opus", model_id("opus")):
+            with self.subTest(against=ref):
+                ans = self.answer("review", "--against", ref)
+                self.assertEqual((ans["model"], ans["family"], ans["effort"]), ("neon", "google", "high"))
+
+        # Against neon picks cross-family opus.
+        vs_neon = self.answer("review", "--against", "neon")
+        self.assertEqual((vs_neon["model"], vs_neon["family"], vs_neon["effort"]), ("opus", "anthropic", "high"))
+
+        # Against opus when google is excluded falls back to distinct same-family fable.
+        vs_opus_no_google = self.answer("review", "--against", "opus", "--exclude-family", "google")
+        self.assertEqual((vs_opus_no_google["model"], vs_opus_no_google["family"]), ("fable", "anthropic"))
+
+        # Against opus in ui-review (anthropic-only) falls back to fable.
+        ui_vs_opus = self.answer("ui-review", "--against", "opus")
+        self.assertEqual((ui_vs_opus["model"], ui_vs_opus["family"]), ("fable", "anthropic"))
+
+        # Two-model review against opus excludes opus and pairs cross-family (neon + fable).
+        pair_vs_opus = self.answer("review", "--against", "opus", "--pair")
+        self.assertEqual((pair_vs_opus["primary"]["model"], pair_vs_opus["primary"]["family"]), ("neon", "google"))
+        self.assertEqual((pair_vs_opus["partner"]["model"], pair_vs_opus["partner"]["family"]), ("fable", "anthropic"))
+
+        # --exclude-model skips named models directly (including local pins).
+        self.assertEqual(self.role("--pin", "review", "opus", "high").returncode, 0)
+        excl = self.answer("review", "--exclude-model", "opus")
+        self.assertEqual(excl["model"], "fable")
+        excl_both = self.answer("review", "--exclude-model", "opus", "--exclude-model", "fable")
+        self.assertEqual(excl_both["model"], "neon")
+
+        # Unknown --against model fails with exit 2.
+        bad = self.role("review", "--against", "nonexistent-model")
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn("unknown model", bad.stderr)
 
     def test_load_time_validation_enforces_active_families_and_forbid_models(self):
         bad_forbid = self.table(

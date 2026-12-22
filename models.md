@@ -34,9 +34,21 @@ process.
 - **Review is bounded.** One review, one round of fixes, every finding marked
   fixed or rejected. A strong reviewer can find something forever; a second
   round rarely pays for itself.
-- **Two models for dangerous surfaces and Council critiques.** Migrations,
-  auth, money, deletion, and Council plan critiques use `bin/role <role> --pair`
-  to resolve a `(primary, partner)` pair of two distinct models.
+- **Cross-family diversity for `--pair` and `--against`.** `bin/role <role> --pair`
+  picks `primary`, then prefers a `partner` from a **different vendor family**
+  before falling back to a second distinct model in the same family (`review --pair`
+  and `specify --pair` therefore default to `opus` + `neon`, falling back to
+  `opus` + `fable` when Google is excluded or in cooldown; `ui-review --pair`
+  pairs `opus` + `fable`). For single-pass independent reviews,
+  `bin/role review --against <author-model>` excludes the author model and
+  prefers a different vendor family first (`--against opus` → `neon`, falling
+  back to `fable` when Google is unavailable).
+- **Task-shape routing inside a role.** `models.toml` holds the default order,
+  while coordinators may pick a secondary family on purpose when task shape calls
+  for it: in `implement`, use `opus` for migrations, security, and cross-surface
+  contracts, and `--family google` (`neon`) for fast localized fixes or parallel
+  fan-outs; in `review`, pair `opus` (fast live probes/mutants) with `neon`
+  (spec/security/privacy) or `fable` (migrations, SQLite/IndexedDB, `oracle-gaps`).
 - **An empty role leaves the model to the caller.** Any role configured with
   `choices = []` is open: `bin/role <role>` answers that no model is set and the
   caller picks one for the task (exit `0`, `"open": true` and `"model": null` in
@@ -108,7 +120,7 @@ Judgment models follow a three-tier boundary for spawning read-only subagents
 
 ## Running a role
 
-`bin/role <role> [--family F] [--exclude-family F] [--pair] [--no-pins] [--json]`
+`bin/role <role> [--family F] [--exclude-family F] [--exclude-model M] [--against M] [--pair] [--no-pins] [--json]`
 decides, so nobody reads the table by eye: it takes the role's first available
 choice (or local pin) and prints the model, id, family, effort, each command of
 its `[cli.*]` with `{id}` and `{effort}` filled (or the `delegate_task` target
@@ -122,14 +134,15 @@ review: opus (claude-opus-5-6, anthropic), effort high
   review: claude -p --model claude-opus-5-6 --effort high
 ```
 
-With `--exclude-family anthropic`, it falls back to `neon` (`high`). `bin/role scout`
-picks `hydrogen` (`medium`) with `sonnet` (`medium`) as fallback; `bin/role research`
-picks `opus` (`medium`) with `carbon` (`medium`) as fallback. Any role configured
-with `choices = []` is open and answers that the caller picks the model.
+With `--against opus` (or `--exclude-family anthropic`), it picks `neon` (`high`).
+`bin/role scout` picks `hydrogen` (`medium`) with `sonnet` (`medium`) as fallback;
+`bin/role research` picks `opus` (`medium`) with `carbon` (`medium`) as fallback.
+Any role configured with `choices = []` is open and answers that the caller picks
+the model.
 
 For Council critiques or two-model panels, `--pair` resolves two distinct
-models in one call (exiting `1` if cooldowns or exclusions leave fewer than two
-qualifying models):
+models in one call, preferring different vendor families first (exiting `1` if
+cooldowns or exclusions leave fewer than two qualifying models):
 
 ```
 $ bin/role review --pair
@@ -137,9 +150,8 @@ review (pair):
   primary: opus (claude-opus-5-6, anthropic), effort high
     run: claude -p --model claude-opus-5-6 --effort high
     review: claude -p --model claude-opus-5-6 --effort high
-  partner: fable (claude-fable-5-2, anthropic), effort high
-    run: claude -p --model claude-fable-5-2 --effort high
-    review: claude -p --model claude-fable-5-2 --effort high
+  partner: neon (gemini-4-neon, google), effort high
+    delegate_task: target.model="gemini-4-neon", target.options.thought_level="high"
 ```
 
 Exit 0 with a choice, a pair or an open role, 1 when no choice (or second model

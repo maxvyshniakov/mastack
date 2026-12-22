@@ -33,13 +33,14 @@ description: Use when asked for a review, what a diff could break (blast radius)
      explicit owner approval is a hard violation; refactoring owned production
      code while keeping its oracles green is allowed.
 4. **Reviewer.** Use the Review model in `docs/agents/checks.md`, else run
-   `<this skill's directory>/scripts/role review` (or `--pair` for two-model
-   panels; never read `models.toml` by eye; only `role` evaluates local pins,
-   `active_families`, and cooldowns). Use the exact model `scripts/role review`
-   prints — a fresh independent context of the same model family is fine; never
-   override `role review` to force cross-family. Launch per
-   [orchestrate Launch](../orchestrate/SKILL.md#launch) and include its note in
-   the report.
+   `<this skill's directory>/scripts/role review --against <implementer>` for a
+   single-pass review (excludes the implementer model and prefers a different
+   vendor family first, falling back to a second distinct model when only one
+   family is available), or `scripts/role review --pair` for two-model panels
+   (which automatically prefers a cross-family pair; never read `models.toml`
+   by eye — only `role` evaluates local pins, `active_families`, and cooldowns).
+   Launch per [orchestrate Launch](../orchestrate/SKILL.md#launch) and include
+   its note in the report.
 5. **Depth.** Choose before review and state depth + why in the report
    (`docs/agents/checks.md` overrides):
    - **None (exempt):** mechanical docs, generated files, or renames with zero
