@@ -18,6 +18,9 @@ SCRIPT = ROOT / "bin" / "worktree-gc"
 # Git's detached upkeep after a commit or push would write into a repository while it is copied or deleted.
 os.environ.update(GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="maintenance.auto", GIT_CONFIG_VALUE_0="false",
                   GIT_CONFIG_KEY_1="receive.autogc", GIT_CONFIG_VALUE_1="false")
+# Agent shells often export GIT_EDITOR=false, which outranks `-c core.editor=true` during rebase tests.
+os.environ.pop("GIT_EDITOR", None)
+os.environ.pop("GIT_SEQUENCE_EDITOR", None)
 
 
 def git(cwd: pathlib.Path, *args: str) -> str:
