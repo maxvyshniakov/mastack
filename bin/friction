@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Find friction with your own packages, and the owner's past words, in agent transcripts.
 
-    bin/friction scan [--dry-run] [--quiet] [--all] [--since YYYY-MM-DD]
+    bin/friction scan [--dry-run] [--quiet] [--all] [--since YYYY-MM-DD|<N>d]
     bin/friction report [--package P] [--since YYYY-MM-DD|<N>d] [--limit N] [--json]
     bin/friction turns [--project P] [--grep REGEX] [--since YYYY-MM-DD|<N>d] [--limit N] [--json]
     bin/friction init [--workspace DIR...] [--force] [--dry-run] [--quiet]
@@ -124,7 +124,7 @@ def append_turns(turns: list[dict]) -> None:
     path = turns_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     seen = set(map(key, read_turns())) if path.is_file() else set()
-    with open(path, "ab") as handle:
+    with open(path, "ab", opener=lambda name, flags: os.open(name, flags, 0o600)) as handle:  # private messages
         for turn in turns:
             if key(turn) not in seen:
                 seen.add(key(turn))
@@ -346,6 +346,7 @@ def sources(config: dict) -> tuple[Path, Path, Path]:
 
 
 def run_scan(args) -> int:
+    since = parse_since(args.since)
     config = fj.load_config()
     if not fj.scopes(config):
         print(f"friction scan: warning: no packages in {fj.config_path()}; indexing owner turns only "
@@ -354,7 +355,7 @@ def run_scan(args) -> int:
     if args.all:
         state["files"] = {}
     known = {(str(e.get("fingerprint")), str(e.get("session"))) for e in fj.read()}
-    scanner = Scanner(config, state, known, args.since)
+    scanner = Scanner(config, state, known, since)
     claude, codex, t3 = sources(config)
     started, files = time.monotonic(), 0
     for path in sorted(claude.glob("*/*.jsonl")):

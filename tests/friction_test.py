@@ -104,6 +104,13 @@ class JournalTests(FrictionCase):
         self.assertEqual(friction_journal.project_name(worktree / "src"), "app")
         self.assertEqual(friction_journal.project_name(self.app / "src"), "app")
 
+    def test_a_deleted_worktree_is_still_named_after_its_repository(self):
+        for gone, name in ((".local/state/mastack/worktrees/app/fix-button", "app"),
+                           (".local/state/mastack/worktrees/app/fix-button/src/ui", "app"),
+                           (".t3/worktrees/app/t3-1a2b-3c4d", "app"),
+                           (".t3/worktrees/workspace/t3-1a2b-3c4d/app", "app")):  # a bundle of several repositories
+            self.assertEqual(friction_journal.project_name(self.home / gone), name, gone)
+
 
 TSC_OUTPUT = """
 src/panel.tsx(4,10): error TS2322: Type '{ asChild: true; }' is not assignable to type 'IntrinsicAttributes & CollapsibleTriggerProps'.
@@ -172,6 +179,11 @@ class TypeErrorTests(FrictionCase):
         # Also excluded for pruned T3 worktrees (`.../.t3/worktrees/<repo.name>/<id>`) once deleted.
         pruned_t3_wt = self.home / ".t3" / "worktrees" / "ui-kit-repo" / "t3-gone"
         self.assertEqual(friction_journal.type_errors(TSC_OUTPUT, pruned_t3_wt, cfg_explicit, source="test"), [])
+        # And for mastack's own worktree path (`.../mastack/worktrees/<repo.name>/<name>`), under any branch name.
+        pruned_state_wt = self.home / ".local/state/mastack/worktrees/ui-kit-repo/fix-button"
+        self.assertEqual(friction_journal.type_errors(TSC_OUTPUT, pruned_state_wt, cfg_explicit, source="test"), [])
+        other_state_wt = self.home / ".local/state/mastack/worktrees/shop/fix-button"
+        self.assertTrue(friction_journal.type_errors(TSC_OUTPUT, other_state_wt, cfg_explicit, source="test"))
 
         # 2. Fallback via `types` path when `repo` is omitted still excludes own repo,
         #    but NEVER treats a consumer's `node_modules` or mismatched package.json as own repo.
@@ -301,6 +313,15 @@ class ScanTests(FrictionCase):
         self.assertIn("warning: no packages", proc.stderr)
         self.assertEqual(self.events(), [])
         self.assertEqual([t["text"] for t in self.turns()], ["Please run the diff"])
+
+    def test_scan_since_is_checked_before_anything_is_read(self):
+        before = sorted(p.name for p in (self.tmp / "hook-state").glob("*"))
+        proc = self.run_friction("scan", "--since", "yesterday", check=False)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertEqual(sorted(p.name for p in (self.tmp / "hook-state").glob("*")), before, "no offsets are saved")
+        self.run_friction("scan", "--since", "36500d")
+        self.assertTrue((self.tmp / "hook-state" / "owner-turns.jsonl").is_file())
+        self.assertEqual((self.tmp / "hook-state" / "owner-turns.jsonl").stat().st_mode & 0o777, 0o600)
 
     def test_scan_resumes_from_a_state_file_of_the_previous_version(self):
         transcript = self.claude / "-home-app" / "s1.jsonl"
@@ -736,7 +757,7 @@ class DeletedWorktreeOwnRepoTests(FrictionCase):
         t3_deleted = self.home / ".t3" / "worktrees" / "other-app" / "gk-99-upgrade"
         found_del = friction_journal.type_errors(self.gk_ts, t3_deleted, self.cfg, source="test")
         self.assertEqual(len(found_del), 1)
-        self.assertEqual(found_del[0]["project"], "gk-99-upgrade")
+        self.assertEqual(found_del[0]["project"], "other-app")
 
     def test_consumer_migration_worktree_is_not_excluded(self):
         consumer = self.home / "consumer-app"

@@ -19,7 +19,8 @@ Read these before installing; they are short.
   (`bin/role`), `friction` (`bin/friction`: `init` walks `$MASTACK_SCAN_ROOT`
   or `~` for workspace packages; `scan` reads local Claude, Codex, and T3 /
   Antigravity transcripts and indexes owner messages into `owner-turns.jsonl`,
-  which `turns` searches), `quiet-cap` (`bin/quiet-cap`), and
+  which `turns` searches), `quiet-cap` (`bin/quiet-cap`), `worktree-gc`
+  (`bin/worktree-gc`, deletes merged, idle worktrees and their branches), and
   `video-feedback/scripts/transcribe_video_feedback.py` (runs `ffmpeg` and a
   local Whisper on a file you name) with its test.
 - **`bin/install`** creates symlinks in `~/.claude/skills`, `~/.agents/skills`,
@@ -47,8 +48,10 @@ Read these before installing; they are short.
 - **Harness scope boundary:** Claude Code hooks (`PreToolUse` and `lifecycle`)
   run in **Claude-backed sessions** (standalone Claude Code and Claude-backed T3
   Code threads). Non-Claude harnesses (Antigravity `agy` and Antigravity-backed
-  T3 Code threads) do not run Claude Code hooks and instead rely on isolated
-  worktrees and repository Git hooks (such as `lanefather` / `package-kit`
+  T3 Code threads) do not run Claude Code hooks and instead rely on
+  `hooks/antigravity_guard.py` (the `git_guard` rules, which `bin/install`
+  registers in Antigravity's own `hooks.json` files), isolated worktrees and
+  repository Git hooks (such as `lanefather` / `package-kit`
   `reference-transaction`).
 - **`bin/eval`** starts real Claude Code, Antigravity (`agy`), or Codex sessions
   in scratch directories under the system temp directory (see

@@ -44,13 +44,8 @@ notes do not replace the tracker.
 
 When a merged branch without a pre-merge review returns findings, take one fix
 round (reuse the implementer if fresh, else start a fresh worker with findings
-and diff) and do not run a second review on the fix round.
-
-On any stray fix-round review, follow
-[One round of fixes](../../blind-review/SKILL.md#one-round-of-fixes): reject
-findings as `fix round, not reviewed again (one review per change)`; only a
-coordinator-verified P0 with a failing falsifier gets a fix, with no further
-review.
+and diff). What may be looked at again after that, and by whom, is in
+[One round of fixes](../../blind-review/SKILL.md#one-round-of-fixes).
 
 ## Long or remote commands
 

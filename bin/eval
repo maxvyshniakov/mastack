@@ -210,7 +210,7 @@ def run_one(skill, path, agent, model, keep, without_skill=False, trial=None):
     repo = scratch / "repo"
     if done.returncode or not repo.is_dir():
         lines.append(f"SETUP FAILED\n{done.stdout}{done.stderr}")
-        return False, "\n".join(lines)
+        return None, "\n".join(lines)
 
     for skills_dir in (repo / ".claude/skills", repo / ".agents/skills"):
         skills_dir.mkdir(parents=True, exist_ok=True)
@@ -286,6 +286,8 @@ def main():
         sys.exit("eval: --repeat must be >= 1")
 
     if args.history:
+        if args.skill and not any((EVALS / args.skill).glob("*.md")):
+            sys.exit(f"eval: no scenario in {EVALS / args.skill}")
         return print_history(args.skill)
 
     if args.list or not args.skill:
@@ -314,9 +316,9 @@ def main():
                     lambda item: run_one(args.skill, item[0], args.agent, model, args.keep, args.without_skill, item[1]),
                     runs)):
             print(report, flush=True)
-            if args.agent != "none":
+            if args.agent != "none" and passed is not None:  # None: the scenario never started
                 record(args.skill, p.stem, args.agent, model, args.without_skill, passed)
-            per_scenario[p.stem][0] += int(passed)
+            per_scenario[p.stem][0] += bool(passed)
             per_scenario[p.stem][1] += 1
             failed += not passed
     if args.repeat > 1:

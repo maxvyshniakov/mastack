@@ -91,6 +91,17 @@ class SyncDocsTests(unittest.TestCase):
             history.write_text("\n".join([*current, entry(scenarios[0], passed=False, without_skill=True)]) + "\n")
             self.assertEqual(show()[0], 0)
 
+            history.write_text("")
+            unknown = subprocess.run([sys.executable, str(ROOT / "bin/eval"), "--history", "no-such-skill"],
+                                     cwd=ROOT, capture_output=True, text=True, env=env)
+            self.assertNotEqual(unknown.returncode, 0)
+            self.assertIn("no scenario", unknown.stderr)
+
+            broken = pathlib.Path(tmp) / "broken.md"
+            broken.write_text("## Prompt\nx\n\n```sh setup\nexit 1\n```\n\n```sh grade\ntrue\n```\n")
+            passed, report = mod.run_one("push", broken, "claude", "-", False)
+            self.assertIsNone(passed, "a scenario that never started is neither a pass nor a fail: " + report)
+
     def test_eval_help_exposes_without_skill(self):
         proc = subprocess.run([sys.executable, str(ROOT / "bin/eval"), "--help"],
                               cwd=ROOT, capture_output=True, text=True, check=True)

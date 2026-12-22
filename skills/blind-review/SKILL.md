@@ -1,6 +1,6 @@
 ---
 name: blind-review
-description: Use whenever asked to review or check a branch, diff, commit or change ("check it before merge", "is this safe to ship"), what it could break (blast radius), and before shipping a large change. Load it before reading the diff: it decides who reviews and how deeply, a fresh model reviews blind, then one round of fixes.
+description: Use whenever asked to review a branch, diff or change or to check it before a merge or release ("is this safe to ship"), what it could break (blast radius), and before shipping a large change. Load it before reading the diff; it decides who reviews and how deeply. Finding why something broke or listing what a branch holds is not a review.
 ---
 
 # Blind review
@@ -25,7 +25,8 @@ description: Use whenever asked to review or check a branch, diff, commit or cha
    - **Tests:** tautologies (constant asserts, recomputing code), testing
      mocks/fakes over real behavior, wrong layer, fixed sleeps or wall-clock
      asserts outside perf suites, duplicate rule tests.
-   - **Oracles:** when the diff touches an oracle suite or code it owns, pass
+   - **Oracles:** when the diff touches an oracle suite or code it owns, or fixes
+     a bug that depends on the order of events in a repository with suites, pass
      [oracles](../tdd/references/oracles.md) and the project's oracle review
      guide, when `docs/agents/checks.md` names one.
 4. **Reviewer.** Use the Review model in `docs/agents/checks.md`, else run

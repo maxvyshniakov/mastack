@@ -83,12 +83,14 @@ When the owner chooses or changes role models in a session (unless explicitly
    on `<base>...HEAD` before merging. Pass the diff (or `/tmp/review-<id>.diff`),
    ticket text, enforced gates, standards,
    [reviewer brief](../blind-review/references/reviewer-brief.md), and any
-   `Least sure` places — never the implementer's report. When the diff touches
-   oracle suites or code they own (never review-exempt), also pass
-   [oracles](../tdd/references/oracles.md) and any `Oracle gaps` output. Triage findings
+   `Least sure` places — never the implementer's report. Diffs touching oracle
+   suites or code they own are never review-exempt; pass what
+   [Set up](../blind-review/SKILL.md#set-up) names for them and any
+   `Oracle gaps` output. Triage findings
    on arrival and send check failures plus valid findings once to the
    implementer (reuse the same worker if still fresh, else start a fresh one
-   with findings and diff). It fixes, final check runs once, and you merge. Wait
+   with findings and diff). It fixes, risky surfaces get
+   their fix check, the final check runs once, and you merge. Wait
    for completion notices; never poll in a loop.
 6. **Merge** when checks are green and every finding is dispositioned (`fixed:`
    or `rejected:`):

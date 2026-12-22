@@ -149,7 +149,9 @@ def read(env=None) -> list[dict]:
 
 # ---- which repository a directory belongs to ----------------------------------------------------------------------
 
-WORKTREE = re.compile(r"/\.(t3|claude)/worktrees/([^/]+)")
+# ~/.t3/worktrees/<repository>/<id>, <state>/mastack/worktrees/<repository>/<name>, <repository>/.claude/worktrees/<name>
+WORKTREE = re.compile(r"/(\.t3|\.claude|mastack)/worktrees/([^/]+)(/[^/]+)?(/.*)?$")
+UNDER_REPOSITORY = (".t3", "mastack")  # the first directory names the repository, not the worktree
 
 
 def _path(raw) -> Path | None:
@@ -180,6 +182,10 @@ def main_repo(cwd) -> Path | None:
 
 def project_name(cwd) -> str:
     found = main_repo(cwd) or _path(cwd)
+    worktree = WORKTREE.search(found.as_posix()) if found and not os.path.exists(found) else None
+    # Below a T3 id may be a repository of a bundle or a plain subdirectory, so only the id itself is certain.
+    if worktree and worktree[3] and (worktree[1] == "mastack" or (worktree[1] == ".t3" and not worktree[4])):
+        return worktree[2]
     return (found.name if found else "") or "unknown"
 
 
@@ -245,7 +251,7 @@ class Repos:
     def _named_after(self, package: str, start: Path) -> bool:
         """Whether a deleted directory's path says it was a worktree of the package's repository."""
         worktree = WORKTREE.search(start.as_posix())
-        if worktree and worktree[1] == "t3":  # ~/.t3/worktrees/<repository>/<id>
+        if worktree and worktree[1] in UNDER_REPOSITORY:
             return worktree[2].lower() in self.names[package]
         return _is_lane(worktree[2] if worktree else start.name, self.names[package], self.prefixes[package])
 
@@ -263,7 +269,7 @@ class Repos:
         if os.path.exists(start):  # an ordinary directory, not a deleted worktree
             return None
         worktree = WORKTREE.search(start.as_posix())
-        if worktree and worktree[1] == "t3":
+        if worktree and worktree[1] in UNDER_REPOSITORY:
             matches = [repo for repo in self.known if repo.name.lower() == worktree[2].lower()]
         else:
             matches = [repo for repo in self.known

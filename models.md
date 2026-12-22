@@ -48,7 +48,7 @@ process.
   for it: in `implement`, use `opus` for migrations, security, and cross-surface
   contracts, and `--family google` (`neon`) for fast localized fixes or parallel
   fan-outs; in `review`, pair `opus` (fast live probes/mutants) with `neon`
-  (spec/security/privacy) or `fable` (migrations, SQLite/IndexedDB, `oracle-gaps`).
+  (spec/security/privacy) or `fable` (migrations, SQLite/IndexedDB, oracle suites).
 - **An empty role leaves the model to the caller.** Any role configured with
   `choices = []` is open: `bin/role <role>` answers that no model is set and the
   caller picks one for the task (exit `0`, `"open": true` and `"model": null` in

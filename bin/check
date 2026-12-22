@@ -118,7 +118,6 @@ def run_tests():
     # Without these, a test that sets no state directory of its own writes under its HOME, where run_one sees it.
     state_names = {"MASTACK_CONFIG", "MASTACK_HOOK_STATE", "MASTACK_ROLE_PINS", "XDG_CONFIG_HOME", "XDG_STATE_HOME"}
     test_env = {key: value for key, value in os.environ.items() if key not in local_names | state_names}
-    test_env.setdefault("REPO_KIT_DIR", str(Path.home() / "repo-kit"))  # a sibling checkout one test only reads
     paths = sorted(
         path for path in git("ls-files", "-z", "*_test.sh", "*_test.py", "test_*.py", "*/test_*.py").decode().split("\0")
         if path)
