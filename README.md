@@ -384,7 +384,8 @@ no local publish tokens) rather than shell parsing.
   `lease_guard` (only on commands with `kill`) runs `slotfather status`, `ps`,
   and the read-only producer the command names (`pgrep`, `lsof -t`, or reading
   the pid file of `cat FILE`). Every check makes no network requests and fails
-  open. Only `guard.log` is written in the state directory (default
+  open; a command the parser cannot read passes and is logged. Only `guard.log`
+  is written in the state directory (default
   `$XDG_STATE_HOME/mastack`). Hooks catch agent mistakes; they are not a
   sandbox, and a script file can bypass them.
 - **Harness scope boundary.** Claude Code hooks (`PreToolUse` and `lifecycle`)
@@ -396,7 +397,8 @@ no local publish tokens) rather than shell parsing.
 - **Antigravity** has `PreToolUse` hooks in its own format. `bin/install`
   registers `hooks/antigravity_guard.py` as the hook `mastack` in
   `~/.gemini/config/hooks.json` and in the config directory T3 Code keeps per
-  Antigravity account; it runs only `git_guard`'s `bundle-worktree` rule. Run
+  Antigravity account; it runs every `git_guard` rule with the same settings and
+  override; the other guards are Claude Code only. Run
   `bin/install --only hooks` again after adding an account in T3 Code.
 - **Codex** (0.165) has `PreToolUse` hooks with the same JSON contract
   (`hooks` feature, `hooks.json` or `[hooks]` in `config.toml`), but each hook

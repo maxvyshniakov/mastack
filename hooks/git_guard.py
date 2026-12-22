@@ -244,7 +244,8 @@ class Guard:
         if verb is None:
             return
         reader = shell.program_name(step.reader)
-        if verb in MUTATING and reader in FILTERS and step.place.followed and not world.pipefail:
+        listing = verb == "worktree" and rest[:1] == ["list"]
+        if verb in MUTATING and not listing and reader in FILTERS and step.place.followed and not world.pipefail:
             self.deny("pipe-mask", f"`git {verb}` is piped into `{reader}` and the chain continues, so the "
                                    f"chain sees {reader}'s exit status and runs on after a failed git step "
                                    "(once a failed fast-forward was followed by a push).")

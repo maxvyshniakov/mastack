@@ -182,6 +182,7 @@
     {"name": "worktree add in $TMPDIR scratchpad", "cwd": "{home}/app", "command": "git worktree add -b test/x $TMPDIR/scratch-wt main"},
     {"name": "worktree add in default mastack state_dir worktrees", "cwd": "{home}/app", "command": "git worktree add --detach {home}/.local/state/mastack/worktrees/release-1.0.0 HEAD"},
     {"name": "worktree add in lanefather project state_dir worktrees", "cwd": "{home}/app", "command": "git worktree add --detach {home}/.local/state/lanefather/app/worktrees/release-1.0.0 HEAD"},
+    {"name": "a piped worktree listing in a chain", "cwd": "{home}/app", "command": "git worktree list | head -5; git status -sb"},
     {"name": "worktree list and remove pass", "cwd": "{home}/app", "command": "git worktree list && git worktree remove ../old-lane"},
     {"name": "branch -c main my-feature copies from main", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "git branch -c main my-feature"},
     {"name": "branch -C dev my-feature copies from dev", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "git branch -C dev my-feature"},

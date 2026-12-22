@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+- **Friction cut to what is used.** `bin/friction` keeps `scan`, `report`,
+  `init` and `plist`, and gains `turns`, which searches the owner's own messages.
+  Only TypeScript errors and lint findings about configured packages are
+  journalled. Removed: `large-bash-output` notes (98% of the journal, read by
+  nobody), prose and correction detectors, `log`, `health` (now part of
+  `report`), `purge`, the `/friction` skill, and the `repo-kit` contract, whose
+  other side is gone. Old journals still read. `blind-review` and `ui-review`
+  looked for the owner's messages at a fixed path that is empty when `state_dir`
+  is configured; they now ask `friction turns`. Messages from other agents,
+  schedules and T3 Code itself are no longer indexed as the owner's.
+- **One shell walker** (`hooks/shell.py`) for `git_guard`, `lease_guard` and
+  `pgrep_self_match`. `git stash` behind `then`, `env -u X` or `xargs` and a
+  force push inside a loop no longer pass; backticks inside single quotes are no
+  longer read as a command; a piped `git worktree list` is no longer refused.
+  Antigravity sessions now run every `git_guard` rule, not only `bundle-worktree`.
+- **Unknown means keep**. `bin/worktree-gc` answers remove, keep or
+  unknown. It removes only what had commits of its own that are merged, with
+  proof that no process works there; a new worktree or a failed process check is
+  unknown and kept. `lease_guard` reads the owner from `agent_session`, the tag
+  slotfather writes; a lease with no owner is put to the owner.
+  `MASTACK_WORKTREE_GC_SKIP_LSOF` is gone.
+- **Role state is locked**. Parallel `bin/role --pin` and `--cooldown` no
+  longer lose entries, and the subagent hook picks models through the same
+  function as `bin/role`, cooldowns included. `bin/check` gives every test an
+  empty home and fails a test that writes default state there.
+- **Skills agree with each other.** Temporary worktrees go to
+  `~/.local/state/mastack/worktrees/<repo>/` everywhere; `handoff` files no longer
+  land in a temp directory; `rate`, `ui-review` and `iterate` prefer a reviewer
+  other than the author, as `blind-review` does. Fixes on migrations, auth, money,
+  deletion and process signals go back once to the same reviewer, diff only.
+  Oracle rules live on one page (`skills/tdd/references/oracles.md`) and cover
+  JS/TS, Python and Rust suites named in `docs/agents/checks.md`. A review
+  stamp command is a project fact in `docs/agents/publishing.md`, not a skill's.
+  `grill-me` asks in plain words, with a mockup for anything visible.
+- **Evals:** `blind-review` has scenarios, and its description now triggers on a
+  plain request to check a branch, which it did not. `bin/eval --history` shows
+  the latest run of each scenario and marks those never run or stale.
+
 - `hooks/git_guard.py`: new rule `bundle-worktree` refuses `git worktree remove`
   of one repository inside a T3 bundle, which left the sibling repositories on
   disk, and names `worktree-gc` for the whole bundle. `bin/install` now also
