@@ -170,7 +170,10 @@ class SkillLintTests(unittest.TestCase):
         self.assertRegex(orch_text, r"Route\s+code\s+edits\s+and\s+failing\s+build/lint/test\s+debug\s+loops\s+to\s+implementers")
         self.assertRegex(orch_text, r"at\s+most\s+5\s+per\s+turn")
         self.assertRegex(orch_text, r"pilot\s+repo\s+→\s+blind\s+review\s+→\s+fold\s+findings\s+into\s+brief\s+→\s+fan\s+out")
-        self.assertRegex(models_md, r"subagent\s+warm\s+reuse\s+only")
+        self.assertRegex(
+            models_md,
+            r"prefer\s+a\s+manual\s+`/compact`\s+or\s+`/handoff`\s+at\s+batch\s+boundaries\s+rather\s+than\s+forced\s+mid-flight\s+resets",
+        )
 
     def test_release_skill_checks_ci_and_worktree_allowed_by_git_guard(self):
         release_text = (SKILLS_DIR / "release" / "SKILL.md").read_text()
