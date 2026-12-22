@@ -20,8 +20,16 @@ stays unknown is not throwaway. A compose file is not read: one that fixes a vol
 its throwaway projects.
 
 These are found in chains, pipes, compound commands, command substitutions, `sh|bash|zsh -c` and `eval` scripts,
-`trap` actions, and behind wrappers such as env, timeout and slotfather. A script file, a shell that reads its script
-from a heredoc and a command run over ssh are not seen. A command it cannot read passes and is logged.
+`trap` actions, and behind the wrappers of shell.py and RUNNERS; variables set in the command are followed into each.
+A command that cannot be read passes and is logged.
+
+Not seen, since this guards against haste and not against an attacker:
+  - a script file, a make or npm target, a shell that reads its script from a heredoc, a command run over ssh;
+  - `env -S`, GNU `time -o FILE`, `xargs --max-args 1` (a long option apart from its value), a wrapper or runner held
+    in a variable, a command held in an array;
+  - a `trap` action whose variable changes after the trap is set;
+  - a name put in a variable with '$RANDOM' in single quotes, which counts as a random id (Docker refuses such a name);
+  - a real project whose name holds a mark as a word, such as ab_test.
 
 A command prefixed with DOCKER_DATA_OK="<reason>" is not denied but asked, as with the lease guard's LEASE_GUARD_OK: the
 permission card shows the reason, so the owner, not the agent that wrote the prefix, approves it. Where no card reaches
@@ -35,23 +43,44 @@ import sys
 
 import hook_io
 import shell
-from vocabulary import DOCKER_OPTIONS_WITH_VALUE, LEASED_RUNNERS, SHELLS, WRAPPERS
+from vocabulary import DOCKER_OPTIONS_WITH_VALUE, SHELLS
 
 ENGINES = {"docker", "podman", "nerdctl"}
 COMPOSE = {"docker-compose", "podman-compose"}
-ENGINE_VALUE = DOCKER_OPTIONS_WITH_VALUE | {"-n", "--namespace", "-a", "--address", "--connection", "--url", "--root"}
+ENGINE_VALUE = DOCKER_OPTIONS_WITH_VALUE | {"-n", "--namespace", "-a", "--address", "--root", "--storage-driver",
+                                            "--cgroup-manager",
+                                            # podman
+                                            "--connection", "--url", "--identity", "--ssh", "--runroot", "--imagestore",
+                                            "--storage-opt", "--tmpdir", "--volumepath", "--runtime", "--runtime-flag",
+                                            "--network-backend", "--network-cmd-path", "--network-config-dir",
+                                            "--events-backend", "--hooks-dir", "--module", "--conmon", "--out",
+                                            "--cdi-spec-dir", "--tls-ca", "--tls-cert", "--tls-key",
+                                            # nerdctl
+                                            "--data-root", "--snapshotter", "--cni-path", "--cni-netconfpath",
+                                            "--hosts-dir", "--host-gateway-ip", "--bridge-ip", "--userns-remap"}
 COMPOSE_VALUE = DOCKER_OPTIONS_WITH_VALUE | {"-f", "--file", "-p", "--project-name", "--profile", "--env-file",
-                                             "--project-directory", "--workdir", "--ansi", "--progress", "--parallel"}
+                                             "--project-directory", "--workdir", "--ansi", "--progress", "--parallel",
+                                             # podman-compose
+                                             "--in-pod", "--pod-args", "--podman-path", "--podman-args", "-t",
+                                             "--transform_policy"}
 DOWN_VALUE = {"-t", "--timeout", "--rmi"}
-# Programs that run the command in their arguments.
-RUNNERS = WRAPPERS | set(LEASED_RUNNERS) | {"timeout", "gtimeout", "caffeinate", "setsid", "stdbuf"}
+# Programs that run the command in their arguments: their options with a value, and how many words of their own (a
+# duration, a subcommand) stand before it.
+TIMEOUT = ({"-k", "--kill-after", "-s", "--signal"}, 1)
+OWN = ({"--ttl", "--keep-for", "--label", "--lane", "--log", "--kind", "--agent"}, 1)
+RUNNERS = {
+    "timeout": TIMEOUT, "gtimeout": TIMEOUT, "spawnfather": OWN, "junkfather": OWN, "setsid": (set(), 0),
+    "slotfather": ({"-n", "--slots", "--cores", "-l", "--label", "--meta", "--priority", "--ticket", "--wait",
+                    "--session"}, 1),
+    "caffeinate": ({"-t", "-w"}, 0), "stdbuf": ({"-i", "--input", "-o", "--output", "-e", "--error"}, 0),
+}
 
 MARKS = ("tmp", "temp", "test", "scratch", "rehearsal", "throwaway")
 MARK = re.compile(rf"(?<![a-z])({'|'.join(MARKS)}|tests)(?![a-z])", re.I)
-RANDOM_ID = re.compile(r"\$\$|\$\{\$\}|\$RANDOM$|\$\{RANDOM\}"
-                       r"|(\$\(|`)\s*(uuidgen\b|openssl rand\b|mktemp\b|date \+%s\b|docker volume create\s*[)`]"
-                       r"|head -c ?\d+ /dev/urandom\b)")
-MAX_DEPTH = 4  # scripts inside scripts that this check opens itself
+RANDOM_ID = re.compile(r"\$\$|\$\{\$\}|\$RANDOM|\$\{RANDOM\}"
+                       r"|(\$\(|`)\s*((uuidgen|openssl rand|mktemp|date \+%s|head -c ?\d+ /dev/urandom)\b[^;&\n]*"
+                       r"|(docker|podman|nerdctl) volume create\s*)[)`]")
+MAX_DEPTH = 8  # scripts inside scripts
 
 
 def base(word: str) -> str:
@@ -100,25 +129,34 @@ def given(found: dict[str, str], *names: str) -> bool:
     return any(found.get(name, "false").lower() not in ("false", "f", "0") for name in names)
 
 
-def not_throwaway(text: str) -> list[str]:
-    """The names in `text`, a word with the variables it knows filled in, that nothing marks as throwaway."""
-    literal, expansions, index = "", [], 0
+def split(text: str) -> list[list[str]]:
+    """The words of `text`, a traced value, each as its characters and whole expansions; a `$` or backtick that opens
+    none is a character."""
+    words: list[list[str]] = [[]]
+    index = 0
     while index < len(text):
+        end = index + 1
         if text[index] in "$`":
-            end = shell.dollar(text, index, [], []) if text[index] == "$" else shell.backtick(text, index, [])
-            literal += f"\0{len(expansions)}\0"
-            expansions.append(text[index:end])
-            index = end
+            try:
+                end = shell.dollar(text, index, [], []) if text[index] == "$" else shell.backtick(text, index, [])
+            except shell.Unreadable:
+                pass
+        if text[index].isspace():
+            words.append([])
         else:
-            literal += text[index]
-            index += 1
+            words[-1].append(text[index:end])
+        index = end
+    return [word for word in words if word]
+
+
+def not_throwaway(text: str) -> list[str]:
+    """The names in `text` that nothing marks as throwaway."""
     left = []
-    for name in literal.split() or [""]:
-        held = [expansions[int(number)] for number in re.findall("\0(\\d+)\0", name)]
-        # What braces list differs from name to name, so it marks none of them.
-        fixed = re.sub("\0\\d+\0|\\{[^}]*\\}", "-", name)
-        if not MARK.search(fixed) and not any(RANDOM_ID.match(expansion) for expansion in held):
-            left.append(re.sub("\0(\\d+)\0", lambda m: expansions[int(m.group(1))], name))
+    for name in split(text):
+        # What an expansion or braces hold is not a mark: the one is unknown, the other differs from name to name.
+        fixed = re.sub(r"\{[^}]*\}", "-", "".join(piece if len(piece) == 1 else "-" for piece in name))
+        if not MARK.search(fixed) and not any(RANDOM_ID.fullmatch(piece) for piece in name):
+            left.append("".join(name))
     return left
 
 
@@ -173,40 +211,67 @@ def erases(argv: list[str]) -> str | None:
 
 def expanded(world: shell.World, words: list[shell.Word]) -> list[str]:
     """The words with the variables set in the command filled in; an unquoted one that holds several is split, as sh
-    and bash do."""
+    and bash do. A `$` or backtick that quotes keep as text becomes "?", so it is not read as an expansion."""
     result = []
     for word in words:
-        text = world.trace(word)
-        result += text.split() if word.param and text != word.plain and "$(" not in text and "`" not in text else [text]
+        text = "".join(world.trace(piece.raw) if isinstance(piece, shell.Expansion) else re.sub("[$`]", "?", piece)
+                       for piece in word.pieces)
+        result += ["".join(part) for part in split(text)] if word.param else [text]
     return result
 
 
-def script_in(words: list[shell.Word]) -> str | None:
-    """The script a command holds that shell.walk does not open: a trap's action, or a shell behind a runner."""
+def run_by(words: list[shell.Word]) -> list[shell.Word]:
+    """The command that runs in the end: `words`, or what the runners in front of it start."""
+    while words and (runner := RUNNERS.get(shell.program_name(words))):
+        valued, own = runner
+        index = 1
+        while index < len(words):
+            option = words[index].plain
+            if option == "--":
+                index += 1 + own
+                break
+            if option.startswith("-"):
+                index += 2 if option in valued else 1
+            elif own:
+                own -= 1
+                index += 1
+            else:
+                break
+        words = shell.unwrap(words[index:])
+    return words
+
+
+def script_words(words: list[shell.Word]) -> list[shell.Word]:
+    """The words that make the script a command runs: of eval, a trap or `sh -c`; [] for another command."""
     name = shell.program_name(words)
+    if name == "eval":
+        return words[1:]
     if name == "trap":
-        return next((word.plain for word in words[1:] if not word.plain.startswith("-")), None)
-    if name in RUNNERS:
-        for at, word in enumerate(words[1:], 1):
-            if base(word.plain) in SHELLS and (script := shell.shell_script(words[at:])) is not None:
-                return script
-    return None
+        return [word for word in words[1:] if not word.plain.startswith("-")][:1]
+    script = shell.shell_script(words) if name in SHELLS else None
+    return [word for word in words if word.plain == script][:1]
 
 
-def findings(command: str | list, depth: int = 0) -> Iterator[tuple[str, str]]:
-    for step in shell.walk(command, recurse_eval=True, check="docker-data"):
-        script = script_in(step.argv) if depth < MAX_DEPTH else None
+def findings(command: str, worlds: list[shell.World], depth: int = 0) -> Iterator[tuple[str, str]]:
+    """What the command erases, run with the variables of `worlds`. Scripts are opened here, not by the walker, which
+    does not fill in a script that a variable holds."""
+    try:
+        parsed = shell.read(command)
+    except shell.Unreadable:
+        hook_io.log_unreadable("docker-data", command)
+        return
+    walker = shell.Walker(worlds, recurse_shells=False, recurse_eval=False, max_depth=MAX_DEPTH, check="docker-data")
+    for step in walker.walk(parsed, shell.Place()):
+        words = run_by(step.argv)
+        if script := script_words(words):
+            texts: dict[str, list[shell.World]] = {}
+            for world in step.worlds:
+                texts.setdefault(" ".join(world.trace(word) for word in script), []).append(world)
+            for text, inside in texts.items() if depth < MAX_DEPTH else ():
+                yield from findings(text, inside, depth + 1)
+            continue
         for world in step.worlds:
-            if script is not None:
-                text = world.trace(script)
-                try:
-                    yield from findings(text, depth + 1)
-                except shell.Unreadable:
-                    hook_io.log_unreadable("docker-data", text)
-            argv = expanded(world, step.argv)
-            starts = range(len(argv)) if argv and base(argv[0]) in RUNNERS else (0,)
-            why = next((why for at in starts if (why := erases(argv[at:]))), None)
-            if why:
+            if why := erases(expanded(world, words)):
                 yield shell.show(step.own), why
 
 
@@ -230,22 +295,21 @@ def check(data: dict):
     if command is None:
         return None
     try:
-        parsed = shell.read(command)
-        found = list(dict.fromkeys(findings(parsed)))
+        found = list(dict.fromkeys(findings(command, [shell.World(None, {})])))
     except (shell.Unreadable, RecursionError):
         hook_io.log_unreadable("docker-data", command)
         return None
     if not found:
         return None
-    reason, card = shell.override(parsed, "DOCKER_DATA_OK"), hook_io.card_reaches_owner(data)
+    reason, card = shell.override(shell.read(command), "DOCKER_DATA_OK"), hook_io.card_reaches_owner(data)
     if reason:
         hook_io.log("guard.log", f"docker-data override {'asked' if card else 'denied (no owner card)'} "
                                  f"reason={reason!r} agent={data.get('agent_id')} cwd={data.get('cwd')} "
                                  f"command={command!r}")
         if card:
             return hook_io.ask("\n".join([
-                f"docker-data: this command erases data in Docker volumes. Its DOCKER_DATA_OK reason is {reason!r}; only "
-                "the owner approves it, here.", *(f"- `{shown}` {why}." for shown, why in found)]))
+                f"docker-data: this command erases data in Docker volumes. Its DOCKER_DATA_OK reason is {reason!r}; "
+                "only the owner approves it, here.", *(f"- `{shown}` {why}." for shown, why in found)]))
     return hook_io.deny(message(found, card))
 
 

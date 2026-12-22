@@ -254,6 +254,126 @@
       "name": "nerdctl",
       "command": "nerdctl compose down -v",
       "says": "every named volume"
+    },
+    {
+      "name": "F1: a quoted backtick does not hide the next command",
+      "command": "docker volume rm 'a`b' && docker compose down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "F1: a quoted backtick does not hide the next name",
+      "command": "docker volume rm 'bad`vol' prod_pgdata",
+      "says": "`prod_pgdata`"
+    },
+    {
+      "name": "F1: an escaped backtick",
+      "command": "docker volume rm \"bad\\`vol\" prod_pgdata",
+      "says": "`prod_pgdata`"
+    },
+    {
+      "name": "F1: a quoted open substitution",
+      "command": "docker volume rm 'bad$(vol' prod_pgdata",
+      "says": "`prod_pgdata`"
+    },
+    {
+      "name": "F1: a quoted open expansion",
+      "command": "docker volume rm 'bad${vol' prod_pgdata",
+      "says": "`prod_pgdata`"
+    },
+    {
+      "name": "F1: an unpaired backtick in a variable",
+      "command": "V='a`b'; docker volume rm $V; docker compose down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "F1: $RANDOM in single quotes is text",
+      "command": "docker compose -p 'prod-$RANDOM' down -v",
+      "says": "does not mark as throwaway"
+    },
+    {
+      "name": "F1: a substitution in single quotes is text",
+      "command": "docker compose -p 'prod-$(uuidgen)' down -v",
+      "says": "does not mark as throwaway"
+    },
+    {
+      "name": "F2: wrappers inside a runner",
+      "command": "timeout -k 5 60 env FOO=1 docker compose down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "F2: runner options with values",
+      "command": "slotfather run -n 2 --label x -- timeout 60 bash -c 'docker compose down -v'",
+      "says": "every named volume"
+    },
+    {
+      "name": "F2: a runner under xargs",
+      "command": "docker volume ls -q | xargs timeout 60 docker volume rm",
+      "says": "does not mark as throwaway"
+    },
+    {
+      "name": "F3: eval of a variable",
+      "command": "CMD='docker compose down -v'; eval \"$CMD\"",
+      "says": "every named volume"
+    },
+    {
+      "name": "F3: a variable in an eval string",
+      "command": "F=-v; eval \"docker compose down $F\"",
+      "says": "every named volume"
+    },
+    {
+      "name": "F3: a variable among the words of eval",
+      "command": "V=prod_pgdata; eval docker volume rm $V",
+      "says": "`prod_pgdata`"
+    },
+    {
+      "name": "F3: sh -c of a variable that holds a chain",
+      "command": "CMD='cd app && docker compose down -v'; sh -c \"$CMD\"",
+      "says": "every named volume"
+    },
+    {
+      "name": "F3: an odd quote in a variable the script only prints",
+      "command": "M=\"it's\"; sh -c 'echo $M; docker compose down -v'",
+      "says": "every named volume"
+    },
+    {
+      "name": "F4: podman --runroot",
+      "command": "podman --runroot /var/run/p volume rm prod_pgdata",
+      "says": "`prod_pgdata`"
+    },
+    {
+      "name": "F4: podman --storage-driver",
+      "command": "podman --storage-driver overlay compose down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "F4: nerdctl --data-root",
+      "command": "nerdctl --data-root /var/lib/n compose down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "F4: nerdctl --snapshotter",
+      "command": "nerdctl --snapshotter overlayfs volume rm prod_pgdata",
+      "says": "`prod_pgdata`"
+    },
+    {
+      "name": "F4: podman-compose --in-pod",
+      "command": "podman-compose --in-pod true down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "F4: podman-compose --podman-path",
+      "command": "podman-compose --podman-path /usr/bin/podman down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "F5: a program variable with a substitution",
+      "command": "DC=\"docker compose -f $(git rev-parse --show-toplevel)/compose.yml\"; $DC down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "F6: more than an id in the substitution",
+      "command": "docker volume rm \"$(uuidgen >/dev/null; echo prod_pgdata)\"",
+      "says": "does not mark as throwaway"
     }
   ],
   "allow": [
@@ -416,6 +536,42 @@
     {
       "name": "unparseable",
       "command": "docker compose down -v \"unterminated"
+    },
+    {
+      "name": "F2: echo behind timeout",
+      "command": "timeout 60 echo docker compose down -v"
+    },
+    {
+      "name": "F2: echo behind a lease tool",
+      "command": "slotfather run -n 2 --label x -- echo docker compose down -v"
+    },
+    {
+      "name": "F2: echo of a shell script",
+      "command": "slotfather run -n 2 --label x -- echo sh -c 'docker compose down -v'"
+    },
+    {
+      "name": "F2: exec behind a lease tool",
+      "command": "slotfather run -n 2 --label x -- docker compose exec app echo docker compose down -v"
+    },
+    {
+      "name": "F2: run behind timeout",
+      "command": "timeout 60 docker run --rm alpine echo docker compose down -v"
+    },
+    {
+      "name": "F2: echo behind caffeinate",
+      "command": "caffeinate -i echo docker volume prune"
+    },
+    {
+      "name": "F2: command -v only looks",
+      "command": "command -v docker compose down -v"
+    },
+    {
+      "name": "F3: eval of a throwaway project",
+      "command": "P=tmp-pg; eval \"docker compose -p $P down -v\""
+    },
+    {
+      "name": "F6: a volume podman made in the same command",
+      "command": "V=$(podman volume create); podman volume rm $V"
     }
   ]
 }
