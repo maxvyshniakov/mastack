@@ -126,6 +126,9 @@ with every finding and follow-up dispositioned (`fixed:`/`ticket:`/`rejected:`).
    tickets) per `docs/agents/publishing.md` ([push](../push/SKILL.md)), report
    in one line (no owner wait unless `publishing.md` says so), and **immediately
    recompute the frontier for the next wave** while ready tickets remain.
+   Between major batches, if the coordinator context has grown past ~200k
+   tokens, suggest a `/compact` or `/handoff` to avoid re-reading a bloated
+   context on every turn.
    Release branches, releases, guarded publishes, another project's tracker, and
    premature closes remain owner-authorized per `publishing.md` and
    [release](../release/SKILL.md). Cross-cutting migrations use

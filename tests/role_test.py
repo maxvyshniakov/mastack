@@ -338,15 +338,15 @@ class ResolveTests(RoleCase):
     def test_provider_options_and_cache_metadata_are_defined_for_active_families(self):
         table = model_roles.load()
         expected = {
-            "anthropic": ("effort", 5, 150000, 80),
-            "google": ("thought_level", 60, 185000, 80),
+            "anthropic": ("effort", 5),
+            "google": ("thought_level", 60),
         }
-        for family, (opt, sub_ttl, reset_tok, max_turns) in expected.items():
+        for family, (opt, sub_ttl) in expected.items():
             meta = model_roles.provider_metadata(table, family)
             self.assertEqual(meta.get("option"), opt)
             self.assertEqual(meta.get("subagent_cache_ttl_minutes"), sub_ttl)
-            self.assertEqual(meta.get("reset_context_tokens"), reset_tok)
-            self.assertEqual(meta.get("max_turns_before_handoff"), max_turns)
+            self.assertNotIn("reset_context_tokens", meta)
+            self.assertNotIn("max_turns_before_handoff", meta)
             for key in ("cache_ttl_minutes", "warm_idle_minutes", "compact_window_tokens", "warm_context_tokens"):
                 self.assertIsInstance(meta.get(key), int, f"{family}.{key}")
                 self.assertGreater(meta[key], 0)

@@ -71,11 +71,11 @@ process.
   Judgment roles (`review`, `specify`, `ui-review`) run at `high`.
 - **Cache windows and context budgets live in `[providers.<family>]`.** Skills
   and coordinators read `cache_ttl_minutes`, `subagent_cache_ttl_minutes`,
-  `warm_idle_minutes`, `warm_context_tokens`, `reset_context_tokens`, and
-  `max_turns_before_handoff` per active provider instead of assuming one
-  provider's TTL or compaction ceiling (`reset_context_tokens` and
-  `max_turns_before_handoff` govern subagent warm reuse only, never coordinator
-  handoffs or forced compaction).
+  `warm_idle_minutes`, `compact_window_tokens`, and `warm_context_tokens` per
+  active provider instead of assuming one provider's TTL or compaction ceiling.
+  Treat `warm_context_tokens` as an advisory soft ceiling: on long multi-batch
+  orchestrations, prefer a manual `/compact` or `/handoff` at batch boundaries
+  rather than forced mid-flight resets.
 - **Machine-local role pins survive `mastack` updates.** Active model choices
   selected by the owner in a session persist outside Git in
   `~/.config/mastack/role-pins.json` (`MASTACK_ROLE_PINS`) via

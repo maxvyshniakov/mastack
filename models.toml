@@ -83,8 +83,6 @@ subagent_cache_ttl_minutes = 5
 warm_idle_minutes = 50
 compact_window_tokens = 500000
 warm_context_tokens = 200000
-reset_context_tokens = 150000
-max_turns_before_handoff = 80
 
 [providers.google]
 option = "thought_level"
@@ -93,8 +91,6 @@ subagent_cache_ttl_minutes = 60
 warm_idle_minutes = 50
 compact_window_tokens = 1000000
 warm_context_tokens = 250000
-reset_context_tokens = 185000
-max_turns_before_handoff = 80
 
 [roles.implement]
 purpose = "structural, architectural, UI, and regular code against a spec or ticket contract"
