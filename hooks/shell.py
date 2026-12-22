@@ -45,6 +45,7 @@ class Word:
         self.text = "".join(text)  # quotes removed; each expansion is "\0"
         # quotes removed, expansions as written: `"$A/b"` is $A/b
         self.plain = "".join([getattr(piece, "raw", piece) for piece in text]) if "\0" in self.text else self.text
+        self.pieces = text if "\0" in self.text else [self.text]  # an Expansion each, or literal text
         self.subs = subs    # bodies of $(...), `...`, <(...)
         self.parts = list(parts)  # ("lit", None), ("param", name) or ("other", None), unquoted ones only
         self.quoted = quoted      # any quote, escape or $'...' in this word
@@ -808,21 +809,25 @@ class World(NamedTuple):
     variables: dict[str, str]  # what assignments and loops gave them; a $(...) stays in the value as written
     pipefail: bool = False
 
-    def trace(self, text: str) -> str:
+    def replaced(self, text: Word | str, value) -> str:
+        """`text` with VARIABLE replaced by `value`; in a Word a `$` that quotes keep from expanding stays."""
+        if not self.variables:
+            return text if isinstance(text, str) else text.plain
+        if isinstance(text, str):
+            return VARIABLE.sub(value, text)
+        return "".join([VARIABLE.sub(value, piece.raw) if isinstance(piece, Expansion) else piece
+                        for piece in text.pieces])
+
+    def trace(self, text: Word | str) -> str:
         """`text` with every variable set in the command replaced, also by a $(...) nobody can know the output of."""
-        if "$" not in text or not self.variables:
-            return text
-        return VARIABLE.sub(lambda m: self.variables.get(m.group(1) or m.group(2), m.group(0)), text)
+        return self.replaced(text, lambda m: self.variables.get(m.group(1) or m.group(2), m.group(0)))
 
-    def expand(self, text: str) -> str:
+    def expand(self, text: Word | str) -> str:
         """`text` with the variables whose value is known replaced; the others stay as written."""
-        if "$" not in text or not self.variables:
-            return text
-
         def value(match):
             known = self.variables.get(match.group(1) or match.group(2))
             return match.group(0) if known is None or "$" in known or "`" in known else known
-        return VARIABLE.sub(value, text)
+        return self.replaced(text, value)
 
     def assign(self, name: str, value: str | None) -> World:
         variables = {**self.variables}
@@ -959,8 +964,9 @@ class Walker:
         before = self.worlds
         inside = place._replace(loop=True, followed=True, into=None)
         name = header[1].plain if len(header) > 1 and IDENTIFIER.match(header[1].plain) else None
-        values = [word.plain for word in header[2:]]
-        values = values[1:] if values[:1] == ["in"] else [] if "in" in values else values
+        values = header[2:]
+        listed = [word.plain for word in values]
+        values = values[1:] if listed[:1] == ["in"] else [] if "in" in listed else values
         if name and values:
             self.worlds = [world.assign(name, world.trace(value)) for value in values for world in before][:WORLDS]
         elif name:
@@ -1005,7 +1011,7 @@ class Walker:
                 yield from self.nested(script, place, script=True)
             self.worlds = worlds
         elif name == "cd":
-            self.cd(next((w.plain for w in own[1:] if w.plain == "-" or not w.plain.startswith("-")), "~"))
+            self.cd(next((w for w in own[1:] if w.plain == "-" or not w.plain.startswith("-")), "~"))
         elif name == "set" and any(w.plain == "pipefail" for w in own) \
                 and not any(w.plain.startswith("+") for w in own[1:]):
             self.worlds = [world._replace(pipefail=True) for world in worlds]
@@ -1017,15 +1023,16 @@ class Walker:
 
     def assign(self, words: list[Word]):
         for word in words:
-            name, _, value = word.plain.partition("=")
+            name = word.plain.partition("=")[0]
             known = IDENTIFIER.match(name) and not word.array
             name = re.match(r"\w+", name).group(0)
-            self.worlds = [world.assign(name, world.trace(value) if known else None) for world in self.worlds]
+            self.worlds = [world.assign(name, world.trace(word).partition("=")[2] if known else None) for world in self.worlds]
 
-    def cd(self, path: str):
+    def cd(self, path: Word | str):
+        back = isinstance(path, Word) and path.plain == "-"
         moved = []
         for world in self.worlds:
-            target = world.variables.get("OLDPWD", "$OLDPWD") if path == "-" else world.expand(path)
+            target = world.variables.get("OLDPWD", "$OLDPWD") if back else world.expand(path)
             here = world.assign("OLDPWD", world.directory)
             moved.append(here._replace(directory=resolve(world.directory, target)))
         self.worlds = moved

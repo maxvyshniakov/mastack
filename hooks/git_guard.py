@@ -228,7 +228,7 @@ class Guard:
         seen = set()
         for world in step.worlds:
             # An unquoted variable that is empty is no argument at all.
-            args = [text for word in words[1:] if (text := world.expand(word.plain)) or word.quoted]
+            args = [text for word in words[1:] if (text := world.expand(word)) or word.quoted]
             key = (world.directory, world.pipefail, *args)
             if key not in seen:
                 seen.add(key)
