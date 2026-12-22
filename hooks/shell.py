@@ -139,15 +139,16 @@ def strip_heredocs(command: str) -> str:
 
 # ---- tokens ---------------------------------------------------------------------------------------------------
 
-def closing(s: str, i: int, opener: str, close: str) -> int:
-    """Index just past the `close` that ends a construct whose body starts at i (quotes and nesting respected)."""
+def closing(s: str, i: int, opener: str, close: str, apostrophes: bool = False) -> int:
+    """Index just past the `close` that ends a construct whose body starts at i (quotes and nesting respected);
+    `apostrophes`: a single quote is text."""
     depth = 1
     while i < len(s):
         c = s[i]
         if c == "\\":
             i += 2
             continue
-        if c == "'":
+        if c == "'" and not apostrophes:
             i = single(s, i)
             continue
         if c == '"':
@@ -183,10 +184,27 @@ def backtick(s: str, i: int, subs: list[str]) -> int:
     return j + 1
 
 
+def inner_subs(body: str, subs: list[str], apostrophes: bool) -> None:
+    """Add the $(...) and `...` bodies in the body of a ${...} or $((...)) to `subs`."""
+    i = 0
+    while i < len(body):
+        if body[i] == "\\":
+            i += 2
+        elif body[i] == "'" and not apostrophes:
+            i = single(body, i)
+        elif body[i] == "`":
+            i = backtick(body, i, subs)
+        elif body[i] == "$":
+            i = dollar(body, i, [], subs)
+        else:
+            i += 1
+
+
 def dollar(s: str, i: int, text: list[str], subs: list[str],
            parts: list[tuple[str, str | None]] | None = None) -> int:
     if s.startswith("$((", i):
         end = closing(s, i + 3, "(", ")") + 1
+        inner_subs(s[i + 3:end - 2], subs, True)
         text.append(Expansion(s[i:end]))
         if parts is not None:
             parts.append(("other", None))
@@ -199,7 +217,9 @@ def dollar(s: str, i: int, text: list[str], subs: list[str],
             parts.append(("other", None))
         return end
     if s.startswith("${", i):
-        end = closing(s, i + 2, "{", "}")
+        quoted = parts is None  # inside "..." an apostrophe is only text
+        end = closing(s, i + 2, "{", "}", quoted)
+        inner_subs(s[i + 2:end - 1], subs, quoted)
         text.append(Expansion(s[i:end]))
         if parts is not None:
             body = s[i + 2:end - 1]
