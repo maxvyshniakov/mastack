@@ -19,6 +19,7 @@ from vocabulary import SHELLS, WRAPPERS
 # A heredoc operator and its delimiter: <<EOF, <<-'EOF', << "EOF"; the caller rules out the here-string <<<.
 HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
 IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+PARAMETER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-]")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=")
 OPERATORS = (";;", ";&", ";|", "&&", "||", "|&", "&|", "&!", ";", "&", "|")
 CASE_ENDS = {";;", ";&", ";|"}
@@ -202,13 +203,13 @@ def dollar(s: str, i: int, text: list[str], subs: list[str],
         if parts is not None:
             parts.append(("other", None))
         return j + 1
-    match = re.match(r"[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-]", s[i + 1:])
+    match = PARAMETER.match(s, i + 1)
     if match:
-        text.append(Expansion(s[i:i + 1 + match.end()]))
+        text.append(Expansion(s[i:match.end()]))
         if parts is not None:
             name = match.group(0)
             parts.append(("param", name) if IDENTIFIER.match(name) else ("other", None))
-        return i + 1 + match.end()
+        return match.end()
     text.append("$")
     if parts is not None:
         parts.append(("lit", None))

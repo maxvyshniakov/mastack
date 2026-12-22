@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import pathlib
 import sys
+import time
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -161,6 +162,14 @@ class ShellWalkerTests(unittest.TestCase):
     def test_double_quotes_keep_backslashes_that_escape_nothing(self):
         word = shell.tokens(r'''"a\.b \$c \\ \"d"''')[0]
         self.assertEqual(word.literal, r'''a\.b $c \ "d''')
+
+    def test_many_dollars_read_in_linear_time(self):
+        def seconds(count):
+            started = time.perf_counter()
+            shell.tokens('"' + "$ " * count + '"')
+            return time.perf_counter() - started
+        small, large = (min(seconds(count) for _ in range(3)) for count in (20_000, 160_000))
+        self.assertLess(large, 24 * small)  # 8 times the text; quadratic is 64 times the time
 
 
 class CrossHookShellCTests(HookCase):
