@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The friction journal, its TypeScript hook, the session scanner, report health and `/friction`.
+"""The friction journal, the transcript scanner, the report and the owner-turns search.
 
 Everything runs in a scratch HOME, config, journal and transcript tree; nothing reads the real ones.
 """
@@ -23,7 +23,7 @@ sys.path.insert(0, str(HOOKS))
 
 import friction_journal  # noqa: E402
 
-# repo-kit's friction schema, version 1: every writer emits exactly these fields.
+# Every event has exactly these fields, in this order.
 SCHEMA_FIELDS = ["v", "ts", "project", "package", "kind", "component", "rule", "detail", "session", "source", "why",
                  "file", "fingerprint"]
 
@@ -69,6 +69,9 @@ class FrictionCase(unittest.TestCase):
             return []
         return [json.loads(line) for line in self.journal.read_text().splitlines() if line]
 
+    def turns(self) -> list[dict]:
+        return [json.loads(line) for line in (self.tmp / "hook-state" / "owner-turns.jsonl").read_text().splitlines()]
+
     def run_friction(self, *args, check=True) -> subprocess.CompletedProcess:
         proc = subprocess.run([sys.executable, str(FRICTION), *args], capture_output=True, text=True, env=self.env,
                               cwd=self.app, timeout=60)
@@ -83,14 +86,12 @@ class JournalTests(FrictionCase):
         self.assertEqual(friction_journal.journal_path({"XDG_STATE_HOME": "/s"}), pathlib.Path("/s/friction/events.jsonl"))
         self.assertIsNone(friction_journal.journal_path({"FRICTION_JOURNAL": "off"}))
 
-    def test_events_carry_exactly_the_schema_fields_and_invalid_ones_are_not_written(self):
-        good = friction_journal.event(package="@acme/ui-kit", kind="note", project="app", source="test")
+    def test_events_carry_exactly_the_schema_fields_in_a_private_file(self):
+        good = friction_journal.event(package="@acme/ui-kit", kind="type-error", project="app", source="test")
         self.assertEqual(list(good), SCHEMA_FIELDS)
-        bad = {**good, "kind": "bogus"}
-        self.assertEqual(friction_journal.append([good, bad], {"FRICTION_JOURNAL": str(self.journal)}), 1)
-        self.assertEqual([e["kind"] for e in self.events()], ["note"])
-        self.assertIn("friction journal refused a bogus event: kind must be one of",
-                      (self.tmp / "hook-state" / "guard.log").read_text(), "a refused event is logged, not dropped silently")
+        half = {**good, "detail": "half a pair \ud83d"}
+        self.assertEqual(friction_journal.append([good, half], {"FRICTION_JOURNAL": str(self.journal)}), 2)
+        self.assertEqual(self.events(), [good, half], "a lone surrogate from a transcript survives as an escape")
         self.assertEqual(self.journal.stat().st_mode & 0o777, 0o600)
         self.assertEqual(friction_journal.append([good], {"FRICTION_JOURNAL": str(self.journal / "x")}), 0,
                          "an unwritable journal is silent")
@@ -167,7 +168,6 @@ class TypeErrorTests(FrictionCase):
         (wt / ".git").write_text(f"gitdir: {kit_repo / '.git' / 'worktrees' / 'lane'}\n")
         self.assertEqual(friction_journal.type_errors(TSC_OUTPUT, wt, cfg_explicit, source="test"), [])
         shutil.rmtree(wt)
-        friction_journal._RESOLVED_REPO_CACHE.clear()
         self.assertEqual(friction_journal.type_errors(TSC_OUTPUT, wt, cfg_explicit, source="test"), [])
         # Also excluded for pruned T3 worktrees (`.../.t3/worktrees/<repo.name>/<id>`) once deleted.
         pruned_t3_wt = self.home / ".t3" / "worktrees" / "ui-kit-repo" / "t3-gone"
@@ -206,83 +206,6 @@ class TypeErrorTests(FrictionCase):
         consumer_found = friction_journal.type_errors(TSC_OUTPUT, self.app, cfg_explicit, source="test")
         self.assertEqual([(e["rule"], e["component"]) for e in consumer_found],
                          [("TS2322", "CollapsibleTrigger"), ("TS2724", "Bell")])
-
-
-class LargeBashOutputTests(FrictionCase):
-    def test_command_label_names_the_command_through_wrappers_and_cd(self):
-        cases = [
-            ("git diff HEAD~1", "git/diff"),
-            ("cd /tmp/worktree && sed -n '1,500p' src/app.ts", "sed"),
-            ("FOO=1 env grep -rn needle src/", "grep"),
-            ("timeout 30 bun run test", "bun/run"),
-            ("lanefather list --all", "lanefather/list"),
-            ("", "bash"),
-            # Identifier validation, capping, and fallbacks
-            ("git foo:bar", "git"),
-            ("123bad arg", "bash"),
-            ("git " + "a" * 90, ("git/" + "a" * 90)[:80]),
-            # Value-taking flags skipped and path-like tokens rejected
-            ("git -C /tmp/worktree diff", "git/diff"),
-            ("git --git-dir /tmp/g --work-tree /tmp/w -c core.pager=cat status", "git/status"),
-            ("gh -R owner/repo pr view 1", "gh/pr"),
-            ("kubectl -n prod --context main get pods", "kubectl/get"),
-            ("kubectl --namespace staging logs pod-1", "kubectl/logs"),
-            ("bun ./scripts/build.ts extra", "bun"),
-            ("git /tmp/some-path diff", "git"),
-            ("git -- diff", "git"),
-            # Leading flags and value args after wrapper tools
-            ("env -u FOO -i BAR=1 git diff", "git/diff"),
-            ("nice -n 10 sed -n '1,500p' src/app.ts", "sed"),
-            ("command -p git status", "git/status"),
-            ("timeout -k 5 30 bun run test", "bun/run"),
-        ]
-        for command, expected in cases:
-            with self.subTest(command=command):
-                label = friction_journal.command_label(command)
-                self.assertEqual(label, expected)
-                self.assertRegex(label, friction_journal._IDENTIFIER)
-
-    def test_large_bash_output_redacts_inline_secrets_in_detail_and_fingerprint(self):
-        big = "x" * (friction_journal.LARGE_OUTPUT_THRESHOLD + 10)
-        gh_tok = "ghp_" + "a" * 24
-        pat_tok = "github_pat_" + "b" * 24
-        sk_tok = "sk-" + "c" * 24
-        aws_tok = "AKIA" + "0" * 16
-        cmd1 = (f'API_KEY=secret123 TOKEN="my secret" curl -H "Authorization: Bearer tok999" '
-                f'--format=json {gh_tok} {pat_tok} {sk_tok} {aws_tok}')
-        cmd2 = (f'API_KEY=other456 TOKEN="other secret" curl -H "Authorization: Bearer tok888" '
-                f'--format=json {"ghp_" + "z" * 24} {"github_pat_" + "y" * 24} {"sk-" + "x" * 24} {"AKIA" + "9" * 16}')
-        ev1 = friction_journal.large_bash_output(big, cmd1, self.app, source="test")
-        ev2 = friction_journal.large_bash_output(big, cmd2, self.app, source="test")
-        self.assertIsNotNone(ev1)
-        self.assertIsNotNone(ev2)
-        for secret in ("secret123", "my secret", "tok999", gh_tok, pat_tok, sk_tok, aws_tok):
-            self.assertNotIn(secret, ev1["detail"])
-        self.assertIn("API_KEY=<redacted>", ev1["detail"])
-        self.assertIn("TOKEN=<redacted>", ev1["detail"])
-        self.assertIn("Authorization: <redacted>", ev1["detail"])
-        self.assertIn("--format=json", ev1["detail"])
-        self.assertEqual(ev1["fingerprint"], ev2["fingerprint"])
-
-        ev_bearer = friction_journal.large_bash_output(big, "curl -H 'X-Auth: Bearer secret_jwt' -c color.ui=false",
-                                                       self.app, source="test")
-        self.assertIn("Bearer <redacted>", ev_bearer["detail"])
-        self.assertIn("color.ui=false", ev_bearer["detail"])
-        self.assertNotIn("secret_jwt", ev_bearer["detail"])
-
-    def test_large_bash_output_threshold_and_schema(self):
-        small = "x" * friction_journal.LARGE_OUTPUT_THRESHOLD
-        self.assertIsNone(friction_journal.large_bash_output(small, "git diff HEAD~1", self.app, source="test"))
-
-        big = "x" * (friction_journal.LARGE_OUTPUT_THRESHOLD + 500)
-        ev = friction_journal.large_bash_output(big, "git diff HEAD~1", self.app, session="sess-2", source="mastack-scan")
-        self.assertIsNotNone(ev)
-        self.assertEqual(list(ev), SCHEMA_FIELDS)
-        self.assertEqual(friction_journal.problems(ev), [])
-        self.assertEqual((ev["package"], ev["kind"], ev["component"], ev["rule"], ev["project"], ev["session"],
-                          ev["source"]),
-                         ("mastack", "note", "git/diff", "large-bash-output", "app", "sess-2", "mastack-scan"))
-        self.assertIn("8500 chars: git diff HEAD~1", ev["detail"])
 
 
 def claude_line(kind: str, content, **extra) -> str:
@@ -347,7 +270,7 @@ class ScanTests(FrictionCase):
             self.assertEqual(item["source"], "mastack-scan")
             self.assertEqual(item["project"], "app")
         # owner-turns.jsonl is still indexed from human turns.
-        turns = [json.loads(l) for l in (self.tmp / "hook-state" / "owner-turns.jsonl").read_text().splitlines() if l]
+        turns = self.turns()
         self.assertTrue(any("Add a collapsible settings panel" in t["text"] for t in turns))
         self.assertTrue(any("Not like that: there is already" in t["text"] for t in turns))
         # Dead carry-over context ("agent", "errors") is not persisted in friction-scan.json.
@@ -365,94 +288,44 @@ class ScanTests(FrictionCase):
         self.run_friction("scan")
         self.assertEqual(sum(1 for e in self.events() if e["kind"] == "type-error"), 2)
 
-    def test_scan_journals_large_bash_output_from_claude_and_codex_and_dedups_against_hook(self):
-        big = "z" * (friction_journal.LARGE_OUTPUT_THRESHOLD + 250)
-        app = str(self.app)
-        # Claude session with one Read (>8K, ignored) and two Bash (>8K, one pre-logged by hook).
-        claude_proj = self.claude / "-home-app"
-        (claude_proj / "s-big.jsonl").write_text("\n".join([
-            claude_line("assistant", [
-                {"type": "tool_use", "id": "r1", "name": "Read", "input": {"file_path": f"{app}/src/panel.tsx"}},
-                {"type": "tool_use", "id": "bash-1", "name": "Bash", "input": {"command": "git diff HEAD~1"}},
-                {"type": "tool_use", "id": "bash-2", "name": "Bash", "input": {"command": "bun run test"}},
-            ], cwd=app),
-            claude_line("user", [
-                {"type": "tool_result", "tool_use_id": "r1", "content": big},
-                {"type": "tool_result", "tool_use_id": "bash-1", "content": big},
-                {"type": "tool_result", "tool_use_id": "bash-2", "content": big},
-            ], cwd=app),
-        ]) + "\n")
-        # Codex session with a large shell output.
-        codex_lines = [
-            {"timestamp": "2026-11-10T12:00:00Z", "type": "session_meta", "payload": {"id": "cx-big", "cwd": app}},
-            {"timestamp": "2026-11-10T12:00:01Z", "type": "response_item", "payload": {
-                "type": "function_call", "call_id": "c1", "name": "exec_command",
-                "arguments": json.dumps({"cmd": "git log -p -n 5"}),
-            }},
-            {"timestamp": "2026-11-10T12:00:02Z", "type": "response_item", "payload": {
-                "type": "function_call_output", "call_id": "c1", "output": big,
-            }},
-        ]
-        (self.codex / "2026" / "11" / "10" / "rollout-cx-big.jsonl").write_text(
-            "\n".join(json.dumps(c) for c in codex_lines) + "\n"
-        )
-        # Pre-seed hook event for s-big git diff HEAD~1 to verify deduplication.
-        hook_ev = friction_journal.large_bash_output(big, "git diff HEAD~1", self.app, session="s-big",
-                                                     source="mastack-hook")
-        friction_journal.append([hook_ev], {"FRICTION_JOURNAL": str(self.journal)})
-
-        self.run_friction("scan")
-        large = [e for e in self.events() if e["rule"] == "large-bash-output"]
-        self.assertEqual(sorted((e["component"], e["session"], e["source"]) for e in large), sorted([
-            ("git/diff", "s-big", "mastack-hook"),
-            ("bun/run", "s-big", "mastack-scan"),
-            ("git/log", "cx-big", "mastack-scan"),
-        ]), json.dumps(large, indent=1))
-        for ev in large:
-            self.assertEqual(friction_journal.problems(ev), [])
-
-    def test_scan_without_friction_json_warns_and_still_records_large_output_and_owner_turns(self):
-        big = "w" * (friction_journal.LARGE_OUTPUT_THRESHOLD + 100)
-        app = str(self.app)
+    def test_scan_without_friction_json_warns_and_still_indexes_owner_turns(self):
         default_claude = self.home / ".claude" / "projects" / "-home-app"
         default_claude.mkdir(parents=True)
         (default_claude / "s-nocfg.jsonl").write_text("\n".join([
-            claude_line("user", "Please run the diff", cwd=app),
-            claude_line("assistant", [{"type": "tool_use", "id": "bash-1", "name": "Bash",
-                                       "input": {"command": "git diff"}}], cwd=app),
-            claude_line("user", [{"type": "tool_result", "tool_use_id": "bash-1", "content": big}], cwd=app),
+            claude_line("user", "Please run the diff", cwd=str(self.app)),
+            claude_line("user", [{"type": "tool_result", "tool_use_id": "bash-1", "content": TSC_OUTPUT}], cwd=str(self.app)),
         ]) + "\n")
         (self.config / "friction.json").unlink()
 
         proc = self.run_friction("scan")
         self.assertIn("warning: no packages", proc.stderr)
-        large = [e for e in self.events() if e["rule"] == "large-bash-output"]
-        self.assertEqual(len(large), 1)
-        self.assertEqual((large[0]["component"], large[0]["package"], large[0]["source"]),
-                         ("git/diff", "mastack", "mastack-scan"))
-        turns = [json.loads(l) for l in (self.tmp / "hook-state" / "owner-turns.jsonl").read_text().splitlines() if l]
-        self.assertEqual(len(turns), 1)
-        self.assertEqual(turns[0]["text"], "Please run the diff")
+        self.assertEqual(self.events(), [])
+        self.assertEqual([t["text"] for t in self.turns()], ["Please run the diff"])
 
-    def test_scan_recovers_claude_persisted_output_size(self):
-        app = str(self.app)
-        claude_proj = self.claude / "-home-app"
-        persisted_placeholder = "<persisted-output>\nOutput too large (33 KB). Full output saved to: /tmp/out.txt\n</persisted-output>"
-        (claude_proj / "s-persisted.jsonl").write_text("\n".join([
-            claude_line("assistant", [
-                {"type": "tool_use", "id": "p1", "name": "Bash", "input": {"command": "git diff HEAD~1"}},
-            ], cwd=app),
-            claude_line("user", [
-                {"type": "tool_result", "tool_use_id": "p1", "content": persisted_placeholder},
-            ], cwd=app, toolUseResult={"persistedOutputSize": 33800}),
-        ]) + "\n")
+    def test_scan_resumes_from_a_state_file_of_the_previous_version(self):
+        transcript = self.claude / "-home-app" / "s1.jsonl"
+        state = self.tmp / "state" / "mastack" / "friction-scan.json"
+        state.parent.mkdir(parents=True)
+        state.write_text(json.dumps({"vendored": {}, "last_scan": "2026-12-01T00:00:00.000Z", "files": {
+            str(transcript): {"offset": transcript.stat().st_size,
+                              "context": {"session": "s1", "pending_bash": {"t9": "bunx tsc"}}}}}))
+        with open(transcript, "a") as handle:
+            handle.write(claude_line("user", "Only this line is new", cwd=str(self.app)) + "\n")
+        self.run_friction("scan", "--quiet")
+        self.assertEqual([t["text"] for t in self.turns() if t["session"] == "s1"], ["Only this line is new"])
+        self.assertEqual(self.events(), [], "type errors before the offset are not read again")
+        self.assertGreater(json.loads(state.read_text())["last_scan"], "2026-12-02")
 
+    def test_agent_messages_are_not_owner_turns_in_any_transcript_format(self):
+        marked = "[T3 Code: the agent in T3 thread \"ab-1\" sent this message, not the user.]\n\nReview the diff"
+        (self.claude / "-home-app" / "s2.jsonl").write_text(claude_line("user", marked, cwd=str(self.app)) + "\n")
+        with open(self.codex / "2026" / "11" / "10" / "rollout-cx-1.jsonl", "a") as handle:
+            handle.write(json.dumps({"timestamp": "2026-11-10T11:01:00Z", "type": "response_item", "payload": {
+                "type": "message", "role": "user", "content": [{"type": "input_text", "text": marked}]}}) + "\n")
         self.run_friction("scan")
-        large = [e for e in self.events() if e["rule"] == "large-bash-output" and e["session"] == "s-persisted"]
-        self.assertEqual(len(large), 1, json.dumps(self.events(), indent=1))
-        self.assertEqual(large[0]["component"], "git/diff")
-        self.assertIn("33800 chars: git diff HEAD~1", large[0]["detail"])
-        self.assertEqual(friction_journal.problems(large[0]), [])
+        texts = [t["text"] for t in self.turns()]
+        self.assertTrue(texts)
+        self.assertEqual([t for t in texts if "Review the diff" in t], [])
 
 
 class InitTests(FrictionCase):
@@ -533,32 +406,10 @@ class InitTests(FrictionCase):
 
 
 class CommandTests(FrictionCase):
-    def test_vendor_subcommand_is_removed(self):
-        proc = self.run_friction("vendor", check=False)
-        self.assertEqual(proc.returncode, 2)
-
-    def test_log_records_a_correction_with_project_and_session(self):
-        self.env["CLAUDE_CODE_SESSION_ID"] = "sess-9"
-        self.run_friction("log", "--package", "@acme/ui-kit", "--component", "Item", "Item clamps its description;",
-                          "full text goes in ItemBody")
-        [item] = self.events()
-        self.assertEqual((item["kind"], item["project"], item["session"], item["source"], item["component"]),
-                         ("owner-correction", "app", "sess-9", "friction-command", "Item"))
-        self.assertEqual(item["detail"], "Item clamps its description; full text goes in ItemBody")
-        self.assertEqual(self.run_friction("log", check=False).returncode, 2, "a correction needs its text")
-
-    def test_log_guesses_the_package_from_an_alias_or_component(self):
-        self.run_friction("log", "use", "`ItemBody`", "for", "full", "text")
-        self.assertEqual(self.events()[0]["package"], "@acme/ui-kit")
-        self.run_friction("log", "the", "spacing", "is", "wrong")
-        self.assertEqual(self.events()[1]["package"], "unknown")
-
-    def test_the_skill_script_logs_through_the_same_command(self):
-        script = ROOT / "skills" / "friction" / "scripts" / "log.py"
-        proc = subprocess.run([sys.executable, str(script), "--session", "sess-2", "UI Kit Sheet has a body slot"],
-                              capture_output=True, text=True, env=self.env, cwd=self.app, timeout=30)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual((self.events()[0]["session"], self.events()[0]["package"]), ("sess-2", "@acme/ui-kit"))
+    def test_removed_commands_are_refused(self):
+        for command in ("vendor", "log", "purge", "health"):
+            with self.subTest(command=command):
+                self.assertEqual(self.run_friction(command, check=False).returncode, 2)
 
     def test_plist_runs_the_daily_scan_in_the_background(self):
         plist = plistlib.loads(self.run_friction("plist").stdout.encode())
@@ -571,59 +422,45 @@ class CommandTests(FrictionCase):
 
 class ReportTests(FrictionCase):
     def _seed_journal(self):
-        events = [
-            friction_journal.event(package="@acme/ui-kit", kind="type-error", project="app", source="mastack-hook",
-                                   ts="2026-11-24T10:00:00.000Z", component="CollapsibleTrigger", rule="TS2322",
-                                   detail="TS2322: bad prop"),
-            friction_journal.event(package="@acme/ui-kit", kind="type-error", project="app", source="mastack-hook",
-                                   ts="2026-11-24T10:01:00.000Z", component="CollapsibleTrigger", rule="TS2322",
-                                   detail="TS2322: bad prop 2"),
-            friction_journal.event(package="@acme/ui-kit", kind="owner-correction", project="app", source="mastack-scan",
-                                   ts="2026-11-20T09:00:00.000Z", component="ItemBody", detail="use ItemBody"),
-        ]
-        for i in range(5):
-            events.append(friction_journal.event(package="mastack", kind="note", project="app", source="mastack-hook",
-                                                 ts=f"2026-11-24T11:0{i}:00.000Z", component="sed",
-                                                 rule="large-bash-output", detail="9000 chars: sed"))
-        for i in range(3):
-            events.append(friction_journal.event(package="mastack", kind="note", project="app", source="mastack-hook",
-                                                 ts=f"2026-11-24T12:0{i}:00.000Z", component="git/diff",
-                                                 rule="large-bash-output", detail="9500 chars: git diff"))
-        friction_journal.append(events, {"FRICTION_JOURNAL": str(self.journal)})
+        """Three events that count among kinds only older versions and other tools wrote."""
+        def line(kind, ts, package="@acme/ui-kit", **fields):
+            return friction_journal.event(package=package, kind=kind, project="app", source="test", ts=ts, **fields)
+        friction_journal.append([
+            line("type-error", "2026-11-24T10:00:00.000Z", component="CollapsibleTrigger", rule="TS2322"),
+            line("type-error", "2026-11-24T10:01:00.000Z", component="CollapsibleTrigger", rule="TS2322"),
+            line("lint-finding", "2026-11-20T09:00:00.000Z", rule="ui-kit/no-raw-button"),
+            line("note", "2026-11-24T11:00:00.000Z", package="mastack", component="sed", rule="large-bash-output"),
+            line("owner-correction", "2026-11-24T11:00:00.000Z", component="ItemBody"),
+            line("misuse", "2026-11-24T11:00:00.000Z"),
+            line("vendored-patch", "2026-11-24T11:00:00.000Z"),
+            line("review-finding", "2026-11-24T11:00:00.000Z"),
+        ], {"FRICTION_JOURNAL": str(self.journal)})
+        with open(self.journal, "ab") as handle:
+            handle.write(b'corrupt-\xff\xfe-line\n[1, 2]\n{"v": 2, "kind": "type-error"}\n{"v": 1, "kind": ["odd"]}\n')
 
-    def test_report_separates_large_bash_output_noise_by_default(self):
+    def test_report_ranks_both_kinds_and_ignores_the_rest_of_an_old_journal(self):
         self._seed_journal()
+        data = json.loads(self.run_friction("report", "--json").stdout)
+        self.assertEqual((data["total"], data["total_groups"], data["truncated_groups"]), (3, 2, 0))
+        self.assertEqual(data["ranking"], [
+            {"count": 2, "package": "@acme/ui-kit", "kind": "type-error", "component": "CollapsibleTrigger", "rule": "TS2322"},
+            {"count": 1, "package": "@acme/ui-kit", "kind": "lint-finding", "component": "-", "rule": "ui-kit/no-raw-button"},
+        ])
         out = self.run_friction("report").stdout
-        self.assertIn("friction report: 3 events (11 total, 8 tool noise excluded)", out)
-        # Main ranking contains package friction and not large-bash-output rows.
-        ranking_part, _, noise_part = out.partition("Tool noise")
-        self.assertIn("CollapsibleTrigger", ranking_part)
-        self.assertIn("ItemBody", ranking_part)
-        self.assertNotIn("large-bash-output", ranking_part)
-        self.assertIn("large-bash-output: 8 events (sed 5, git/diff 3)", noise_part)
-        self.assertIn("--include-tool-noise", noise_part)
-
-    def test_report_include_tool_noise_ranks_large_bash_output_inline(self):
-        self._seed_journal()
-        out = self.run_friction("report", "--include-tool-noise").stdout
-        self.assertIn("friction report: 11 events", out)
-        self.assertNotIn("Tool noise", out)
-        self.assertIn("large-bash-output", out)
-        # sed (5) outranks CollapsibleTrigger (2) when included inline.
-        self.assertLess(out.index("sed"), out.index("CollapsibleTrigger"))
+        self.assertIn("friction report: 3 events", out)
+        self.assertIn("ui-kit/no-raw-button", out)
+        self.assertNotIn("large-bash-output", out)
 
     def test_report_filters_by_package_since_limit_and_json(self):
         self._seed_journal()
         data = json.loads(self.run_friction("report", "--since", "2026-11-24", "--package", "@acme/ui-kit", "--json").stdout)
-        self.assertEqual((data["total"], data["included"], data["excluded_tool_noise"]), (2, 2, 0))
-        self.assertEqual(len(data["ranking"]), 1)
-        self.assertEqual((data["ranking"][0]["component"], data["ranking"][0]["count"]), ("CollapsibleTrigger", 2))
+        self.assertEqual(data["total"], 2)
+        self.assertEqual([(r["component"], r["count"]) for r in data["ranking"]], [("CollapsibleTrigger", 2)])
+        self.assertEqual(json.loads(self.run_friction("report", "--package", "@acme/other", "--json").stdout)["total"], 0)
 
         limited = json.loads(self.run_friction("report", "--limit", "1", "--json").stdout)
         self.assertEqual(len(limited["ranking"]), 1)
         self.assertEqual((limited["total_groups"], limited["truncated_groups"]), (2, 1))
-        self.assertEqual(limited["excluded_tool_noise"], 8)
-        self.assertEqual(limited["tool_noise"][0]["rule"], "large-bash-output")
         self.assertIn("... 1 more", self.run_friction("report", "--limit", "1").stdout)
 
     def test_report_validates_since_and_limit_and_tolerates_non_string_fields(self):
@@ -638,25 +475,13 @@ class ReportTests(FrictionCase):
 
         # Relative <N>d is accepted.
         rel = self.run_friction("report", "--since", "3650d", "--json")
-        self.assertEqual(json.loads(rel.stdout)["total"], 11)
+        self.assertEqual(json.loads(rel.stdout)["total"], 3)
 
         # Malformed non-string fields in the journal must not crash report.
         with open(self.journal, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"v": 1, "ts": 12345, "package": ["bad"], "kind": "note",
+            handle.write(json.dumps({"v": 1, "ts": 12345, "package": ["bad"], "kind": "type-error",
                                      "component": 99, "rule": {"nested": True}}) + "\n")
-        out = self.run_friction("report", "--json")
-        data = json.loads(out.stdout)
-        self.assertGreaterEqual(data["included"], 4)
-
-    def test_report_handles_noise_only_journal(self):
-        friction_journal.append([
-            friction_journal.event(package="mastack", kind="note", project="app", source="mastack-hook",
-                                   ts="2026-11-24T11:00:00.000Z", component="cat", rule="large-bash-output",
-                                   detail="10000 chars: cat"),
-        ], {"FRICTION_JOURNAL": str(self.journal)})
-        out = self.run_friction("report").stdout
-        self.assertIn("(no package friction events)", out)
-        self.assertIn("large-bash-output: 1 events (cat 1)", out)
+        self.assertEqual(json.loads(self.run_friction("report", "--json").stdout)["total"], 4)
 
     def test_report_health_reports_ok_and_flags_missing_config_missing_types_and_stale_scan(self):
         from datetime import datetime, timedelta, timezone
@@ -666,6 +491,10 @@ class ReportTests(FrictionCase):
         state_file.write_text(json.dumps({"last_scan": fresh_ts}))
         kit_repo = self.home / "ui-kit"
         (kit_repo / ".git").mkdir(parents=True)
+        self._seed_journal()
+        turns_file = self.tmp / "hook-state" / "owner-turns.jsonl"
+        turns_file.parent.mkdir(exist_ok=True)
+        turns_file.write_text(json.dumps({"ts": fresh_ts, "project": "app", "session": "s", "text": "ok"}) + "\n")
         (self.config / "friction.json").write_text(json.dumps({
             "scopes": ["@acme/"],
             "packages": {"@acme/ui-kit": {"repo": str(kit_repo), "aliases": ["UI Kit"],
@@ -681,17 +510,36 @@ class ReportTests(FrictionCase):
             "missing_types": [],
             "missing_repos": [],
             "unset_repos": [],
-            "self_referential_packages": [],
-            "unattributable_events": {},
+            "missing_sources": [],
             "last_scan": fresh_ts,
+            "events": 3,
+            "owner_turns": 1,
         })
-        self.assertNotIn("Health warnings:", self.run_friction("report").stdout)
+        healthy = self.run_friction("report").stdout
+        self.assertNotIn("Health warnings:", healthy)
+        self.assertIn("Health: ok", healthy)
+
+        # Zero data is a warning, not a clean result.
+        self.journal.rename(self.journal.with_suffix(".aside"))
+        turns_file.unlink()
+        zero = json.loads(self.run_friction("report", "--json").stdout)["health"]
+        self.assertEqual((zero["ok"], zero["events"], zero["owner_turns"], len(zero["warnings"])), (False, 0, 0, 2))
+        self.journal.with_suffix(".aside").rename(self.journal)
+        turns_file.write_text(json.dumps({"ts": fresh_ts, "text": "ok"}) + "\n")
 
         # Malformed friction.json names `--force` rather than claiming empty config.
         (self.config / "friction.json").write_text("{bad json")
         malformed_data = json.loads(self.run_friction("report", "--json").stdout)
         self.assertFalse(malformed_data["health"]["ok"])
         self.assertTrue(any("malformed" in w and "--force" in w for w in malformed_data["health"]["warnings"]))
+
+        # Configured directories that are gone
+        gone = {"repo": str(self.home / "gone"), "types": []}
+        (self.config / "friction.json").write_text(json.dumps({"packages": {"@acme/ui-kit": gone},
+                                                               "sources": {"t3": str(self.tmp / "no-t3")}}))
+        paths = json.loads(self.run_friction("report", "--json").stdout)["health"]
+        self.assertEqual((paths["missing_repos"], paths["missing_sources"], len(paths["warnings"])),
+                         ([str(self.home / "gone")], [str(self.tmp / "no-t3")], 2))
 
         # Missing `repo`, missing .d.ts, and stale (>7d) last_scan
         missing_dts = str(self.tmp / "gone.d.ts")
@@ -745,6 +593,66 @@ class ReportTests(FrictionCase):
 
         res_short = self.run_friction("scan", "-q")
         self.assertEqual(res_short.stdout, "")
+
+
+class TurnsTests(FrictionCase):
+    def setUp(self):
+        super().setUp()
+        self.index = self.tmp / "configured-state" / "owner-turns.jsonl"
+        self.index.parent.mkdir()
+        del self.env["MASTACK_HOOK_STATE"]  # the machine setting decides, as in real use
+        (self.config / "hooks.json").write_text(json.dumps({"state_dir": str(self.index.parent)}))
+
+    def write(self, *rows):
+        self.index.write_text("".join(json.dumps(dict(zip(("ts", "project", "session", "text"), row)), ensure_ascii=False)
+                                      + "\n" for row in rows))
+
+    def found(self, *args) -> dict:
+        return json.loads(self.run_friction("turns", "--json", *args).stdout)
+
+    def test_turns_reads_the_configured_index_newest_first_with_all_filters(self):
+        self.write(("2026-11-10T10:00:00Z", "app", "11111111-aaaa", "Шрифт сделай крупнее"),
+                   ("2026-12-01T10:00:00Z", "kit", "22222222-bbbb", "оставь\nшрифт как есть"),
+                   ("2026-11-20T10:00:00.000Z", "app", "33333333-cccc", "Use the Button"))
+        lines = self.run_friction("turns").stdout.splitlines()
+        self.assertEqual(lines, ["2026-12-01  kit  22222222  оставь шрифт как есть",
+                                 "2026-11-20  app  33333333  Use the Button",
+                                 "2026-11-10  app  11111111  Шрифт сделай крупнее"])
+        self.assertEqual([t["project"] for t in self.found("--grep", "ШРИФТ")["turns"]], ["kit", "app"])
+        self.assertEqual([t["text"] for t in self.found("--project", "app", "--grep", "button|шрифт")["turns"]],
+                         ["Use the Button", "Шрифт сделай крупнее"])
+        self.assertEqual([t["project"] for t in self.found("--since", "2026-11-21")["turns"]], ["kit"])
+        limited = self.found("--limit", "1")
+        self.assertEqual((limited["matched"], [t["project"] for t in limited["turns"]]), (3, ["kit"]))
+        self.assertIn("2 more", self.run_friction("turns", "--limit", "1").stdout)
+        self.write(*[(f"2026-11-10T10:00:{n}Z", "app", "s", str(n)) for n in range(10, 35)])
+        self.assertEqual(len(self.found()["turns"]), 20)
+
+    def test_a_missing_index_no_match_and_a_bad_argument_are_three_different_answers(self):
+        missing = self.run_friction("turns", "--grep", "x", check=False)
+        self.assertEqual((missing.returncode, missing.stdout), (1, ""))
+        self.assertIn(str(self.index), missing.stderr)
+
+        self.write(("2026-11-10T10:00:00Z", "app", "s1", "one"), ("2026-11-11T10:00:00Z", "kit", "s2", "two"))
+        none = self.run_friction("turns", "--project", "app", "--grep", "zzz")
+        self.assertIn("no matches: searched 1 of 2 owner turns", none.stdout)
+
+        for args in (("--grep", "("), ("--since", "yesterday"), ("--limit", "0")):
+            with self.subTest(args=args):
+                bad = self.run_friction("turns", *args, check=False)
+                self.assertEqual((bad.returncode, bad.stdout), (2, ""))
+                self.assertIn(args[0], bad.stderr)
+                self.assertNotIn("Traceback", bad.stderr)
+
+    def test_messages_from_agents_already_in_the_index_are_left_out(self):
+        self.write(("2026-11-10T10:00:00Z", "app", "s1", "[T3 Code: the agent in T3 thread \"a\" sent this message, not the user.]\n\nGo"),
+                   ("2026-11-10T10:00:01Z", "app", "s1", "[T3 Code: scheduled task \"b\" sent this prompt, not the user typing in this chat.]\nGo"),
+                   ("2026-11-10T10:00:02Z", "app", "s1", "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\nGo"),
+                   ("2026-11-10T10:00:03Z", "app", "s1", "Delegated task node:delegated-task:x [completed]: Go"),
+                   ("2026-11-10T10:00:04Z", "app", "s1", "Go: agents wrote \"not the user\" above"))
+        result = self.found("--grep", "go")
+        self.assertEqual(result["indexed"], 1)
+        self.assertEqual([t["ts"] for t in result["turns"]], ["2026-11-10T10:00:04Z"])
 
 
 class DeletedWorktreeOwnRepoTests(FrictionCase):
@@ -863,149 +771,6 @@ class DeletedWorktreeOwnRepoTests(FrictionCase):
         found = friction_journal.type_errors(self.gk_ts, ambig_wt, ambig_cfg, source="test")
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0]["project"], "gk-42-bar.scratch")
-
-
-class HealthAndPurgeTests(FrictionCase):
-    def setUp(self):
-        super().setUp()
-        from datetime import datetime, timezone
-        self.gk_repo = self.home / "grid-kit"
-        (self.gk_repo / ".git").mkdir(parents=True)
-        self.uk_repo = self.home / "ui-kit"
-        (self.uk_repo / ".git").mkdir(parents=True)
-        state_file = self.tmp / "state" / "mastack" / "friction-scan.json"
-        state_file.parent.mkdir(parents=True, exist_ok=True)
-        self.fresh_ts = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-        state_file.write_text(json.dumps({"last_scan": self.fresh_ts}))
-
-    def test_health_warns_on_unset_repo_and_100_percent_self_referential_events(self):
-        # 1. Missing `repo` key triggers actionable warning in `friction health`.
-        (self.config / "friction.json").write_text(json.dumps({
-            "scopes": ["@acme/"],
-            "packages": {"@acme/grid-kit": {"aliases": ["Grid Kit"]}},
-        }))
-        res = self.run_friction("health", "--json")
-        health = json.loads(res.stdout)
-        self.assertFalse(health["ok"])
-        self.assertEqual(health["unset_repos"], ["@acme/grid-kit"])
-        self.assertTrue(any("no `repo` key" in w and "@acme/grid-kit" in w for w in health["warnings"]))
-        text_out = self.run_friction("health").stdout
-        self.assertIn("friction health:", text_out)
-        self.assertIn("no `repo` key", text_out)
-
-        # 2. Setting `repo` clears `unset_repos`; 100% attributable self-referential events triggers warning
-        #    even when `project="unknown"` events are also present.
-        (self.config / "friction.json").write_text(json.dumps({
-            "scopes": ["@acme/"],
-            "packages": {"@acme/grid-kit": {"repo": str(self.gk_repo), "aliases": ["Grid Kit"]}},
-        }))
-        friction_journal.append([
-            friction_journal.event(package="@acme/grid-kit", kind="type-error",
-                                   project="gk-42-bar.scratch", source="mastack-scan",
-                                   ts=self.fresh_ts, rule="TS2305", detail="stale 1"),
-            friction_journal.event(package="@acme/grid-kit", kind="type-error",
-                                   project="grid-kit", source="mastack-scan",
-                                   ts=self.fresh_ts, rule="TS2305", detail="stale 2"),
-            friction_journal.event(package="@acme/grid-kit", kind="type-error",
-                                   project="unknown", source="mastack-scan",
-                                   ts=self.fresh_ts, rule="TS2305", detail="unknown proj"),
-        ], {"FRICTION_JOURNAL": str(self.journal)})
-        health2 = json.loads(self.run_friction("health", "--json").stdout)
-        self.assertFalse(health2["ok"])
-        self.assertEqual(health2["unset_repos"], [])
-        self.assertEqual(health2["self_referential_packages"], ["@acme/grid-kit"])
-        self.assertEqual(health2["unattributable_events"], {"@acme/grid-kit": 1})
-        self.assertTrue(any("100% of attributable events for @acme/grid-kit" in w for w in health2["warnings"]))
-
-        # 3. Adding a real consumer event clears the 100% self-referential warning.
-        friction_journal.append([
-            friction_journal.event(package="@acme/grid-kit", kind="type-error",
-                                   project="consumer-app", source="mastack-hook",
-                                   ts=self.fresh_ts, rule="TS2305", detail="real consumer"),
-        ], {"FRICTION_JOURNAL": str(self.journal)})
-        health3 = json.loads(self.run_friction("health", "--json").stdout)
-        self.assertTrue(health3["ok"])
-        self.assertEqual(health3["self_referential_packages"], [])
-
-    def test_purge_removes_self_referential_events_preserves_similar_prefix_and_backs_up(self):
-        (self.config / "friction.json").write_text(json.dumps({
-            "scopes": ["@acme/"],
-            "packages": {
-                "@acme/grid-kit": {"repo": str(self.gk_repo), "aliases": ["Grid Kit"]},
-                "@acme/ui-kit": {"repo": str(self.uk_repo), "aliases": ["UI Kit"]},
-            },
-        }))
-        friction_journal.append([
-            friction_journal.event(package="@acme/grid-kit", kind="type-error",
-                                   project="gk-42-bar.scratch", source="mastack-scan",
-                                   ts=self.fresh_ts, rule="TS2305", detail="stale scratch"),
-            friction_journal.event(package="@acme/grid-kit", kind="type-error",
-                                   project="gk1b-layout-checkout-12345", source="mastack-scan",
-                                   ts=self.fresh_ts, rule="TS2305", detail="stale checkout"),
-            friction_journal.event(package="@acme/grid-kit", kind="type-error",
-                                   project="unknown", source="mastack-scan",
-                                   ts=self.fresh_ts, rule="TS2305", detail="unknown proj"),
-            friction_journal.event(package="@acme/ui-kit", kind="type-error",
-                                   project="ui-kit-docs", source="mastack-hook",
-                                   ts=self.fresh_ts, rule="TS2305", detail="live docs consumer"),
-            friction_journal.event(package="@acme/ui-kit", kind="type-error",
-                                   project="uk-dashboard", source="mastack-hook",
-                                   ts=self.fresh_ts, rule="TS2305", detail="live dashboard consumer"),
-            friction_journal.event(package="mastack", kind="note",
-                                   project="unknown", source="mastack-hook",
-                                   ts=self.fresh_ts, component="git/diff", rule="large-bash-output",
-                                   detail="10000 chars: git diff"),
-        ], {"FRICTION_JOURNAL": str(self.journal)})
-        # Append a non-UTF-8 raw line to prove purge preserves kept bytes verbatim.
-        raw_non_utf8 = b"corrupt-\xff\xfe-line\n"
-        with open(self.journal, "ab") as handle:
-            handle.write(raw_non_utf8)
-        original_bytes = self.journal.read_bytes()
-
-        # Dry run reports removal without touching the journal or creating a backup.
-        dry = self.run_friction("purge", "--dry-run").stdout
-        self.assertIn("would remove 2 event(s)", dry)
-        self.assertEqual(self.journal.read_bytes(), original_bytes)
-        self.assertEqual(list(self.journal.parent.glob(f"{self.journal.name}.bak-*")), [])
-
-        # Default purge removes only provably self-referential events, keeps similar-prefix consumers
-        # and raw non-UTF-8 bytes, and writes a 0o600 backup first.
-        out = self.run_friction("purge").stdout
-        self.assertIn("removed 2 event(s), kept 5", out)
-        self.assertEqual(self.journal.stat().st_mode & 0o777, 0o600)
-        backups = list(self.journal.parent.glob(f"{self.journal.name}.bak-*"))
-        self.assertEqual(len(backups), 1)
-        self.assertEqual(backups[0].stat().st_mode & 0o777, 0o600)
-        self.assertEqual(backups[0].read_bytes(), original_bytes)
-        self.assertIn(raw_non_utf8, self.journal.read_bytes())
-
-        def valid_events() -> list[dict]:
-            out_events = []
-            for raw_line in self.journal.read_bytes().split(b"\n"):
-                if not raw_line:
-                    continue
-                try:
-                    out_events.append(json.loads(raw_line.decode("utf-8")))
-                except (UnicodeDecodeError, ValueError):
-                    continue
-            return out_events
-
-        kept = valid_events()
-        self.assertEqual([(e["package"], e["project"]) for e in kept], [
-            ("@acme/grid-kit", "unknown"),
-            ("@acme/ui-kit", "ui-kit-docs"),
-            ("@acme/ui-kit", "uk-dashboard"),
-            ("mastack", "unknown"),
-        ])
-
-        # --include-unknown also purges `project="unknown"` events for configured packages, keeping tool noise.
-        out2 = self.run_friction("purge", "--include-unknown").stdout
-        self.assertIn("removed 1 event(s), kept 4", out2)
-        self.assertEqual([(e["package"], e["project"]) for e in valid_events()], [
-            ("@acme/ui-kit", "ui-kit-docs"),
-            ("@acme/ui-kit", "uk-dashboard"),
-            ("mastack", "unknown"),
-        ])
 
 
 LINT_RATCHET_OUTPUT = """

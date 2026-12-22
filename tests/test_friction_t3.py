@@ -261,209 +261,76 @@ class FrictionT3Tests(unittest.TestCase):
                 ("type-error", "CollapsibleTrigger", "compact-app", "conv-compact-9"),
             ]), json.dumps(events, indent=1))
 
-    def test_t3_batched_planner_response_pairs_large_run_command_output_and_ignores_read_file(self):
-        with tempfile.TemporaryDirectory(prefix="mastack-t3-large-") as tmp:
-            base = pathlib.Path(tmp)
-            cfg = base / "config"
-            state = base / "state"
-            journal = base / "journal" / "events.jsonl"
-            app = base / "repos" / "batch-app"
-            (app / ".git").mkdir(parents=True)
-            (app / "src").mkdir()
-            panel = app / "src" / "panel.tsx"
-            panel.write_text("export const x = 1;\n")
-            logs_dir = (
-                base / "t3" / "antigravity" / "hash-03" / "antigravity-acp"
-                / "brain" / "conv-batch-7" / ".system_generated" / "logs"
-            )
-            cfg.mkdir()
-            logs_dir.mkdir(parents=True)
-            (cfg / "friction.json").write_text(json.dumps({
-                "sources": {
-                    "claude": str(base / "empty-claude"),
-                    "codex": str(base / "empty-codex"),
-                    "t3": str(base / "t3"),
-                },
-            }))
+    def _session(self, name: str) -> tuple[pathlib.Path, pathlib.Path, dict[str, str]]:
+        """A scratch repository, transcript path and environment with `@acme/ui` configured."""
+        tmp = tempfile.TemporaryDirectory(prefix="mastack-t3-")
+        self.addCleanup(tmp.cleanup)
+        base = pathlib.Path(tmp.name)
+        app = base / "repos" / f"{name}-app"
+        (app / ".git").mkdir(parents=True)
+        logs = base / "t3" / "antigravity" / "hash" / "antigravity-acp" / "brain" / name / ".system_generated" / "logs"
+        logs.mkdir(parents=True)
+        (base / "config").mkdir()
+        (base / "config" / "friction.json").write_text(json.dumps({
+            "scopes": ["@acme/"],
+            "sources": {"claude": str(base / "none"), "codex": str(base / "none"), "t3": str(base / "t3")},
+        }))
+        return app, logs / "transcript.jsonl", _t3_env(base / "config", base / "state", base / "journal.jsonl")
 
-            big_file = "Showing lines 1-500 of 500\n" + ("a" * 9_000)
-            big_diff = "Created At: 2026-11-28T10:00:01Z\nCommand exited with code 0.\n\nCommand output:\n" + ("d" * 8_500)
-            big_verify = "Created At: 2026-11-28T10:00:02Z\nCommand exited with code 0.\n\nCommand output:\n" + ("v" * 9_000)
-            lines = [
-                {
-                    "step_index": 0, "type": "USER_INPUT", "source": "USER_EXPLICIT",
-                    "created_at": "2026-11-28T10:00:00Z",
-                    "content": "<USER_REQUEST>\nCheck the diff and run verify\n</USER_REQUEST>",
-                },
-                {
-                    "step_index": 1, "type": "PLANNER_RESPONSE", "source": "MODEL",
-                    "created_at": "2026-11-28T10:00:01Z",
-                    "tool_calls": [
-                        {"name": "read_file", "args": {"Path": json.dumps(str(panel))}},
-                        {"name": "run_command", "args": {"CommandLine": json.dumps("git diff HEAD~1")}},
-                        {"name": "run_command", "args": {"CommandLine": json.dumps("bun run verify")}},
-                    ],
-                },
-                {"step_index": 2, "type": "GENERIC", "source": "MODEL",
-                 "created_at": "2026-11-28T10:00:02Z", "content": big_file},
-                {"step_index": 3, "type": "GENERIC", "source": "MODEL",
-                 "created_at": "2026-11-28T10:00:03Z", "content": big_diff},
-                {"step_index": 4, "type": "GENERIC", "source": "MODEL",
-                 "created_at": "2026-11-28T10:00:04Z", "content": big_verify},
-            ]
-            (logs_dir / "transcript.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+    def _scan(self, env: dict[str, str]) -> list[tuple[str, str, str]]:
+        """Scan, then the (component, project, session) of every journaled event."""
+        proc = subprocess.run([sys.executable, str(ROOT / "bin/friction"), "scan"], env=env, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        journal = pathlib.Path(env["FRICTION_JOURNAL"])
+        events = [json.loads(line) for line in journal.read_text().splitlines()] if journal.exists() else []
+        return [(e["component"], e["project"], e["session"]) for e in events]
 
-            env = _t3_env(cfg, state, journal)
-            proc = subprocess.run([sys.executable, str(ROOT / "bin/friction"), "scan"],
-                                  env=env, capture_output=True, text=True)
-            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-            self.assertIn("warning: no packages", proc.stderr)
+    @staticmethod
+    def _missing(member: str) -> str:
+        return f"src/a.ts(1,1): error TS2305: Module '\"@acme/ui\"' has no exported member '{member}'.\n"
 
-            events = [json.loads(line) for line in journal.read_text().splitlines() if line]
-            self.assertEqual(
-                [(e["kind"], e["package"], e["rule"], e["component"], e["project"], e["session"], e["source"])
-                 for e in events],
-                [
-                    ("note", "mastack", "large-bash-output", "git/diff", "batch-app", "conv-batch-7", "mastack-scan"),
-                    ("note", "mastack", "large-bash-output", "bun/run", "batch-app", "conv-batch-7", "mastack-scan"),
-                ],
-                json.dumps(events, indent=1),
-            )
-            turns = [json.loads(line) for line in (state / "owner-turns.jsonl").read_text().splitlines() if line]
-            self.assertEqual(len(turns), 1)
-            self.assertEqual(turns[0]["project"], "batch-app")
+    @staticmethod
+    def _step(kind: str, **fields) -> str:
+        source = "USER_EXPLICIT" if kind == "USER_INPUT" else "MODEL"
+        return json.dumps({"type": kind, "source": source, "created_at": "2026-11-28T10:00:00Z", **fields}) + "\n"
 
-    def test_t3_batched_read_file_containing_command_markers_is_ignored_and_preserves_pairing(self):
-        with tempfile.TemporaryDirectory(prefix="mastack-t3-pos-") as tmp:
-            base = pathlib.Path(tmp)
-            cfg = base / "config"
-            state = base / "state"
-            journal = base / "journal" / "events.jsonl"
-            app = base / "repos" / "pos-app"
-            (app / ".git").mkdir(parents=True)
-            fixture_file = app / "test_fixture.py"
-            fixture_file.write_text('SAMPLE = "Command exited with code 0."\n')
-            logs_dir = (
-                base / "t3" / "antigravity" / "hash-04" / "antigravity-acp"
-                / "brain" / "conv-pos-1" / ".system_generated" / "logs"
-            )
-            cfg.mkdir()
-            logs_dir.mkdir(parents=True)
-            (cfg / "friction.json").write_text(json.dumps({
-                "sources": {
-                    "claude": str(base / "empty-claude"),
-                    "codex": str(base / "empty-codex"),
-                    "t3": str(base / "t3"),
-                },
-            }))
+    @staticmethod
+    def _run(command: str) -> dict:
+        return {"name": "run_command", "args": {"CommandLine": json.dumps(command)}}
 
-            # read_file output intentionally contains "Command exited with code 0." and exceeds 8K chars.
-            tricky_read = "1: SAMPLE = 'Command exited with code 0.\\nCommand output:'\n" + ("f" * 9_000)
-            real_cmd_out = "Command exited with code 0.\n\nCommand output:\n" + ("r" * 8_500)
-            lines = [
-                {
-                    "step_index": 0, "type": "PLANNER_RESPONSE", "source": "MODEL",
-                    "created_at": "2026-11-28T11:00:00Z",
-                    "tool_calls": [
-                        {"name": "read_file", "args": {"Path": json.dumps(str(fixture_file))}},
-                        {"name": "run_command", "args": {"CommandLine": json.dumps("bun run verify")}},
-                    ],
-                },
-                {"step_index": 1, "type": "GENERIC", "source": "MODEL",
-                 "created_at": "2026-11-28T11:00:01Z", "content": tricky_read},
-                {"step_index": 2, "type": "GENERIC", "source": "MODEL",
-                 "created_at": "2026-11-28T11:00:02Z", "content": real_cmd_out},
-            ]
-            (logs_dir / "transcript.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+    def test_t3_batched_calls_pair_with_outputs_in_order_and_file_reads_never_count(self):
+        app, transcript, env = self._session("batch")
+        read = {"name": "read_file", "args": {"Path": json.dumps(str(app / "fixture.txt"))}}
+        transcript.write_text("".join([
+            self._step("PLANNER_RESPONSE", tool_calls=[read, self._run("bunx tsc -p a"), self._run("bunx tsc -p b")]),
+            # The file being read quotes both an error and what marks a command's output.
+            self._step("GENERIC", content="Command exited with code 2.\nCommand output:\n" + self._missing("Quoted")),
+            self._step("GENERIC", content="Command exited with code 2.\n\nCommand output:\n" + self._missing("First")),
+            self._step("GENERIC", content=self._missing("Second")),
+            self._step("GENERIC", content=self._missing("NobodyAsked")),
+        ]))
+        self.assertEqual(self._scan(env), [("First", "batch-app", "batch"), ("Second", "batch-app", "batch")])
 
-            env = _t3_env(cfg, state, journal)
-            proc = subprocess.run([sys.executable, str(ROOT / "bin/friction"), "scan"],
-                                  env=env, capture_output=True, text=True)
-            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+    def test_t3_outputs_pair_with_calls_read_by_an_earlier_scan(self):
+        app, transcript, env = self._session("later")
+        transcript.write_text(
+            self._step("USER_INPUT", content=f"<USER_REQUEST>\nCommand Working Directory: {app}\nCheck types\n</USER_REQUEST>")
+            + self._step("PLANNER_RESPONSE", tool_calls=[{"name": "read_file", "args": {}}, self._run("tsc"), self._run("tsc")]))
+        self.assertEqual(self._scan(env), [], "no outputs yet on first scan")
+        with open(transcript, "a", encoding="utf-8") as handle:
+            handle.write(self._step("GENERIC", content=self._missing("Quoted")) + self._step("GENERIC", content=self._missing("First")))
+        self.assertEqual(self._scan(env), [("First", "later-app", "later")])
 
-            events = [json.loads(line) for line in journal.read_text().splitlines() if line]
-            self.assertEqual(
-                [(e["rule"], e["component"], e["project"], e["session"]) for e in events],
-                [("large-bash-output", "bun/run", "pos-app", "conv-pos-1")],
-                json.dumps(events, indent=1),
-            )
-
-    def test_t3_truncated_output_sizing_and_incremental_command_pairing(self):
-        with tempfile.TemporaryDirectory(prefix="mastack-t3-trunc-") as tmp:
-            base = pathlib.Path(tmp)
-            cfg = base / "config"
-            state = base / "state"
-            journal = base / "journal" / "events.jsonl"
-            app = base / "repos" / "trunc-app"
-            (app / ".git").mkdir(parents=True)
-            logs_dir = (
-                base / "t3" / "antigravity" / "hash-05" / "antigravity-acp"
-                / "brain" / "conv-trunc-1" / ".system_generated" / "logs"
-            )
-            cfg.mkdir()
-            logs_dir.mkdir(parents=True)
-            (cfg / "friction.json").write_text(json.dumps({
-                "sources": {
-                    "claude": str(base / "empty-claude"),
-                    "codex": str(base / "empty-codex"),
-                    "t3": str(base / "t3"),
-                },
-            }))
-            transcript = logs_dir / "transcript.jsonl"
-            # Scan 1: PLANNER_RESPONSE arrives before its GENERIC output (mid-turn scan).
-            step0 = {
-                "step_index": 0, "type": "USER_INPUT", "source": "USER_EXPLICIT",
-                "created_at": "2026-11-28T12:00:00Z",
-                "content": f"<USER_REQUEST>\nCommand Working Directory: {app}\nCheck git diff\n</USER_REQUEST>",
-            }
-            step1 = {
-                "step_index": 1, "type": "PLANNER_RESPONSE", "source": "MODEL",
-                "created_at": "2026-11-28T12:00:01Z",
-                "tool_calls": [
-                    {"name": "run_command", "args": {"CommandLine": json.dumps("git diff HEAD~1")}},
-                    {"name": "run_command", "args": {"CommandLine": json.dumps("bun run test")}},
-                ],
-            }
-            transcript.write_text("\n".join(json.dumps(x) for x in [step0, step1]) + "\n")
-
-            env = _t3_env(cfg, state, journal)
-            p1 = subprocess.run([sys.executable, str(ROOT / "bin/friction"), "scan"],
-                                env=env, capture_output=True, text=True)
-            self.assertEqual(p1.returncode, 0, p1.stdout + p1.stderr)
-            self.assertFalse(journal.exists(), "no outputs yet on first scan")
-
-            # Scan 2: GENERIC outputs arrive with compact <truncated ...> markers (<8K literal chars).
-            step2 = {
-                "step_index": 2, "type": "GENERIC", "source": "MODEL",
-                "created_at": "2026-11-28T12:00:02Z",
-                "content": "Command exited with code 0.\nCommand output:\nshort prefix\n<truncated 30184 of 39968 bytes>\n",
-            }
-            step3 = {
-                "step_index": 3, "type": "GENERIC", "source": "MODEL",
-                "created_at": "2026-11-28T12:00:03Z",
-                "content": "Command exited with code 0.\nCommand output:\nshort prefix\n<truncated 12345 bytes>\n",
-            }
-            with open(transcript, "a", encoding="utf-8") as handle:
-                handle.write("\n".join(json.dumps(x) for x in [step2, step3]) + "\n")
-
-            p2 = subprocess.run([sys.executable, str(ROOT / "bin/friction"), "scan"],
-                                env=env, capture_output=True, text=True)
-            self.assertEqual(p2.returncode, 0, p2.stdout + p2.stderr)
-
-            events = [json.loads(line) for line in journal.read_text().splitlines() if line]
-            self.assertEqual(
-                [(e["rule"], e["component"], e["project"], e["session"]) for e in events],
-                [
-                    ("large-bash-output", "git/diff", "trunc-app", "conv-trunc-1"),
-                    ("large-bash-output", "bun/run", "trunc-app", "conv-trunc-1"),
-                ],
-                json.dumps(events, indent=1),
-            )
-            self.assertIn("39968 chars: git diff HEAD~1", events[0]["detail"])
-            self.assertIn("bun run test", events[1]["detail"])
-            # Second event recovered >12345 chars from <truncated 12345 bytes>.
-            reported_chars = int(events[1]["detail"].split(" chars:", 1)[0])
-            self.assertGreaterEqual(reported_chars, 12345)
+        # The previous version kept [name, command] pairs in the state file.
+        state_file = pathlib.Path(env["MASTACK_FRICTION_STATE"])
+        state = json.loads(state_file.read_text())
+        [entry] = state["files"].values()
+        entry["context"]["pending_calls"] = [["run_command", "tsc"]]
+        entry["context"]["pending_commands"] = ["tsc"]
+        state_file.write_text(json.dumps(state))
+        with open(transcript, "a", encoding="utf-8") as handle:
+            handle.write(self._step("GENERIC", content=self._missing("Second")))
+        self.assertEqual(self._scan(env)[1:], [("Second", "later-app", "later")])
 
 
 if __name__ == "__main__":

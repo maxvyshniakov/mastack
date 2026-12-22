@@ -18,8 +18,8 @@ Read these before installing; they are short.
   bundle helper scripts or symlinks under `skills/*/scripts/`: `role`
   (`bin/role`), `friction` (`bin/friction`: `init` walks `$MASTACK_SCAN_ROOT`
   or `~` for workspace packages; `scan` reads local Claude, Codex, and T3 /
-  Antigravity transcripts and indexes owner messages into `owner-turns.jsonl`),
-  `quiet-cap` (`bin/quiet-cap`), and
+  Antigravity transcripts and indexes owner messages into `owner-turns.jsonl`,
+  which `turns` searches), `quiet-cap` (`bin/quiet-cap`), and
   `video-feedback/scripts/transcribe_video_feedback.py` (runs `ffmpeg` and a
   local Whisper on a file you name) with its test.
 - **`bin/install`** creates symlinks in `~/.claude/skills`, `~/.agents/skills`,

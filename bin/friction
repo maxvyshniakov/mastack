@@ -1,40 +1,37 @@
 #!/usr/bin/env python3
-"""Fill the friction journal from ordinary sessions and the owner's corrections.
+"""Find friction with your own packages, and the owner's past words, in agent transcripts.
 
-    bin/friction init [--workspace DIR...] [--force] [--dry-run] [--quiet]
-    bin/friction log [--package P] [--component C] [--kind K] [--session S] [--project P] TEXT...
-    bin/friction health [--json]
-    bin/friction purge [--dry-run] [--include-unknown] [--package P]
-    bin/friction report [--package P] [--since YYYY-MM-DD] [--limit N] [--include-tool-noise] [--json]
     bin/friction scan [--dry-run] [--quiet] [--all] [--since YYYY-MM-DD]
+    bin/friction report [--package P] [--since YYYY-MM-DD|<N>d] [--limit N] [--json]
+    bin/friction turns [--project P] [--grep REGEX] [--since YYYY-MM-DD|<N>d] [--limit N] [--json]
+    bin/friction init [--workspace DIR...] [--force] [--dry-run] [--quiet]
     bin/friction plist [--interval SECONDS]
-
-The journal and the settings that say which packages count are hooks/friction_journal.py's
-(`$XDG_STATE_HOME/friction/events.jsonl`, `~/.config/mastack/friction.json`); `repo-kit friction report`
-ranks the journal and `repo-kit friction export` writes the redacted bundle to share. Nothing here uses the
-network.
-
-log     One event, `owner-correction` unless --kind says otherwise, with the project of the current directory
-        and the session from --session, $FRICTION_SESSION, $CLAUDE_CODE_SESSION_ID or $CODEX_SESSION_ID. Without
-        --package it takes the package the text names (an alias or an exported component), else `unknown`.
-        `/friction <text>` (skills/friction) runs this.
 
 scan    Reads the Claude Code transcripts (`sources.claude`, default ~/.claude/projects/*/*.jsonl and their
         subagents), Codex sessions (`sources.codex`, default ~/.codex/sessions), and T3/Antigravity transcripts
         (`sources.t3`, default ~/.t3/userdata/providers) from where the last run stopped, and appends:
-        - type-error: a TypeScript error in a tool's output that is about a configured package (the hook's rule);
-          skipped when the hook already logged it for that session or when working inside the package's own repo;
-        - lint-finding: a configured package's lint finding or lint-baseline.json count increase in tool output;
-        - large-bash-output: a shell tool output exceeding 8,000 characters, naming the command;
-        - owner-turns.jsonl: human prompts indexed for downstream review/audit skills.
+        - to the friction journal, a `type-error` or `lint-finding` in a tool's output that is about a configured
+          package, unless the work was in the package's own repository (hooks/friction_journal.py has the rules, the
+          journal's place and format, and the settings, ~/.config/mastack/friction.json);
+        - to owner-turns.jsonl in the hooks' state directory, what the person typed.
         The first run reads everything (--since limits it); --all ignores where the last run stopped; --dry-run
         prints the events and changes nothing.
+
+report  Ranks the journal's events, and says when the numbers cannot be trusted: a stale scan, settings that name
+        missing paths, nothing recorded.
+
+turns   Searches owner-turns.jsonl, newest first; --grep ignores case. Exit 1: there is no index yet; 0 with
+        "no matches": it was searched.
+
+init    Finds scoped packages with declaration files under --workspace (default $MASTACK_SCAN_ROOT, else ~) and
+        writes the settings, keeping what is there.
 
 plist   Prints a launchd agent (com.mastack.friction-scan: at load and every 24 hours, background priority)
         that runs `bin/friction scan --quiet` from this checkout, for
         `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.mastack.friction-scan.plist`.
 
-State (where each file was read to, last_scan) lives in `$XDG_STATE_HOME/mastack/friction-scan.json`.
+State (where each file was read to, last_scan) lives in `$XDG_STATE_HOME/mastack/friction-scan.json`. Nothing here
+uses the network.
 """
 from __future__ import annotations
 
@@ -53,15 +50,19 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "hooks"))
 
 import friction_journal as fj  # noqa: E402
+import hook_io  # noqa: E402
 
 MAX_LINE = 4_000_000
 MAX_HUMAN = 1_500
+STALE_SCAN_DAYS = 7
 SKIP_DIRS = {"dist", "node_modules", "__tests__", "coverage", ".turbo", "build"}
 
 
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+class BadArgument(Exception):
+    """A command-line value that makes no sense: exit 2."""
 
+
+# ---- state --------------------------------------------------------------------------------------------------------
 
 def state_path() -> Path:
     if os.environ.get("MASTACK_FRICTION_STATE"):
@@ -78,123 +79,115 @@ def load_state() -> dict:
         return {}
 
 
-def save_state(state: dict) -> None:
-    path = state_path()
+def write_whole(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{os.getpid()}")
-    temporary.write_text(json.dumps(state), encoding="utf-8")
+    temporary.write_text(text, encoding="utf-8")
     os.replace(temporary, path)
 
 
-class Vocabulary:
-    """Which words name a configured package or one of its components."""
+# ---- owner turns --------------------------------------------------------------------------------------------------
 
-    def __init__(self, config: dict):
-        self.config = config
-        self.components = fj.component_names(config)
-        self.aliases = fj.aliases(config)
-        names = sorted(self.components, key=len, reverse=True)
-        self.written = re.compile(r"`<?(" + "|".join(map(re.escape, names)) + r")\b[^`]*`|<(" + "|".join(map(re.escape, names))
-                                  + r")\b|\b(" + "|".join(n for n in map(re.escape, names) if sum(c.isupper() for c in n) > 1)
-                                  + r")\b") if names else None
-        self.alias = re.compile(r"(?<![\w-])(" + "|".join(map(re.escape, sorted(self.aliases, key=len, reverse=True)))
-                                + r")(?![\w-])", re.I) if self.aliases else None
-
-    def mentions(self, text: str) -> tuple[list[tuple[str, str]], set[str]]:
-        """([(component, package)] in order, {packages named by alias})."""
-        components: list[tuple[str, str]] = []
-        if self.written:
-            for match in self.written.finditer(text):
-                name = next(g for g in match.groups() if g)
-                if (name, self.components[name]) not in components:
-                    components.append((name, self.components[name]))
-        packages = {self.aliases[m.group(1).lower()] for m in self.alias.finditer(text)} if self.alias else set()
-        return components, packages
+# Prompts that T3 Code marks as sent by another agent, its tools or a schedule, and reports from delegated tasks.
+AGENT_MESSAGE = re.compile(r"\s*(?:\[T3 Code: [^\]]*\bnot (?:from )?the user\b|Delegated task node:delegated-task:)")
 
 
 def human_text(text: str) -> str | None:
-    """A message the person typed, or None for wrappers, reminders, commands and pasted walls."""
+    """A message the person typed, or None for other agents' messages, wrappers, reminders, commands and pasted walls."""
     text = text.strip()
     if "## My request for Codex:" in text:
         text = text.split("## My request for Codex:", 1)[1].strip()
     if not text or text.startswith(("<", "#", "Caveat:", "[Request interrupted", "Base directory for this skill")):
         return None
-    if "<command-name>" in text or "<system-reminder>" in text or len(text) > MAX_HUMAN:
+    if "<command-name>" in text or "<system-reminder>" in text or len(text) > MAX_HUMAN or AGENT_MESSAGE.match(text):
         return None
     return text
 
 
+def turns_path() -> Path:
+    return hook_io.state_dir() / "owner-turns.jsonl"
+
+
+def read_turns() -> list[dict]:
+    """The indexed turns, without the agents' messages that older versions indexed. Raises OSError without an index."""
+    return [turn for turn in fj.read_lines(turns_path()) if not AGENT_MESSAGE.match(str(turn.get("text") or ""))]
+
+
+def append_turns(turns: list[dict]) -> None:
+    def key(turn: dict) -> tuple[str, ...]:
+        return str(turn.get("ts") or ""), str(turn.get("session") or ""), str(turn.get("text") or "")[:120]
+
+    if not turns:
+        return
+    path = turns_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    seen = set(map(key, read_turns())) if path.is_file() else set()
+    with open(path, "ab") as handle:
+        for turn in turns:
+            if key(turn) not in seen:
+                seen.add(key(turn))
+                handle.write(fj.encode_line(turn))
+
+
+# ---- scan ---------------------------------------------------------------------------------------------------------
+
+def texts(content) -> str:
+    """The text of a message or tool result: a string, or the text blocks of a list."""
+    if isinstance(content, str):
+        return content
+    return "\n".join(str(b.get("text") or "") for b in content if isinstance(b, dict)) if isinstance(content, list) else ""
+
+
 class Scanner:
-    def __init__(self, config: dict, state: dict, known: set, dry_run: bool, since: str | None):
-        self.config, self.state, self.known, self.dry_run, self.since = config, state, known, dry_run, since
+    def __init__(self, config: dict, state: dict, known: set, since: str | None):
+        self.config, self.state, self.known, self.since = config, state, known, since
+        self.repos = fj.Repos(config)
         self.events: list[dict] = []
         self.owner_turns: list[dict] = []
-        self._pkg_identities = fj._package_repo_identities(config)
-        self._own_repos, self._known_repos, self._repo_identities = fj._repo_identity_map(
-            config, identities=self._pkg_identities
-        )
-
-    def emit(self, item: dict) -> None:
-        key = (item.get("fingerprint"), item.get("session"))
-        if item.get("fingerprint") and key in self.known:
-            return
-        self.known.add(key)
-        self.events.append(item)
 
     # ---- the detectors, shared by all transcript formats ----------------------------------------------------
 
-    def tool_output(self, ctx: dict, text: str, cwd, ts, command: str | None = None, size: int | None = None) -> None:
+    def tool_output(self, ctx: dict, text: str, cwd, ts) -> None:
+        cwd = cwd or ctx.get("cwd")
         if cwd:
             ctx["cwd"] = cwd
-        elif ctx.get("cwd"):
-            cwd = ctx["cwd"]
-        if cwd and not ctx.get("repo"):
-            canon = fj._canonical_repo_root(cwd, known_repos=self._known_repos, repo_identities=self._repo_identities)
-            if canon is not None:
-                ctx["repo"] = str(canon)
-        if command is not None:
-            large = fj.large_bash_output(text, command, cwd, session=ctx["session"], source="mastack-scan", ts=ts,
-                                         size=size)
-            if large:
-                self.emit(large)
-        if "error TS" in text:
+        if cwd and not ctx.get("repo"):  # kept: a later scan may run after the worktree is gone
+            repo = self.repos.of(cwd)
+            if repo is not None:
+                ctx["repo"] = str(repo)
+        for detect in (fj.type_errors, fj.lint_findings):
             try:
-                items = fj.type_errors(text, cwd, self.config, session=ctx["session"], source="mastack-scan", ts=ts,
-                                       repo_root=ctx.get("repo"), identities=self._pkg_identities)
+                found = detect(text, cwd, self.config, session=ctx["session"], source="mastack-scan", ts=ts,
+                               repo_root=ctx.get("repo"), repos=self.repos)
             except Exception as exc:
-                import hook_io
-                hook_io.log("guard.log", f"friction scan type_errors failed: {exc}")
-            else:
-                for item in items:
-                    self.emit(item)
-        if fj.has_lint_signal(text):
-            try:
-                items = fj.lint_findings(text, cwd, self.config, session=ctx["session"], source="mastack-scan", ts=ts,
-                                         repo_root=ctx.get("repo"), identities=self._pkg_identities)
-            except Exception as exc:
-                import hook_io
-                hook_io.log("guard.log", f"friction scan lint_findings failed: {exc}")
-            else:
-                for item in items:
-                    self.emit(item)
+                hook_io.log("guard.log", f"friction scan {detect.__name__} failed: {exc}")
+                continue
+            for item in found:
+                key = (str(item["fingerprint"]), str(item["session"]))
+                if key not in self.known:
+                    self.known.add(key)
+                    self.events.append(item)
 
     def human(self, ctx: dict, raw: str, cwd, ts) -> None:
         text = human_text(raw)
-        if not text:
-            return
-        self.owner_turns.append({
-            "ts": ts or now_iso(),
-            "project": fj.project_name(cwd),
-            "session": ctx.get("session") or "",
-            "text": text[:500],
-        })
+        if text:
+            self.owner_turns.append({"ts": ts or fj.now_iso(), "project": fj.project_name(cwd),
+                                     "session": ctx.get("session") or "", "text": text[:500]})
 
     # ---- formats ------------------------------------------------------------------------------------------
 
+    def entry(self, path: Path) -> dict:
+        """What the state file keeps about a transcript: its `offset` and the `context` carried between scans."""
+        return self.state.setdefault("files", {}).setdefault(str(path), {})
+
+    def context(self, path: Path, session: str) -> dict:
+        ctx = self.entry(path).setdefault("context", {})
+        ctx["session"] = session
+        return ctx
+
     def lines(self, path: Path):
         """New complete lines of a file since the last run, and records where this run stopped."""
-        key = str(path)
-        entry = self.state.setdefault("files", {}).get(key, {})
+        entry = self.entry(path)
         offset = entry.get("offset", 0)
         try:
             size = path.stat().st_size
@@ -211,428 +204,182 @@ class Scanner:
         for line in data[:end].split(b"\n"):
             if line and len(line) < MAX_LINE:
                 yield line
-        self.state["files"][key] = {**entry, "offset": offset + end}
+        entry["offset"] = offset + end
 
-    def context(self, path: Path, session: str) -> dict:
-        entry = self.state.setdefault("files", {}).setdefault(str(path), {})
-        ctx = entry.setdefault("context", {})
-        ctx["session"] = session
-        return ctx
+    def items(self, path: Path, wanted=lambda line: True):
+        """The new lines that are JSON objects."""
+        for line in self.lines(path):
+            if wanted(line):
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(item, dict):
+                    yield item
+
+    def too_old(self, ts) -> bool:
+        return bool(self.since and ts and str(ts) < self.since)
 
     def claude(self, path: Path, session: str, subagent: bool) -> None:
         ctx = self.context(path, session)
-        pending = ctx.setdefault("pending_bash", {})
-        for line in self.lines(path):
-            if b'"type":"user"' not in line and b'"type":"assistant"' not in line \
-                    and b'"type": "user"' not in line and b'"type": "assistant"' not in line:
-                continue
-            try:
-                item = json.loads(line)
-            except ValueError:
-                continue
+        for item in self.items(path, lambda line: b'"type":"user"' in line or b'"type": "user"' in line):
             ts, cwd = item.get("timestamp"), item.get("cwd")
-            if self.since and ts and ts < self.since:
+            if item.get("type") != "user" or self.too_old(ts):
                 continue
-            message = item.get("message") or {}
-            content = message.get("content")
-            if item.get("type") == "assistant":
-                for block in content if isinstance(content, list) else []:
-                    if block.get("type") == "tool_use" and block.get("name") == "Bash":
-                        tool = block.get("input") or {}
-                        tool_id = block.get("id")
-                        if isinstance(tool_id, str) and tool_id:
-                            pending[tool_id] = str(tool.get("command") or "")[:240]
-                continue
-            if isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
-                result_blocks = [b for b in content if isinstance(b, dict) and b.get("type") == "tool_result"]
-                single_result = len(result_blocks) == 1
-                for block in result_blocks:
-                    inner = block.get("content")
-                    text = inner if isinstance(inner, str) else "\n".join(
-                        str(b.get("text") or "") for b in inner if isinstance(b, dict)) if isinstance(inner, list) else ""
-                    tool_use_id = block.get("tool_use_id")
-                    cmd = pending.pop(tool_use_id, None) if isinstance(tool_use_id, str) else None
-                    real_size = _claude_tool_result_size(item if single_result else {}, text)
-                    self.tool_output(ctx, text, cwd, ts, command=cmd, size=real_size)
-                continue
-            if subagent or item.get("isSidechain") or item.get("isMeta"):
-                continue
-            text = content if isinstance(content, str) else "\n".join(
-                str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text") \
-                if isinstance(content, list) else ""
-            self.human(ctx, text, cwd, ts)
+            content = (item.get("message") or {}).get("content")
+            blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+            results = [b for b in blocks if b.get("type") == "tool_result"]
+            for block in results:
+                self.tool_output(ctx, texts(block.get("content")), cwd, ts)
+            if not (results or subagent or item.get("isSidechain") or item.get("isMeta")):
+                self.human(ctx, content if isinstance(content, str) else texts(
+                    [b for b in blocks if b.get("type") == "text"]), cwd, ts)
 
     def codex(self, path: Path) -> None:
-        entry = self.state.setdefault("files", {}).setdefault(str(path), {})
+        entry = self.entry(path)
         ctx = self.context(path, entry.get("session") or path.stem)
-        pending = ctx.setdefault("pending_codex", {})
-        for line in self.lines(path):
+
+        def wanted(line: bytes) -> bool:
             head = line[:300]
-            if b'"session_meta"' in head or b'"turn_context"' in head:
-                try:
-                    payload = json.loads(line).get("payload") or {}
-                except ValueError:
-                    continue
+            return b'"session_meta"' in head or b'"turn_context"' in head \
+                or b'"response_item"' in head and b'"reasoning"' not in head
+
+        for item in self.items(path, wanted):
+            ts, payload = item.get("timestamp"), item.get("payload") or {}
+            if item.get("type") in ("session_meta", "turn_context"):
                 if payload.get("id"):
                     ctx["session"] = entry["session"] = payload["id"]
                     entry["child"] = bool(payload.get("parent_thread_id"))
                 if payload.get("cwd"):
                     entry["cwd"] = payload["cwd"]
+            elif self.too_old(ts):
                 continue
-            if b'"response_item"' not in head or b'"reasoning"' in head:
-                continue
-            try:
-                item = json.loads(line)
-            except ValueError:
-                continue
-            ts, payload, cwd = item.get("timestamp"), item.get("payload") or {}, entry.get("cwd")
-            if self.since and ts and ts < self.since:
-                continue
-            kind = payload.get("type")
-            if kind == "message":
+            elif payload.get("type") == "message":
                 if payload.get("role") == "user" and not entry.get("child"):
-                    text = "\n".join(str(c.get("text") or "") for c in payload.get("content") or [] if isinstance(c, dict))
-                    self.human(ctx, text, cwd, ts)
-            elif kind in ("function_call_output", "custom_tool_call_output", "local_shell_call_output"):
-                output = payload.get("output")
-                text = output if isinstance(output, str) else "\n".join(
-                    str(o.get("text") or "") for o in output if isinstance(o, dict)) if isinstance(output, list) else ""
-                call_id = payload.get("call_id")
-                cmd = pending.pop(call_id, None) if isinstance(call_id, str) else None
-                self.tool_output(ctx, text, cwd, ts, command=cmd)
-            elif kind in ("function_call", "custom_tool_call", "local_shell_call"):
-                call_id = payload.get("call_id")
-                shell_cmd = _codex_shell_command(payload)
-                if isinstance(call_id, str) and call_id and shell_cmd is not None:
-                    pending[call_id] = shell_cmd[:240]
+                    self.human(ctx, texts(payload.get("content")), entry.get("cwd"), ts)
+            elif payload.get("type") in ("function_call_output", "custom_tool_call_output", "local_shell_call_output"):
+                self.tool_output(ctx, texts(payload.get("output")), entry.get("cwd"), ts)
 
     def t3(self, path: Path) -> None:
-        session = path.parent.parent.parent.name
         full = path.with_name("transcript_full.jsonl")
-        source_path = full if full.is_file() else path
-        ctx = self.context(source_path, session)
-        cwd = ctx.get("cwd")
-
-        records: list[dict] = []
-        for line in self.lines(source_path):
-            try:
-                item = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(item, dict):
-                records.append(item)
-
-        if not cwd:
-            inferred = _infer_t3_session_cwd(records)
-            if inferred:
-                cwd = inferred
-                ctx["cwd"] = cwd
-
-        pending_calls: list[list[str | None]] = ctx.setdefault("pending_calls", [])
-        pending_commands: list[str] = ctx.setdefault("pending_commands", [])
+        path = full if full.is_file() else path
+        ctx = self.context(path, path.parent.parent.parent.name)
+        records = list(self.items(path))
+        cwd = ctx.get("cwd") or infer_t3_cwd(records)
+        if cwd:
+            ctx["cwd"] = cwd
+        # Names of the tools called whose outputs are still to come, in order. Older state files hold [name, command].
+        pending = ctx["pending_calls"] = [c[0] if isinstance(c, list) else c for c in ctx.get("pending_calls", [])]
         for item in records:
-            ts = item.get("created_at") or item.get("timestamp")
-            if self.since and ts and str(ts) < self.since:
+            ts, kind = item.get("created_at") or item.get("timestamp"), item.get("type")
+            content = item.get("content") if isinstance(item.get("content"), str) else ""
+            if self.too_old(ts):
                 continue
-            kind = item.get("type")
-            raw_content = item.get("content")
-            content = raw_content if isinstance(raw_content, str) else ""
             if kind == "USER_INPUT" and item.get("source") == "USER_EXPLICIT":
-                pending_calls.clear()
-                pending_commands.clear()
-                text = unwrap_t3_user(content)
-                if text:
-                    self.human(ctx, text, cwd, ts)
+                pending.clear()
+                self.human(ctx, unwrap_t3_user(content), cwd, ts)
             elif kind == "PLANNER_RESPONSE":
-                tool_calls = item.get("tool_calls") or []
-                pending_calls.clear()
-                pending_commands.clear()
-                for tc in tool_calls:
-                    if not isinstance(tc, dict):
-                        continue
-                    tc_name = str(tc.get("name") or "")
-                    raw_args = tc.get("args")
-                    tool_args = _parse_t3_tool_args(raw_args)
-                    if tc_name == "run_command":
-                        cmd_str = str((tool_args or {}).get("CommandLine") or (tool_args or {}).get("command") or "")[:240]
-                        pending_calls.append(["run_command", cmd_str])
-                        pending_commands.append(cmd_str)
-                    else:
-                        pending_calls.append([tc_name, None])
+                pending[:] = [str(c.get("name") or "") for c in item.get("tool_calls") or [] if isinstance(c, dict)]
             elif kind == "GENERIC" and content:
-                explicit_cmd = "Command exited with code" in content or "Command output:" in content
-                is_file_read = bool(re.search(r"(?:^|\n)Showing lines \d+-\d+ of \d+", content))
-                real_size = _t3_tool_result_size(content)
-                if pending_calls:
-                    head = pending_calls.pop(0)
-                    head_name, head_cmd = head[0], head[1]
-                    if head_name == "run_command":
-                        if pending_commands:
-                            pending_commands.pop(0)
-                        if not is_file_read:
-                            self.tool_output(ctx, content, cwd, ts, command=head_cmd if head_cmd is not None else "",
-                                             size=real_size)
-                elif explicit_cmd:
-                    cmd = pending_commands.pop(0) if pending_commands else ""
-                    self.tool_output(ctx, content, cwd, ts, command=cmd, size=real_size)
-                elif pending_commands and not is_file_read:
-                    cmd = pending_commands.pop(0)
-                    self.tool_output(ctx, content, cwd, ts, command=cmd, size=real_size)
+                if pending:  # a file or thread being read may quote an error: only a command's output counts
+                    shell = pending.pop(0) == "run_command" and not re.search(r"^Showing lines \d+-\d+ of \d+", content, re.M)
+                else:
+                    shell = "Command exited with code" in content or "Command output:" in content
+                if shell:
+                    self.tool_output(ctx, content, cwd, ts)
 
 
-_PERSISTED_SIZE_RE = re.compile(r"Output too large\s*\(\s*(\d+(?:\.\d+)?)\s*(KB|MB|B)\s*\)", re.I)
+T3_NOT_THE_WORKSPACE = ("/.t3/userdata/providers/", "/.system_generated/", "/.gemini/", "/.claude/", "/.agents/", "/.config/")
 
 
-def _claude_tool_result_size(item: dict, text: str) -> int | None:
-    """Recover true output size when Claude Code replaces a large tool result with <persisted-output>."""
-    res = item.get("toolUseResult")
-    if isinstance(res, dict):
-        persisted = res.get("persistedOutputSize")
-        if isinstance(persisted, int) and not isinstance(persisted, bool) and persisted > len(text):
-            return persisted
-        stdout = res.get("stdout") if isinstance(res.get("stdout"), str) else ""
-        stderr = res.get("stderr") if isinstance(res.get("stderr"), str) else ""
-        total = len(stdout) + len(stderr)
-        if total > len(text):
-            return total
-    if "<persisted-output>" in text:
-        m = _PERSISTED_SIZE_RE.search(text)
-        if m:
-            amount = float(m.group(1))
-            unit = m.group(2).upper()
-            mult = 1024 * 1024 if unit == "MB" else 1024 if unit == "KB" else 1
-            return int(amount * mult)
-    return None
-
-
-CODEX_SHELL_TOOLS = frozenset({
-    "shell", "shell_command", "exec_command", "bash", "local_shell", "container.exec",
-})
-
-
-def _codex_shell_command(payload: dict) -> str | None:
-    """Extract the shell command string from a Codex tool call payload, or None if not a shell tool."""
-    kind = payload.get("type")
-    if kind == "local_shell_call":
-        action = payload.get("action")
-        if isinstance(action, dict):
-            cmd = action.get("command")
-            if isinstance(cmd, list):
-                return " ".join(str(x) for x in cmd)
-            if isinstance(cmd, str):
-                return cmd
-        return ""
-    name = str(payload.get("name") or "")
-    if name not in CODEX_SHELL_TOOLS:
-        return None
-    raw = payload.get("arguments") or payload.get("input")
-    if isinstance(raw, str):
+def t3_tool_args(raw) -> dict:
+    """tool_calls[].args; the compact transcript.jsonl writes them, and each value in them, as JSON text."""
+    def decoded(value):
         try:
-            raw = json.loads(raw)
+            return json.loads(value) if isinstance(value, str) and value[:1] in ('"', "{") else value
         except ValueError:
-            return raw
-    if isinstance(raw, dict):
-        cmd = raw.get("command") or raw.get("cmd")
-        if isinstance(cmd, list):
-            return " ".join(str(x) for x in cmd)
-        if isinstance(cmd, str):
-            return cmd
-    return ""
+            return value
+
+    raw = decoded(raw)
+    return {key: decoded(value) for key, value in raw.items()} if isinstance(raw, dict) else {}
 
 
-T3_SKIP_CWD_PARTS = (
-    "/.t3/userdata/providers/",
-    "/.system_generated/",
-    "/.gemini/",
-    "/.claude/",
-    "/.agents/",
-    "/.config/",
-)
-
-
-def _unwrap_json_str(value):
-    if isinstance(value, str) and len(value) >= 2 and value[0] == '"' and value[-1] == '"':
-        try:
-            decoded = json.loads(value)
-            if isinstance(decoded, str):
-                return decoded
-        except ValueError:
-            pass
-    return value
-
-
-def _parse_t3_tool_args(raw) -> dict | None:
-    """Parse tool_calls[].args, unwrapping compact transcript.jsonl JSON-stringified values."""
-    if isinstance(raw, str):
-        try:
-            raw = json.loads(raw)
-        except ValueError:
-            return None
-    if not isinstance(raw, dict):
-        return None
-    return {k: _unwrap_json_str(v) for k, v in raw.items()}
-
-
-_T3_TRUNCATED_OF_RE = re.compile(r"<truncated\s+[\d,]+\s+of\s+([\d,]+)\s+bytes\b[^>]*>", re.I)
-_T3_TRUNCATED_BYTES_RE = re.compile(r"<truncated\s+([\d,]+)\s+bytes\b[^>]*>", re.I)
-
-
-def _t3_tool_result_size(content: str) -> int | None:
-    """Recover true output size when compact T3 transcript.jsonl truncates a large tool result."""
-    if "<truncated" not in content and "<TRUNCATED" not in content:
-        return None
-    m_of = _T3_TRUNCATED_OF_RE.search(content)
-    if m_of:
-        total = int(m_of.group(1).replace(",", ""))
-        return max(total, len(content))
-    m_bytes = _T3_TRUNCATED_BYTES_RE.search(content)
-    if m_bytes:
-        dropped = int(m_bytes.group(1).replace(",", ""))
-        return max(dropped, len(content) - len(m_bytes.group(0)) + dropped)
-    return None
-
-
-def _infer_t3_session_cwd(records: list[dict]) -> str | None:
-    """Pre-pass T3 records to infer the session's workspace/git root before processing events."""
+def infer_t3_cwd(records: list[dict]) -> str | None:
+    """The workspace of a T3 session, which its transcript does not name: the first repository it mentions."""
     fallback: str | None = None
     for item in records:
-        kind = item.get("type")
-        if kind == "USER_INPUT":
-            content = item.get("content")
-            if isinstance(content, str):
-                m_cwd = re.search(r"Command Working Directory:[ \t]*([^\r\n]+)", content)
-                if m_cwd:
-                    candidate = m_cwd.group(1).strip()
-                    if candidate:
-                        root = fj.project_root(candidate)
-                        return str(root) if root else candidate
-        elif kind == "PLANNER_RESPONSE":
-            for tc in item.get("tool_calls") or []:
-                if not isinstance(tc, dict):
-                    continue
-                tool_args = _parse_t3_tool_args(tc.get("args"))
-                if not tool_args:
-                    continue
+        if item.get("type") == "USER_INPUT":
+            named = re.search(r"Command Working Directory:[ \t]*(\S[^\r\n]*)", str(item.get("content") or ""))
+            if named:
+                return str(fj.project_root(named[1].strip()) or named[1].strip())
+        elif item.get("type") == "PLANNER_RESPONSE":
+            for call in item.get("tool_calls") or []:
+                args = t3_tool_args(call.get("args")) if isinstance(call, dict) else {}
                 for key in ("Cwd", "Path"):
-                    val = tool_args.get(key)
-                    if not isinstance(val, str) or not val.startswith("/"):
+                    value = args.get(key)
+                    if not isinstance(value, str) or not value.startswith("/") \
+                            or any(part in value for part in T3_NOT_THE_WORKSPACE):
                         continue
-                    if any(part in val for part in T3_SKIP_CWD_PARTS):
-                        continue
-                    p = Path(val)
-                    candidate = p if key == "Cwd" or p.is_dir() else p.parent
-                    root = fj.project_root(candidate)
+                    folder = value if key == "Cwd" or os.path.isdir(value) else os.path.dirname(value)
+                    root = fj.project_root(folder)
                     if root:
                         return str(root)
-                    if fallback is None and not val.startswith("/tmp/"):
-                        fallback = str(candidate)
+                    if fallback is None and not value.startswith("/tmp/"):
+                        fallback = folder
     return fallback
 
 
-T3_SKIP_PREFIXES = ("[T3 Code: the agent in T3 thread", "Delegated task node:delegated-task:")
-
-
-def unwrap_t3_user(raw: str) -> str | None:
-    """Extract the owner's actual prompt from a T3/Antigravity USER_INPUT wrapper."""
-    text = raw
-    m = re.search(r"<user_request>(.*?)</user_request>", text, re.S)
-    if m:
-        text = m.group(1)
-    else:
-        m = re.search(r"<USER_REQUEST>(.*?)</USER_REQUEST>", text, re.S)
-        if m:
-            text = m.group(1)
-    text = re.sub(r"<t3_code_instructions>.*?</t3_code_instructions>", "", text, flags=re.S)
-    text = re.sub(r"<runtime_info>.*?</runtime_info>", "", text, flags=re.S)
-    text = text.strip()
-    if not text or any(text.startswith(p) for p in T3_SKIP_PREFIXES):
-        return None
-    return text
+def unwrap_t3_user(raw: str) -> str:
+    """The prompt inside a T3/Antigravity USER_INPUT wrapper."""
+    match = re.search(r"<user_request>(.*?)</user_request>", raw, re.S) \
+        or re.search(r"<USER_REQUEST>(.*?)</USER_REQUEST>", raw, re.S)
+    text = match[1] if match else raw
+    return re.sub(r"<(t3_code_instructions|runtime_info)>.*?</\1>", "", text, flags=re.S).strip()
 
 
 def sources(config: dict) -> tuple[Path, Path, Path]:
     listed = config.get("sources") if isinstance(config.get("sources"), dict) else {}
-    claude = Path(listed.get("claude") or Path.home() / ".claude" / "projects").expanduser()
-    codex = Path(listed.get("codex") or Path.home() / ".codex" / "sessions").expanduser()
-    t3 = Path(listed.get("t3") or Path.home() / ".t3" / "userdata" / "providers").expanduser()
-    return claude, codex, t3
-
-
-def append_owner_turns(turns: list[dict]) -> None:
-    if not turns:
-        return
-    import hook_io
-    path = hook_io.state_dir() / "owner-turns.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    seen: set[tuple[str, str, str]] = set()
-    if path.is_file():
-        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-            try:
-                row = json.loads(line)
-                seen.add((str(row.get("ts") or ""), str(row.get("session") or ""), str(row.get("text") or "")[:120]))
-            except ValueError:
-                continue
-    with open(path, "a", encoding="utf-8") as handle:
-        for item in turns:
-            key = (str(item.get("ts") or ""), str(item.get("session") or ""), str(item.get("text") or "")[:120])
-            if key in seen:
-                continue
-            seen.add(key)
-            handle.write(json.dumps(item, ensure_ascii=False, separators=(",", ":")) + "\n")
-
-
-def summary(events: list[dict]) -> str:
-    counts: dict[str, int] = {}
-    for item in events:
-        counts[item["kind"]] = counts.get(item["kind"], 0) + 1
-    return ", ".join(f"{kind} {count}" for kind, count in sorted(counts.items())) or "none"
-
-
-def print_events(events: list[dict]) -> None:
-    for item in events:
-        where = item.get("file") or ""
-        print(f"  {item['ts'][:10]} {item['kind']:<16} {item['package']} {item.get('component') or '-'} "
-              f"{item.get('rule') or ''} {where}\n      why: {item.get('why')}")
+    return tuple(Path(listed.get(name) or Path.home() / default).expanduser() for name, default in
+                 (("claude", ".claude/projects"), ("codex", ".codex/sessions"), ("t3", ".t3/userdata/providers")))
 
 
 def run_scan(args) -> int:
     config = fj.load_config()
-    if not fj.packages(config) and not fj.scopes(config):
-        print(
-            f"friction scan: warning: no packages in {fj.config_dir() / 'friction.json'}; "
-            f"scanning tool-level notes and owner turns only (run `bin/friction init` to configure packages)",
-            file=sys.stderr,
-        )
+    if not fj.scopes(config):
+        print(f"friction scan: warning: no packages in {fj.config_path()}; indexing owner turns only "
+              "(run `bin/friction init` to configure packages)", file=sys.stderr)
     state = load_state()
     if args.all:
         state["files"] = {}
-    known = {(e.get("fingerprint"), e.get("session")) for e in fj.read() if e.get("fingerprint")}
-    scanner = Scanner(config, json.loads(json.dumps(state)) if args.dry_run else state, known, args.dry_run, args.since)
+    known = {(str(e.get("fingerprint")), str(e.get("session"))) for e in fj.read()}
+    scanner = Scanner(config, state, known, args.since)
     claude, codex, t3 = sources(config)
     started, files = time.monotonic(), 0
-    for path in sorted(claude.glob("*/*.jsonl")) if claude.is_dir() else []:
-        files += 1
+    for path in sorted(claude.glob("*/*.jsonl")):
         scanner.claude(path, path.stem, False)
-        for sub in sorted((path.parent / path.stem / "subagents").glob("*.jsonl")):
-            files += 1
+        subagents = sorted((path.parent / path.stem / "subagents").glob("*.jsonl"))
+        for sub in subagents:
             scanner.claude(sub, path.stem, True)
-    for path in sorted(codex.rglob("*.jsonl")) if codex.is_dir() else []:
-        files += 1
-        scanner.codex(path)
-    for path in sorted(t3.rglob("transcript.jsonl")) if t3.is_dir() else []:
-        files += 1
-        scanner.t3(path)
+        files += 1 + len(subagents)
+    for folder, name, read in ((codex, "*.jsonl", scanner.codex), (t3, "transcript.jsonl", scanner.t3)):
+        for path in sorted(folder.rglob(name)):
+            files += 1
+            read(path)
     events = scanner.events
     if args.dry_run or not args.quiet or events:
-        print(f"friction scan: {files} files in {time.monotonic() - started:.0f} s, {len(events)} events ({summary(events)})"
+        kinds = [item["kind"] for item in events]
+        counts = ", ".join(f"{kind} {kinds.count(kind)}" for kind in sorted(set(kinds))) or "none"
+        print(f"friction scan: {files} files in {time.monotonic() - started:.0f} s, {len(events)} events ({counts})"
               + (" [dry run: nothing written]" if args.dry_run else ""))
     if args.dry_run:
-        print_events(events)
+        for item in events:
+            print(f"  {item['ts'][:10]} {item['kind']:<12} {item['package']} {item['component'] or '-'} {item['rule']} "
+                  f"{item['file']}\n      why: {item['why']}")
         return 0
     fj.append(events)
-    append_owner_turns(scanner.owner_turns)
-    state["last_scan"] = now_iso()
-    # Keep the carried context (pending tool calls/commands, session cwd) only for files still being written.
+    append_turns(scanner.owner_turns)
+    state["last_scan"] = fj.now_iso()
+    # Keep the carried context (pending tool calls, session cwd) only for files still being written.
     for key, entry in state.get("files", {}).items():
         try:
             fresh = time.time() - os.stat(key).st_mtime < 2 * 24 * 3600
@@ -640,48 +387,11 @@ def run_scan(args) -> int:
             fresh = False
         if not fresh:
             entry.pop("context", None)
-    save_state(state)
+    write_whole(state_path(), json.dumps(state))
     return 0
 
 
-def guess_package(text: str, config: dict) -> tuple[str, str | None]:
-    vocabulary = Vocabulary(config)
-    components, packages = vocabulary.mentions(text)
-    if components:
-        return components[0][1], components[0][0]
-    return (sorted(packages)[0] if packages else "unknown"), None
-
-
-def run_log(args) -> int:
-    text = " ".join(args.text).strip()
-    if not text:
-        print("friction log: say what the correction is", file=sys.stderr)
-        return 2
-    config = fj.load_config()
-    guessed, component = guess_package(text, config)
-    session = args.session or os.environ.get("FRICTION_SESSION") or os.environ.get("CLAUDE_CODE_SESSION_ID") \
-        or os.environ.get("CODEX_SESSION_ID")
-    item = fj.event(package=args.package or guessed, kind=args.kind, project=args.project or fj.project_name(os.getcwd()),
-                    source="friction-command", component=args.component or component, rule=args.rule,
-                    detail=text, session=session, why="the owner logged it with /friction",
-                    fp=fj.fingerprint(session, text))
-    problems = fj.problems(item)
-    if problems:
-        print(f"friction log: {'; '.join(problems)}", file=sys.stderr)
-        return 2
-    written = fj.append([item])
-    target = fj.journal_path()
-    print(f"friction: logged {item['kind']} on {item['package']} {item['component'] or ''} ({item['project']})".rstrip()
-          + ("" if written else f"; nothing written ({'journal off' if not target else target})"))
-    return 0
-
-
-TOOL_NOISE_RULES = frozenset({"large-bash-output"})
-
-
-def is_tool_noise(item: dict) -> bool:
-    return isinstance(item, dict) and str(item.get("rule") or "") in TOOL_NOISE_RULES
-
+# ---- report and turns ---------------------------------------------------------------------------------------------
 
 def parse_since(value: str | None) -> str | None:
     """Validate --since as YYYY-MM-DD or relative <N>d (e.g. 7d), returning a YYYY-MM-DD floor."""
@@ -691,347 +401,138 @@ def parse_since(value: str | None) -> str | None:
         try:
             datetime.strptime(value, "%Y-%m-%d")
         except ValueError as err:
-            raise ValueError(f"invalid --since {value!r}: expected YYYY-MM-DD or <N>d") from err
+            raise BadArgument(f"invalid --since {value!r}: expected YYYY-MM-DD or <N>d") from err
         return value
     m = re.fullmatch(r"(\d+)d", value)
     if m and int(m.group(1)) > 0:
         return (datetime.now(timezone.utc) - timedelta(days=int(m.group(1)))).strftime("%Y-%m-%d")
-    raise ValueError(f"invalid --since {value!r}: expected YYYY-MM-DD or <N>d")
+    raise BadArgument(f"invalid --since {value!r}: expected YYYY-MM-DD or <N>d")
 
 
-STALE_SCAN_DAYS = 7
-
-
-def _report_health(*, now: datetime | None = None, events: list[dict] | None = None) -> dict:
-    cfg_path = fj.config_dir() / "friction.json"
-    config_exists = cfg_path.is_file()
-    malformed = False
-    config: dict = {}
-    if config_exists:
-        try:
-            parsed_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            malformed = True
-        else:
-            if isinstance(parsed_cfg, dict):
-                config = parsed_cfg
-            else:
-                malformed = True
-    state = load_state()
-    now_dt = now or datetime.now(timezone.utc)
-
+def check_health(events: list[dict]) -> dict:
+    """Whether the report's numbers can be trusted, and if not, why."""
+    path = fj.config_path()
     warnings: list[str] = []
-    pkgs = fj.packages(config)
-    scps = fj.scopes(config)
-    if not config_exists:
-        warnings.append(f"friction.json not found at {cfg_path}; run `bin/friction init`")
-    elif malformed:
-        warnings.append(f"friction.json at {cfg_path} is malformed or unreadable; fix it or run `bin/friction init --force`")
-    elif not pkgs and not scps:
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        config = {}
+        warnings.append(f"friction.json not found at {path}; run `bin/friction init`")
+    except (OSError, ValueError):
+        config = None
+    if not isinstance(config, dict):
+        config = {}
+        warnings.append(f"friction.json at {path} is malformed or unreadable; fix it or run `bin/friction init --force`")
+    elif not fj.scopes(config) and not warnings:
         warnings.append("no packages or scopes configured in friction.json; run `bin/friction init`")
 
-    missing_types: list[str] = []
-    missing_repos: list[str] = []
-    unset_repos: list[str] = []
-    for pkg_name, spec in pkgs.items():
-        repo_entry = spec.get("repo")
-        if isinstance(repo_entry, str) and repo_entry.strip():
-            try:
-                repo_ok = Path(repo_entry).expanduser().is_dir()
-            except OSError:
-                repo_ok = False
-            if not repo_ok and repo_entry not in missing_repos:
-                missing_repos.append(repo_entry)
-        else:
-            unset_repos.append(pkg_name)
-        for entry in fj.types_of(spec):
-            try:
-                exists = Path(entry).expanduser().is_file()
-            except OSError:
-                exists = False
-            if not exists and entry not in missing_types:
-                missing_types.append(entry)
-    if unset_repos:
-        preview = ", ".join(unset_repos[:3]) + (" ..." if len(unset_repos) > 3 else "")
-        warnings.append(
-            f"{len(unset_repos)} configured package(s) have no `repo` key in friction.json ({preview}); "
-            "set `repo` or run `bin/friction init` so own-repo worktrees are excluded"
-        )
-    if missing_repos:
-        preview = ", ".join(missing_repos[:3]) + (" ..." if len(missing_repos) > 3 else "")
-        warnings.append(f"{len(missing_repos)} configured repo path(s) missing on disk: {preview}")
-    if missing_types:
-        preview = ", ".join(missing_types[:3]) + (" ..." if len(missing_types) > 3 else "")
-        warnings.append(f"{len(missing_types)} configured types file(s) missing on disk: {preview}")
+    def missing(paths, exists) -> list[str]:
+        return [entry for entry in dict.fromkeys(paths) if not exists(os.path.expanduser(entry))]
 
-    all_events = fj.read() if events is None else events
-    identities = fj._package_repo_identities(config)
-    self_referential_packages: list[str] = []
-    unattributable_events: dict[str, int] = {}
-    for pkg_name in pkgs:
-        pkg_events = [
-            e for e in all_events
-            if isinstance(e, dict) and e.get("package") == pkg_name and not is_tool_noise(e)
-        ]
-        unknown_count = sum(1 for e in pkg_events if e.get("project") == "unknown")
-        if unknown_count:
-            unattributable_events[pkg_name] = unknown_count
-        attributable = [e for e in pkg_events if e.get("project") != "unknown"]
-        if attributable and all(fj.is_self_referential_event(e, config, identities=identities) for e in attributable):
-            self_referential_packages.append(pkg_name)
-            extra = f" (+{unknown_count} with project=unknown)" if unknown_count else ""
-            warnings.append(
-                f"100% of attributable events for {pkg_name} ({len(attributable)}/{len(attributable)}{extra}) are self-referential; "
-                "run `bin/friction purge --dry-run` to inspect and remove stale own-repo events"
-            )
+    packages = fj.packages(config)
+    repos = {name: spec.get("repo") for name, spec in packages.items()}
+    unset_repos = [name for name, repo in repos.items() if not isinstance(repo, str) or not repo.strip()]
+    missing_repos = missing([repo for name, repo in repos.items() if name not in unset_repos], os.path.isdir)
+    missing_types = missing([entry for spec in packages.values() for entry in fj.types_of(spec)], os.path.isfile)
+    listed = config.get("sources") if isinstance(config.get("sources"), dict) else {}
+    missing_sources = missing(hook_io.strings(list(listed.values())), os.path.isdir)
+    for names, problem in (
+            (unset_repos, "configured package(s) have no `repo` key in friction.json, so work on them may count as friction"),
+            (missing_repos, "configured repo path(s) missing on disk"),
+            (missing_types, "configured types file(s) missing on disk"),
+            (missing_sources, "configured transcript source(s) missing on disk")):
+        if names:
+            warnings.append(f"{len(names)} {problem}: {', '.join(names[:3])}{' ...' if len(names) > 3 else ''}")
 
-    raw_last_scan = state.get("last_scan")
-    last_scan = raw_last_scan if isinstance(raw_last_scan, str) and raw_last_scan.strip() else None
-    if last_scan is None:
-        warnings.append("no last_scan recorded in friction-scan.json; run `bin/friction scan`")
+    last_scan = load_state().get("last_scan") or None
+    try:
+        scanned = datetime.fromisoformat(str(last_scan).replace("Z", "+00:00")) if last_scan else None
+    except ValueError:
+        scanned = None
+    if scanned is None:
+        warnings.append("no readable last_scan in friction-scan.json; run `bin/friction scan`")
     else:
-        try:
-            parsed = datetime.fromisoformat(last_scan.replace("Z", "+00:00"))
-            if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=timezone.utc)
-        except ValueError:
-            warnings.append(f"unreadable last_scan timestamp in friction-scan.json: {last_scan}")
-        else:
-            if (now_dt - parsed) > timedelta(days=STALE_SCAN_DAYS):
-                age_days = (now_dt - parsed).days
-                warnings.append(f"last_scan is stale ({age_days}d old: {last_scan}); run `bin/friction scan`")
+        age = datetime.now(timezone.utc) - (scanned if scanned.tzinfo else scanned.replace(tzinfo=timezone.utc))
+        if age > timedelta(days=STALE_SCAN_DAYS):
+            warnings.append(f"last_scan is stale ({age.days}d old: {last_scan}); run `bin/friction scan`")
 
-    return {
-        "ok": not warnings,
-        "warnings": warnings,
-        "configured_packages": len(pkgs),
-        "missing_types": missing_types,
-        "missing_repos": missing_repos,
-        "unset_repos": unset_repos,
-        "self_referential_packages": self_referential_packages,
-        "unattributable_events": unattributable_events,
-        "last_scan": last_scan,
-    }
-
-
-def run_health(args) -> int:
-    health = _report_health()
-    if args.json:
-        print(json.dumps(health, indent=2))
-    else:
-        if health["ok"]:
-            print(f"friction health: ok ({health['configured_packages']} configured package(s))")
-        else:
-            print(f"friction health: {len(health['warnings'])} warning(s)")
-            for warning in health["warnings"]:
-                print(f"  - {warning}")
-    return 0
-
-
-def _split_raw_lines(raw_bytes: bytes) -> list[bytes]:
-    if not raw_bytes:
-        return []
-    parts = raw_bytes.split(b"\n")
-    lines: list[bytes] = []
-    for idx, part in enumerate(parts):
-        if idx < len(parts) - 1:
-            lines.append(part + b"\n")
-        elif part:
-            lines.append(part)
-    return lines
-
-
-def run_purge(args) -> int:
-    path = fj.journal_path()
-    if not path or not path.is_file():
-        print("friction purge: no journal file to clean")
-        return 0
-    config = fj.load_config()
-    pkgs = fj.packages(config)
-    identities = fj._package_repo_identities(config)
-
-    def partition(raw_bytes: bytes) -> tuple[list[bytes], list[dict]]:
-        kept: list[bytes] = []
-        removed_items: list[dict] = []
-        for raw_line in _split_raw_lines(raw_bytes):
-            try:
-                item = json.loads(raw_line.decode("utf-8"))
-            except (UnicodeDecodeError, ValueError):
-                kept.append(raw_line)
-                continue
-            if not isinstance(item, dict) or item.get("v") != fj.SCHEMA:
-                kept.append(raw_line)
-                continue
-            if args.package and item.get("package") != args.package:
-                kept.append(raw_line)
-                continue
-            is_self = fj.is_self_referential_event(item, config, identities=identities)
-            is_unknown_pkg = (
-                args.include_unknown
-                and item.get("project") == "unknown"
-                and item.get("package") in pkgs
-                and not is_tool_noise(item)
-            )
-            if is_self or is_unknown_pkg:
-                removed_items.append(item)
-            else:
-                kept.append(raw_line)
-        return kept, removed_items
-
-    if args.dry_run:
-        kept_lines, removed = partition(path.read_bytes())
-        print(f"friction purge: would remove {len(removed)} event(s), keep {len(kept_lines)} [dry run: nothing written]")
-        counts: dict[tuple[str, str], int] = {}
-        for item in removed:
-            key = (str(item.get("package") or ""), str(item.get("project") or ""))
-            counts[key] = counts.get(key, 0) + 1
-        for (pkg, proj), count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
-            print(f"  {count:>4}  {pkg}  {proj}")
-        return 0
-
-    with fj.journal_lock(path):
-        if not path.is_file():
-            print("friction purge: no journal file to clean")
-            return 0
-        raw_bytes = path.read_bytes()
-        kept_lines, removed = partition(raw_bytes)
-        if removed:
-            ts_tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-            backup = path.with_name(f"{path.name}.bak-{ts_tag}")
-            backup_fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(backup_fd, "wb") as handle:
-                handle.write(raw_bytes)
-                handle.flush()
-                os.fsync(handle.fileno())
-            temporary = path.with_name(f".{path.name}.{os.getpid()}")
-            tmp_fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            try:
-                with os.fdopen(tmp_fd, "wb") as handle:
-                    handle.write(b"".join(kept_lines))
-                    handle.flush()
-                    os.fsync(handle.fileno())
-                os.replace(temporary, path)
-            except Exception:
-                try:
-                    temporary.unlink(missing_ok=True)
-                except OSError:
-                    pass
-                raise
-    print(f"friction purge: removed {len(removed)} event(s), kept {len(kept_lines)}")
-    return 0
-
-
-def build_report(events: list[dict], *, package: str | None = None, since: str | None = None,
-                 include_tool_noise: bool = False, limit: int = 20, health: dict | None = None) -> dict:
-    since_floor = parse_since(since)
-    if limit <= 0:
-        raise ValueError("--limit must be a positive integer")
-    filtered = [
-        e for e in events
-        if isinstance(e, dict)
-        and (not since_floor or str(e.get("ts") or "") >= since_floor)
-        and (not package or str(e.get("package") or "") == package)
-    ]
-    if include_tool_noise:
-        main_events, noise_events = filtered, []
-    else:
-        main_events = [e for e in filtered if not is_tool_noise(e)]
-        noise_events = [e for e in filtered if is_tool_noise(e)]
-
-    counts: dict[tuple[str, str, str, str], int] = {}
-    for e in main_events:
-        key = (
-            str(e.get("package") or "unknown"),
-            str(e.get("kind") or "note"),
-            str(e.get("component") or "-"),
-            str(e.get("rule") or "-"),
-        )
-        counts[key] = counts.get(key, 0) + 1
-    all_ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
-    ranked = all_ranked[:limit]
-    ranking = [
-        {"count": count, "package": pkg, "kind": kind, "component": comp, "rule": rule}
-        for (pkg, kind, comp, rule), count in ranked
-    ]
-
-    noise_by_rule: dict[str, dict[str, int]] = {}
-    for e in noise_events:
-        rule = str(e.get("rule") or "tool-noise")
-        comp = str(e.get("component") or "-")
-        by_comp = noise_by_rule.setdefault(rule, {})
-        by_comp[comp] = by_comp.get(comp, 0) + 1
-    tool_noise = []
-    for rule, by_comp in sorted(noise_by_rule.items(), key=lambda kv: (-sum(kv[1].values()), kv[0])):
-        comps = sorted(by_comp.items(), key=lambda kv: (-kv[1], kv[0]))
-        tool_noise.append({
-            "rule": rule,
-            "count": sum(by_comp.values()),
-            "components": [{"component": c, "count": n} for c, n in comps],
-        })
-
-    return {
-        "total": len(filtered),
-        "included": len(main_events),
-        "excluded_tool_noise": len(noise_events),
-        "total_groups": len(all_ranked),
-        "truncated_groups": max(0, len(all_ranked) - len(ranking)),
-        "ranking": ranking,
-        "tool_noise": tool_noise,
-        "health": health if health is not None else _report_health(events=events),
-    }
-
-
-def format_report(report: dict) -> str:
-    lines: list[str] = []
-    header = f"friction report: {report['included']} events"
-    if report["excluded_tool_noise"]:
-        header += f" ({report['total']} total, {report['excluded_tool_noise']} tool noise excluded)"
-    lines.append(header)
-    if report["ranking"]:
-        pkg_w = max(len(r["package"]) for r in report["ranking"])
-        kind_w = max(len(r["kind"]) for r in report["ranking"])
-        comp_w = max(len(r["component"]) for r in report["ranking"])
-        for r in report["ranking"]:
-            lines.append(f"  {r['count']:>4}  {r['package']:<{pkg_w}}  {r['kind']:<{kind_w}}  "
-                         f"{r['component']:<{comp_w}}  {r['rule']}")
-        if report.get("truncated_groups", 0) > 0:
-            lines.append(f"  ... {report['truncated_groups']} more")
-    else:
-        lines.append("  (no package friction events)")
-    if report["tool_noise"]:
-        lines.append("")
-        lines.append("Tool noise (excluded from ranking; pass --include-tool-noise to include):")
-        for bucket in report["tool_noise"]:
-            top = ", ".join(f"{c['component']} {c['count']}" for c in bucket["components"][:5])
-            suffix = f" ({top})" if top else ""
-            lines.append(f"  {bucket['rule']}: {bucket['count']} events{suffix}")
-    health = report.get("health")
-    if isinstance(health, dict) and health.get("warnings"):
-        lines.append("")
-        lines.append("Health warnings:")
-        for warning in health["warnings"]:
-            lines.append(f"  - {warning}")
-    return "\n".join(lines)
+    if not events:
+        warnings.append(f"no events in the journal ({fj.journal_path() or 'FRICTION_JOURNAL=off'}): "
+                        "nothing was ever recorded, which is not the same as no friction")
+    try:
+        turns = len(read_turns())
+    except OSError:
+        turns = 0
+    if not turns:
+        warnings.append(f"no owner turns indexed at {turns_path()}")
+    return {"ok": not warnings, "warnings": warnings, "configured_packages": len(packages), "missing_types": missing_types,
+            "missing_repos": missing_repos, "unset_repos": unset_repos, "missing_sources": missing_sources,
+            "last_scan": last_scan, "events": len(events), "owner_turns": turns}
 
 
 def run_report(args) -> int:
-    try:
-        report = build_report(
-            fj.read(),
-            package=args.package,
-            since=args.since,
-            include_tool_noise=args.include_tool_noise,
-            limit=args.limit,
-        )
-    except ValueError as err:
-        print(f"friction report: {err}", file=sys.stderr)
-        return 2
+    since = parse_since(args.since)
+    events = fj.read()
+    counts: dict[tuple[str, ...], int] = {}
+    for item in events:
+        if (not since or str(item.get("ts") or "") >= since) and (not args.package or item.get("package") == args.package):
+            key = tuple(str(item.get(field) or "-") for field in ("package", "kind", "component", "rule"))
+            counts[key] = counts.get(key, 0) + 1
+    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    total, more, health = sum(counts.values()), max(0, len(ranked) - args.limit), check_health(events)
+    ranked = ranked[:args.limit]
     if args.json:
-        print(json.dumps(report, indent=2))
+        print(json.dumps({"total": total, "total_groups": len(counts), "truncated_groups": more, "ranking": [
+            {"count": count, **dict(zip(("package", "kind", "component", "rule"), key))} for key, count in ranked],
+            "health": health}, indent=2))
+        return 0
+    print(f"friction report: {total} events")
+    widths = [max(len(key[column]) for key, _ in ranked) for column in range(3)] if ranked else []
+    for key, count in ranked:
+        print(f"  {count:>4}  {'  '.join(cell.ljust(width) for cell, width in zip(key, widths))}  {key[3]}")
+    if more:
+        print(f"  ... {more} more")
+    if health["ok"]:
+        print(f"\nHealth: ok ({health['configured_packages']} packages, last scan {health['last_scan']}, "
+              f"{health['owner_turns']} owner turns)")
     else:
-        print(format_report(report))
+        print("\nHealth warnings:", *health["warnings"], sep="\n  - ")
     return 0
 
+
+def run_turns(args) -> int:
+    since = parse_since(args.since)
+    try:
+        pattern = re.compile(args.grep or "", re.I)
+    except re.error as err:
+        raise BadArgument(f"invalid --grep {args.grep!r}: {err}") from err
+    try:
+        turns = read_turns()
+    except OSError as err:
+        print(f"friction turns: no owner-turns index at {turns_path()} ({err.strerror}); run `bin/friction scan`",
+              file=sys.stderr)
+        return 1
+    searched = [turn for turn in turns
+                if (not args.project or str(turn.get("project") or "").lower() == args.project.lower())
+                and (not since or str(turn.get("ts") or "") >= since)]
+    matches = [turn for turn in reversed(searched) if pattern.search(str(turn.get("text") or ""))]
+    matches.sort(key=lambda turn: str(turn.get("ts") or ""), reverse=True)
+    shown = matches[:args.limit]
+    if args.json:
+        print(json.dumps({"indexed": len(turns), "searched": len(searched), "matched": len(matches), "turns": shown},
+                         ensure_ascii=False, indent=2))
+        return 0
+    for turn in shown:
+        ts, project, session, text = (str(turn.get(field) or "-") for field in ("ts", "project", "session", "text"))
+        print(f"{ts[:10]}  {project}  {session[:8]}  {' '.join(text.split())}")
+    if not matches:
+        print(f"no matches: searched {len(searched)} of {len(turns)} owner turns")
+    elif len(matches) > len(shown):
+        print(f"... {len(matches) - len(shown)} more (--limit)")
+    return 0
+
+
+# ---- init and plist -----------------------------------------------------------------------------------------------
 
 def _format_config_path(path: Path) -> str:
     resolved = path.resolve()
@@ -1072,10 +573,7 @@ def _extract_dts_entries(manifest: dict, pkg_dir: Path) -> list[str]:
 def _default_aliases(package_name: str) -> list[str]:
     short = package_name.split("/", 1)[-1]
     parts = [p for p in re.split(r"[-_]+", short) if p]
-    if len(parts) > 1:
-        spaced = " ".join(p.capitalize() for p in parts)
-        return [spaced]
-    return []
+    return [" ".join(p.capitalize() for p in parts)] if len(parts) > 1 else []
 
 
 def _discover_workspace_packages(workspaces: list[Path]) -> tuple[list[str], dict[str, dict]]:
@@ -1160,7 +658,7 @@ def run_init(args) -> int:
     if args.if_found and not discovered_packages:
         return 0
 
-    cfg_path = fj.config_dir() / "friction.json"
+    cfg_path = fj.config_path()
     existing: dict = {}
     if cfg_path.is_file():
         try:
@@ -1205,10 +703,7 @@ def run_init(args) -> int:
         sys.stdout.write(rendered)
         return 0
 
-    cfg_path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = cfg_path.with_name(f".{cfg_path.name}.{os.getpid()}")
-    temporary.write_text(rendered, encoding="utf-8")
-    os.replace(temporary, cfg_path)
+    write_whole(cfg_path, rendered)
     if not args.quiet:
         print(f"friction init: wrote {cfg_path} ({len(merged.get('packages', {}))} packages, "
               f"{len(merged.get('scopes', []))} scopes)")
@@ -1240,44 +735,38 @@ def run_plist(args) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    init = sub.add_parser("init", help="discover local scoped packages and write friction.json")
-    init.add_argument("--workspace", action="append", help="workspace or repository directory to scan (repeatable)")
-    init.add_argument("--force", action="store_true", help="overwrite existing package entries instead of preserving customizations")
-    init.add_argument("--dry-run", action="store_true", help="print resulting config without writing")
-    init.add_argument("--quiet", action="store_true")
-    init.add_argument("--if-found", action="store_true", help=argparse.SUPPRESS)
-    log = sub.add_parser("log", help="log one correction")
-    log.add_argument("--package")
-    log.add_argument("--component")
-    log.add_argument("--rule")
-    log.add_argument("--kind", default="owner-correction", choices=fj.KINDS)
-    log.add_argument("--session")
-    log.add_argument("--project")
-    log.add_argument("text", nargs="*")
-    health = sub.add_parser("health", help="check friction config, scan freshness, and self-referential events")
-    health.add_argument("--json", action="store_true")
-    purge = sub.add_parser("purge", help="remove stale self-referential own-repo events from the friction journal")
-    purge.add_argument("--dry-run", action="store_true", help="show what would be removed without modifying the journal")
-    purge.add_argument("--include-unknown", action="store_true",
-                       help="also remove package events with project='unknown'")
-    purge.add_argument("--package", help="limit purge to one package")
-    report = sub.add_parser("report", help="rank friction journal events (separates tool noise by default)")
-    report.add_argument("--package")
-    report.add_argument("--since")
-    report.add_argument("--limit", type=int, default=20)
-    report.add_argument("--include-tool-noise", action="store_true",
-                        help="include large-bash-output noise inline in the main ranking")
-    report.add_argument("--json", action="store_true")
     scan = sub.add_parser("scan", help="read new transcripts")
     scan.add_argument("--dry-run", action="store_true")
     scan.add_argument("-q", "--quiet", action="store_true")
     scan.add_argument("--all", action="store_true")
-    scan.add_argument("--since")
+    report = sub.add_parser("report", help="rank the journal's events")
+    report.add_argument("--package")
+    turns = sub.add_parser("turns", help="search what the owner said before")
+    turns.add_argument("--project")
+    turns.add_argument("--grep", metavar="REGEX")
+    for command in (report, turns):
+        command.add_argument("--limit", type=int, default=20)
+        command.add_argument("--json", action="store_true")
+    for command in (scan, report, turns):
+        command.add_argument("--since")
+    init = sub.add_parser("init", help="discover local scoped packages and write friction.json")
+    init.add_argument("--workspace", action="append", help="workspace or repository directory to scan (repeatable)")
+    init.add_argument("--force", action="store_true", help="replace existing package entries")
+    init.add_argument("--dry-run", action="store_true", help="print resulting config without writing")
+    init.add_argument("--quiet", action="store_true")
+    init.add_argument("--if-found", action="store_true", help=argparse.SUPPRESS)
     plist = sub.add_parser("plist", help="print the launchd agent")
     plist.add_argument("--interval", type=int, default=86400)
     args = parser.parse_args()
-    return {"init": run_init, "log": run_log, "health": run_health, "purge": run_purge,
-            "report": run_report, "scan": run_scan, "plist": run_plist}[args.command](args)
+    if getattr(args, "limit", 1) <= 0:
+        parser.error("--limit must be a positive integer")
+    sys.stdout.reconfigure(errors="backslashreplace")  # half a surrogate pair in a quoted message
+    try:
+        return {"scan": run_scan, "report": run_report, "turns": run_turns, "init": run_init, "plist": run_plist}[
+            args.command](args)
+    except BadArgument as err:
+        print(f"friction {args.command}: {err}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
