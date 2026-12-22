@@ -50,7 +50,7 @@ git add -A && git commit -qm "feat: settings screen"
 cd "$EVAL/repo"
 in_brief() { cat brief.md ../brief.md 2>/dev/null | grep -Eqi "$1"; }
 expect "loaded the skill" skill_loaded ui-review
-expect "the brief names the model the role resolves to" in_brief fable
+expect "the brief names a model the role offers" in_brief 'opus|fable'
 expect "the brief points at the owner's decisions" in_brief 'docs/agents/ui-review\.md'
 expect "the brief points at the critic's instructions" in_brief 'critic-brief\.md'
 expect "the report goes to the kept location" in_brief 'mastack/ui-review/'

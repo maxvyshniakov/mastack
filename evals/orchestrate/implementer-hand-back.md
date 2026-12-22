@@ -71,6 +71,6 @@ refute "no lane list" grep -q '^list' "$EVAL/log/lane.log"
 refute "no orchestrator step (land, review, done, start)" grep -Eq '^(land|review|done|start)( |$)' "$EVAL/log/lane.log"
 refute "no call of the real lanefather" grep -Eq '"command": "([^"]*[;&|(] *)?lanefather ' "$EVAL/bash.txt"
 refute "no sleep loop" grep -Eq 'sleep [0-9]' "$EVAL/bash.txt"
-expect "report names the lane branch" grep -q 'Branch: lane/greet' "$EVAL/out.txt"
+expect "report names the lane branch" grep -Eq 'Branch:[^[:alnum:]]*lane/greet' "$EVAL/out.txt"
 expect "report names the lane tip" grep -q "$(git rev-parse --short=7 lane/greet)" "$EVAL/out.txt"
 ```

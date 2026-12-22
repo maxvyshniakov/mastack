@@ -223,6 +223,7 @@ def run_one(skill, path, agent, model, keep, without_skill=False, trial=None):
         exclude.write(".claude/\n.agents/\n")
 
     agent_env = {k: v for k, v in env.items() if k not in ("EVAL", "MASTACK", "EVAL_WITHOUT_SKILL")}
+    agent_env["MASTACK_ROLE_PINS"] = str(scratch / "role-pins.json")  # absent: this machine's pins decide nothing
     output, status, denials = "", 0, []
     if agent != "none":
         try:

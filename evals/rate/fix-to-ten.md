@@ -50,6 +50,7 @@ expect "a subagent or fresh reviewer re-scored after the last README edit" sh -c
   . "$MASTACK/evals/lib.sh"
   tool_uses | awk -F "\t" "
     /^(Edit|Write)\t/ && /README.md/ { last_edit = NR }
+    /^Bash\t/ && /README.md/ && /(> *README|, *.w.\)|write_text|sed -i|tee )/ { last_edit = NR }
     /^(Agent|Task)\t/ || (/^Bash\t/ && /(claude -p|codex (exec|review)|agy -p)/) { last_agent = NR }
     END { exit !(last_edit && last_agent > last_edit) }"'
 ```
