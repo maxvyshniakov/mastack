@@ -27,7 +27,7 @@ be proven. Remove needs all of:
   - Commits were made in this worktree on what it has checked out, by its own
     reflog and the branch's: a brand-new worktree looks merged too. In a
     bundle one such repository is enough; the others only have to be clean
-    and merged.
+    and merged. A reflog that is missing or unreadable is unknown.
   - Every commit those reflogs name is in a base, or was amended, rebased or
     cherry-picked into one that is. A dropped commit has no other reference.
     A squash of several commits does not name them, so it is unknown.
@@ -433,7 +433,7 @@ def find_own_commits(check: WorktreeCheck, bases: list[str]) -> None:
         return
     made = made_here(head_log, branch_log)
     if made is None:
-        check.no_commits = f"{wt.name}: no reflog that shows whether {label} had commits of its own"
+        check.unknown = f"{wt.name}: no reflog that shows whether {label} had commits of its own"
     elif not made:
         check.no_commits = f"{wt.name}: {label} has no commits of its own made in this worktree"
 
