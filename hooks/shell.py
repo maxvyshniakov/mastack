@@ -403,7 +403,7 @@ def test_end(s: str, i: int, subs: list[str]) -> int:
 # ---- syntax ---------------------------------------------------------------------------------------------------
 # A list is [(and_or, separator)]; an and_or is [(pipeline, op)] with op "&&", "||" or None for the last; a
 # pipeline is a Pipeline of commands; a command is ("simple", [Word]), ("group", list), ("subshell", list),
-# ("if", [(condition, body)], else_body), ("loop", condition, body), ("case", [body]) or ("function", body).
+# ("if", [(condition, body)], else_body), ("loop", condition, body), ("case", [body], whether an arm always runs) or ("function", body).
 
 class Pipeline(list):
     negated = False  # after `!`
@@ -591,16 +591,18 @@ class Parser:
         self.take()
         self.skip_separators()
         self.expect_word("in")
-        bodies = []
+        bodies, always = [], False
         while True:
             self.skip_separators()
             if self.word("esac"):
                 self.at += 1
-                return ("case", bodies)
+                return ("case", bodies, always)
             if self.op("("):
                 self.at += 1
+            start = self.at
             while not self.op(")"):
                 self.take()
+            always = always or any(isinstance(item, Word) and item.raw == "*" for item in self.items[start:self.at])
             self.at += 1
             bodies.append(self.parse_list(words={"esac"}, ops=CASE_ENDS))
             if self.op(*CASE_ENDS):
@@ -887,10 +889,19 @@ def distinct(worlds: list[World]) -> list[World]:
 
 def leaves(body: list) -> bool:
     """Whether a branch ends in exit, return, break or continue, so nothing after the compound runs from it."""
-    if not body or len(body[-1][0]) != 1 or len(body[-1][0][0][0]) != 1:
+    if not body:
         return False
-    kind, words, *_ = body[-1][0][0][0][0]
-    return kind == "simple" and program_name(unwrap(words)) in LEAVING
+    *earlier, (last, _) = body[-1][0]
+    if len(last) != 1 or not all(op == "&&" and all(prints(command) for command in pipeline)
+                                 for pipeline, op in earlier):
+        return False
+    kind, content, *_ = last[0]
+    return leaves(content) if kind == "group" else kind == "simple" and program_name(unwrap(content)) in LEAVING
+
+
+def prints(command: tuple) -> bool:
+    """Whether a command only prints, so what `&&` puts after it runs."""
+    return command[0] == "simple" and program_name(unwrap(command[1])) in {"echo", "printf", "print", ":", "true"}
 
 
 class Walker:
@@ -969,14 +980,15 @@ class Walker:
         elif kind == "if":
             yield from self.branches(command[1], command[2] or [], place)
         elif kind == "case":
-            yield from self.branches([([], body) for body in command[1]], [], place)
+            yield from self.branches([([], body) for body in command[1]], [], place, command[2])
         elif kind == "loop":
             yield from self.loop(command, place)
 
-    def branches(self, clauses: list, otherwise: list, place: Place) -> Iterator[Step]:
+    def branches(self, clauses: list, otherwise: list, place: Place, always: bool = False) -> Iterator[Step]:
+        """The branches of an if or case; `always`: one of the clauses runs, whatever `otherwise` holds."""
         place = place._replace(into=None)
         before, ends = self.worlds, []
-        for condition, body in [*clauses, ([], otherwise)]:
+        for condition, body in clauses if always else [*clauses, ([], otherwise)]:
             yield from self.walk(condition, place._replace(condition=True, followed=True))
             self.worlds, start = map(distinct, self.outcomes)
             yield from self.walk(body, place)
