@@ -7,7 +7,8 @@ It writes one named hook, `mastack`, into hooks.json of every Antigravity config
 one T3 Code keeps per provider account (~/.t3/userdata/providers/antigravity/*/config), or those listed in
 $MASTACK_ANTIGRAVITY_CONFIGS (colon-separated; empty for none). Directories that do not exist are skipped, so run
 bin/install again after adding an account in T3 Code. Other hooks in the file stay. Before writing, the file is copied
-to hooks.json.mastack-backup-<time>. A file that is not a JSON object is refused and left alone.
+to hooks.json.mastack-backup-<time>. A file that cannot be read, is not a JSON object, or changes meanwhile is refused
+and left alone; the other directories are still done.
 """
 from __future__ import annotations
 
@@ -48,21 +49,29 @@ def hook() -> dict:
 
 def register(path: Path, uninstall: bool, dry_run: bool) -> bool:
     print(path)
-    target = path.resolve()  # a symlinked file stays a symlink
-    before = target.read_text(encoding="utf-8") if target.exists() else ""
     try:
-        settings = json.loads(before) if before.strip() else {}
-    except ValueError as error:
-        settings = error
-    if not isinstance(settings, dict):
-        print("  refuse not a JSON object", file=sys.stderr)
+        return write(path.resolve(), uninstall, dry_run)  # a symlinked file stays a symlink
+    except (OSError, ValueError) as error:
+        print(f"  refuse {error}", file=sys.stderr)
         return False
-    if settings.get(NAME) == (None if uninstall else hook()):
+
+
+def content(target: Path) -> str:
+    return target.read_text(encoding="utf-8") if target.exists() else ""
+
+
+def write(target: Path, uninstall: bool, dry_run: bool) -> bool:
+    before = content(target)
+    settings = json.loads(before) if before.strip() else {}
+    if not isinstance(settings, dict):
+        raise ValueError("not a JSON object")
+    wanted = None if uninstall else hook()
+    if settings.get(NAME) == wanted:
         print("  ok     hooks" if not uninstall else "  ok     no mastack hook")
         return True
     settings.pop(NAME, None)
-    if not uninstall:
-        settings[NAME] = hook()
+    if wanted:
+        settings[NAME] = wanted
     print(f"  {'remove' if uninstall else 'add   '} PreToolUse run_command: {GUARD}")
     if dry_run:
         return True
@@ -72,6 +81,9 @@ def register(path: Path, uninstall: bool, dry_run: bool) -> bool:
     temporary.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if target.exists():
         shutil.copymode(target, temporary)
+    if content(target) != before:
+        temporary.unlink()
+        raise ValueError("the file changed while this ran; run it again")
     os.replace(temporary, target)
     return True
 

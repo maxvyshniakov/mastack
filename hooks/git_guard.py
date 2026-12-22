@@ -17,8 +17,8 @@ Denies the git shapes behind incidents of parallel agents on one machine (audit 
                    state_dir/worktrees, <repo>/.worktrees/, <repo>/.claude/worktrees/, and the session scratchpad (/tmp, $TMPDIR)
   bundle-worktree  git worktree remove of one repository inside a T3 bundle (~/.t3/worktrees/<workspace>/<id>/<repo>,
                    or $MASTACK_T3_WORKTREES), which leaves its sibling repositories on disk. Loop variables and
-                   assignments are followed; a target that stays unknown is denied only when the command names the
-                   T3 worktree directory
+                   assignments are followed; a target that stays unknown is denied only when what sets it, or else the
+                   command, names the T3 worktree directory
 
 push-by-name applies in the configured primary checkouts and in every worktree of their repositories, found through
 `git rev-parse --git-common-dir`; shared-checkout applies to the primary checkouts themselves, not to their
@@ -30,6 +30,7 @@ guard.log in the state directory; the override is the owner's, and deny messages
 """
 from __future__ import annotations
 
+import itertools
 import os
 import re
 import shlex
@@ -52,6 +53,8 @@ BRANCH_OPTIONS_WITH_VALUE = {"-u", "--set-upstream-to", "--sort", "--points-at",
                              "--contains", "--no-contains", "--forked", "--delete-merged"}
 PROTECTED_BRANCHES = frozenset({"main", "dev"})
 SHA = re.compile(r"^[0-9a-f]{7,40}$")
+BUNDLE_RULE = "bundle-worktree"
+EXPANSIONS = 500  # values followed per word
 KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{"}
 VARIABLE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
 WORKTREE_GC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "worktree-gc")
@@ -69,7 +72,7 @@ SAFE = {
     "worktree-location": "put the worktree under ~/.local/state/mastack/worktrees/<repo>/<name> (or {repo}/.worktrees/<name>, "
                          "{repo}/.claude/worktrees/<name>, or $TMPDIR), and wrap it with `spawnfather own --kind "
                          "worktree -- git worktree add ...` so it has an owner.",
-    "bundle-worktree": "remove whole bundles with `{gc} {bundles}`: it checks that every repository is clean, merged "
+    BUNDLE_RULE: "remove whole bundles with `{gc} {bundles}`: it checks that every repository is clean, merged "
                        "and idle, then removes them and their merged branches. If it refuses, leave the bundle and "
                        "report its reason.",
 }
@@ -193,25 +196,120 @@ def t3_worktrees() -> str:
 
 
 def t3_bundle(target: str) -> str | None:
-    """The T3 bundle (<root>/<workspace>/<id>) whose repository `target` is, or None."""
+    """The T3 bundle (<root>/<workspace>/<id>) whose repository `target` is, or None (a worktree nested deeper)."""
     root = t3_worktrees()
     parts = target[len(root) + 1:].split("/") if target.startswith(root + "/") else []
-    return os.path.join(root, *parts[:2]) if len(parts) >= 3 else None
+    return os.path.join(root, *parts[:2]) if len(parts) == 3 else None
 
 
-def git_verb(args, directory):
-    """Skip git's own options; return (verb, its arguments, the directory git runs in), verb None without one."""
-    position = 0
+def names_t3_worktrees(text: str) -> bool:
+    written = os.path.expanduser(os.environ.get("MASTACK_T3_WORKTREES") or "~/.t3/worktrees")
+    return any(root in text for root in (".t3/worktrees", t3_worktrees(), written))
+
+
+def origin(word: str, command: str) -> str:
+    """Where an unknown `word` comes from: the $(...) its variables are set from, else the whole command."""
+    names = "|".join(a or b for a, b in VARIABLE.findall(word))
+    found = re.findall(rf"\b(?:{names})(?:=|\s+in\s+)[\"']?\$\(([^()]*)\)", command) if names else []
+    return " ".join(found) or command
+
+
+def git_verb(args):
+    """Skip git's own options; return (verb, its arguments, the directories git changes to), verb None without one."""
+    position, chdirs = 0, []
     while position < len(args) and args[position].startswith("-"):
         option = args[position]
         if option == "-C" and position + 1 < len(args):
-            directory = resolve(directory, args[position + 1])
+            chdirs.append(args[position + 1])
         elif option.startswith("--work-tree="):
-            directory = resolve(directory, option.split("=", 1)[1])
+            chdirs.append(option.split("=", 1)[1])
         position += 2 if option in GIT_OPTIONS_WITH_VALUE else 1
-    if position >= len(args):
-        return None, [], directory
-    return args[position], args[position + 1:], directory
+    return (args[position] if position < len(args) else None), args[position + 1:], chdirs
+
+
+def substitutions(words):
+    """The command text inside the $(...), `...` and <(...) of a simple command."""
+    text = " ".join(words)
+    if "$(" not in text and "`" not in text and "<(" not in text:
+        return []
+    import shell
+    found = []
+    try:
+        for token in shell.tokens(shell.strip_heredocs(text)):
+            if isinstance(token, shell.Word):
+                found += token.subs
+    except (shell.Unreadable, ValueError, RecursionError):
+        pass
+    return found
+
+
+def shell_script(words) -> str | None:
+    """The script of `sh -c SCRIPT`, or None."""
+    c_idx = next((i for i in range(1, len(words) - 1)
+                  if words[i] not in ("-norc", "-rcfile", "-noprofile")
+                  and re.fullmatch(r"-[abefhiklmnptuvx]*c[abefhiklmnptuvx]*", words[i])),
+                 None)
+    if c_idx is None:
+        return None
+    script_idx = c_idx + 2 if (c_idx + 2 < len(words) and words[c_idx + 1] == "--") else c_idx + 1
+    return words[script_idx] if script_idx < len(words) else None
+
+
+class BundleRemovals:
+    """The `git worktree remove` targets of a command, with loop variables, assignments and `cd` followed.
+
+    Its own walk, apart from Guard's: it looks behind `do` and `then`, where Guard's rules do not."""
+
+    def __init__(self):
+        self.variables: dict[str, list[str]] = {}  # name: the values a loop or an assignment gives it
+        self.targets: list[str] = []
+        self.unknown: list[str] = []               # target words whose path could not be worked out
+
+    def expand(self, word: str) -> list[str]:
+        """`word` once per combination of its variables' values; unknown variables stay as written."""
+        names = list(dict.fromkeys(a or b for a, b in VARIABLE.findall(word) if self.variables.get(a or b)))
+        results = []
+        for values in itertools.islice(itertools.product(*(self.variables[name] for name in names)), EXPANSIONS):
+            known = dict(zip(names, values))
+            results.append(VARIABLE.sub(lambda m: known.get(m.group(1) or m.group(2), m.group(0)), word))
+        return results
+
+    def moved(self, directories, path):
+        found = [resolve(directory, target) for directory in directories for target in self.expand(path)]
+        return list(dict.fromkeys(found))[:EXPANSIONS]
+
+    def walk(self, command: str, directories: list[str | None]):
+        try:
+            parts = segments(command)
+        except ValueError:
+            return
+        for raw, _ in parts:
+            for sub in substitutions(raw):
+                self.walk(sub, directories)
+            assignments, words = unwrap(raw)
+            while words and words[0] in KEYWORDS:
+                assignments, words = unwrap(words[1:])
+            if not words:
+                self.variables.update({name: self.expand(value) for name, value in assignments.items()})
+                continue
+            name = os.path.basename(words[0])
+            if name == "for" and words[2:3] == ["in"]:
+                self.variables[words[1]] = [value for word in words[3:] for value in self.expand(word)][:EXPANSIONS]
+            elif name == "cd":
+                directories = self.moved(directories, words[1] if len(words) > 1 else "~")
+            elif name in SHELLS and (script := shell_script(words)) is not None:
+                self.walk(script, directories)
+            elif name == "git":
+                verb, rest, chdirs = git_verb(words[1:])
+                if verb == "worktree" and rest[:1] == ["remove"]:
+                    where = directories
+                    for path in chdirs:
+                        where = self.moved(where, path)
+                    for word in rest[1:]:
+                        if not word.startswith("-"):
+                            found = self.moved(where, word)
+                            self.targets += filter(None, found)
+                            self.unknown += [word] if None in found else []
 
 
 def shared_checkout(directory: str | None) -> str | None:
@@ -256,7 +354,6 @@ def protected_branch_name(name: str) -> bool:
 class Guard:
     def __init__(self):
         self.violations: list[tuple[str, str]] = []
-        self.variables: dict[str, list[str]] = {}  # name: the values a loop or an assignment gives it
 
     def deny(self, rule, what, **values):
         entry = (rule, f"[{rule}] {what} Safe: {SAFE[rule].format(**values)}")
@@ -270,71 +367,39 @@ class Guard:
             return
         current, pipefail = cwd, False
         for index, (raw, separator) in enumerate(parts):
-            raw_text = " ".join(raw)
-            if "$(" in raw_text or "`" in raw_text or "<(" in raw_text:
-                import shell
-                try:
-                    for tok in shell.tokens(shell.strip_heredocs(raw_text)):
-                        if isinstance(tok, shell.Word):
-                            for sub in tok.subs:
-                                self.check(sub, current)
-                except (shell.Unreadable, ValueError, RecursionError):
-                    pass
-            assignments, words = unwrap(raw)
+            for sub in substitutions(raw):
+                self.check(sub, current)
+            _, words = unwrap(raw)
             if not words:
-                for variable, value in assignments.items():
-                    self.variables[variable] = self.expand(value)
                 continue
-            self.bundle_removal(words, current, command)
             name = os.path.basename(words[0])
             if name == "set" and "pipefail" in words and not any(w.startswith("+") for w in words[1:]):
                 pipefail = True
             elif name == "cd":
                 current = resolve(current, words[1]) if len(words) > 1 else os.path.expanduser("~")
             elif name in SHELLS:
-                c_idx = next((i for i in range(1, len(words) - 1)
-                              if words[i] not in ("-norc", "-rcfile", "-noprofile")
-                              and re.fullmatch(r"-[abefhiklmnptuvx]*c[abefhiklmnptuvx]*", words[i])),
-                             None)
-                if c_idx is not None:
-                    script_idx = c_idx + 2 if (c_idx + 2 < len(words) and words[c_idx + 1] == "--") else c_idx + 1
-                    if script_idx < len(words):
-                        self.check(words[script_idx], current)
+                script = shell_script(words)
+                if script is not None:
+                    self.check(script, current)
             elif name == "git":
                 self.git(words[1:], current, parts, index, separator, pipefail)
 
-    def expand(self, word: str) -> list[str]:
-        """`word` with every variable this command sets replaced, once per value; unknown ones stay as written."""
-        results = [word]
-        for match in VARIABLE.finditer(word):
-            values = self.variables.get(match.group(1) or match.group(2))
-            if values and len(results) * len(values) <= 500:
-                results = [result.replace(match.group(0), value) for result in results for value in values]
-        return results
-
-    def bundle_removal(self, words, directory, command):
-        while words and words[0] in KEYWORDS:
-            words = unwrap(words[1:])[1]
-        if len(words) > 2 and words[0] == "for" and words[2] == "in":
-            self.variables[words[1]] = [value for word in words[3:] for value in self.expand(word)]
-        if not words or os.path.basename(words[0]) != "git":
-            return
-        verb, rest, directory = git_verb(words[1:], directory)
-        if verb != "worktree" or rest[:1] != ["remove"]:
-            return
-        targets = [target for word in rest[1:] if not word.startswith("-") for target in self.expand(word)]
-        resolved = [resolve(directory, target) for target in targets]
-        bundles = list(dict.fromkeys(filter(None, (t3_bundle(target) for target in resolved if target))))
+    def bundle_removals(self, command, cwd):
+        found = BundleRemovals()
+        found.walk(command, [cwd])
+        bundles = list(dict.fromkeys(filter(None, map(t3_bundle, found.targets))))
         if bundles:
-            self.deny("bundle-worktree", "`git worktree remove` here takes one repository out of a T3 bundle and leaves "
-                                         "its sibling repositories on disk.", gc=WORKTREE_GC, bundles=" ".join(bundles))
-        elif None in resolved and (".t3/worktrees" in command or t3_worktrees() in command):
-            self.deny("bundle-worktree", "`git worktree remove` gets its path from a variable in a command about T3 "
-                                         "worktrees; on one repository of a bundle it leaves the siblings on disk. (For "
-                                         "any other worktree, write its path out.)", gc=WORKTREE_GC, bundles="<bundle>...")
+            self.deny(BUNDLE_RULE, "`git worktree remove` here takes one repository out of a T3 bundle and leaves its "
+                                   "sibling repositories on disk.", gc=WORKTREE_GC, bundles=" ".join(bundles))
+        elif any(names_t3_worktrees(origin(word, command)) for word in found.unknown):
+            self.deny(BUNDLE_RULE, "`git worktree remove` gets its path from a variable in a command about T3 "
+                                   "worktrees; on one repository of a bundle it leaves the siblings on disk. (For any "
+                                   "other worktree, write its path out.)", gc=WORKTREE_GC, bundles="<bundle>...")
 
     def git(self, args, directory, parts, index, separator, pipefail):
-        verb, rest, directory = git_verb(args, directory)
+        verb, rest, chdirs = git_verb(args)
+        for path in chdirs:
+            directory = resolve(directory, path)
         if verb is None:
             return
         if verb in MUTATING and separator == "pipe" and not pipefail:
@@ -510,7 +575,7 @@ class Guard:
 
 
 def check(data: dict, only: str | None = None):
-    """The deny for the command, or None; `only` keeps the violations of one rule."""
+    """The deny for the command, or None; `only=BUNDLE_RULE` runs that rule alone."""
     command = hook_io.command_of(data)
     if command is None or "git" not in command:
         return None
@@ -524,8 +589,12 @@ def check(data: dict, only: str | None = None):
         hook_io.log("guard.log", f"git-guard override reason={reason!r} cwd={cwd} command={command!r}")
         return None
     guard = Guard()
-    guard.check(command, os.path.realpath(cwd) if isinstance(cwd, str) and cwd else None)
-    found = [text for rule, text in guard.violations if only in (None, rule)]
+    directory = os.path.realpath(cwd) if isinstance(cwd, str) and cwd else None
+    if only != BUNDLE_RULE:
+        guard.check(command, directory)
+    if "worktree" in command:
+        guard.bundle_removals(command, directory)
+    found = [text for _, text in guard.violations]
     if found:
         return hook_io.deny("git-guard denied this command.\n" + "\n".join(f"- {text}" for text in found))
     return None

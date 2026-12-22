@@ -24,7 +24,7 @@ def answer(data: dict) -> dict:
         return {}
     import git_guard
     denied = git_guard.check({"tool_input": {"command": command}, "cwd": args.get("Cwd") or data.get("cwd")},
-                             only="bundle-worktree")
+                             only=git_guard.BUNDLE_RULE)
     return {"decision": "deny", "reason": denied[1]} if denied else {}
 
 

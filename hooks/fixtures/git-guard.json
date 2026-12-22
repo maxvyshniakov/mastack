@@ -94,6 +94,36 @@
       "cwd": "{home}/app",
       "command": "for wt in $(ls -d ~/.t3/worktrees/work/*/app); do git worktree remove \"$wt\"; done",
       "rules": ["bundle-worktree"]
+    },
+    {
+      "name": "variable whose name begins with another's",
+      "cwd": "{home}/app",
+      "command": "w=work; wt=t3-a/app; git worktree remove ~/.t3/worktrees/$w/$wt",
+      "rules": ["bundle-worktree"]
+    },
+    {
+      "name": "cd into each bundle of a loop",
+      "cwd": "{home}/app",
+      "command": "for b in ~/.t3/worktrees/w/t3-a ~/.t3/worktrees/w/t3-b; do cd \"$b\" && git worktree remove app; done",
+      "rules": ["bundle-worktree"]
+    },
+    {
+      "name": "cd after then",
+      "cwd": "{home}/app",
+      "command": "if [ -d ~/.t3/worktrees/w/t3-a ]; then cd ~/.t3/worktrees/w/t3-a && git worktree remove app; fi",
+      "rules": ["bundle-worktree"]
+    },
+    {
+      "name": "shell -c after do",
+      "cwd": "{home}/app",
+      "command": "for wt in ~/.t3/worktrees/w/t3-a/app; do bash -c \"git worktree remove $wt\"; done",
+      "rules": ["bundle-worktree"]
+    },
+    {
+      "name": "bundle repository given to -C in a variable",
+      "cwd": "{home}/app",
+      "command": "B=~/.t3/worktrees/w/t3-a; git -C \"$B/app\" worktree remove ../kit",
+      "rules": ["bundle-worktree"]
     }
   ],
   "allow": [
@@ -135,6 +165,11 @@
     {"name": "worktree-gc on a bundle", "cwd": "{home}/app", "command": "for b in {home}/.t3/worktrees/work/t3-a {home}/.t3/worktrees/work/t3-b; do ~/mastack/bin/worktree-gc \"$b\"; done"},
     {"name": "loop over other worktrees beside a bundle path", "cwd": "{home}/app", "command": "ls {home}/.t3/worktrees/work/t3-a/app; for wt in ../lane-a ../lane-b; do git worktree remove \"$wt\"; done"},
     {"name": "unknown variable and no bundle in sight", "cwd": "{home}/app", "command": "git worktree remove \"$wt\""},
-    {"name": "bundle removal only mentioned", "cwd": "{home}/app", "command": "echo 'git worktree remove {home}/.t3/worktrees/work/t3-a/app'"}
+    {"name": "bundle removal only mentioned", "cwd": "{home}/app", "command": "echo 'git worktree remove {home}/.t3/worktrees/work/t3-a/app'"},
+    {"name": "single T3 worktrees through a variable of the loop body", "cwd": "{home}/app", "command": "for x in ~/.t3/worktrees/w/single-1 ~/.t3/worktrees/w/single-2; do wt=\"$x\"; git worktree remove \"$wt\"; done"},
+    {"name": "known variables that lead to a single worktree", "cwd": "{home}/app", "command": "w=foo/bar; wt=single-1; git worktree remove ~/.t3/worktrees/$w/../$wt"},
+    {"name": "another repository in a variable beside a bundle path", "cwd": "{home}/app", "command": "ls ~/.t3/worktrees/w/t3-a; REPO=~/app; git -C \"$REPO\" worktree remove ../old-lane"},
+    {"name": "temporary worktree beside a bundle path", "cwd": "{home}/app", "command": "ls ~/.t3/worktrees/w; wt=$(mktemp -d /tmp/pin-XXXXXX) && git -C ~/kit worktree add --detach \"$wt\" 7eca44a && git -C ~/kit worktree remove --force \"$wt\""},
+    {"name": "worktree nested in a bundle's repository", "cwd": "{home}/.t3/worktrees/w/t3-a/app", "command": "git worktree remove --force .claude/worktrees/base-56"}
   ]
 }
