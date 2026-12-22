@@ -20,14 +20,17 @@ Without --history it also scans the messages of commits not yet on origin/main.
 Without --history it then runs the tests: tracked files named `*_test.sh`,
 `*_test.py` or `test_*.py`, each with an empty home directory of its own and none
 of the caller's MASTACK_* and XDG_* variables. A test that writes to that home,
-tool caches aside, fails; skipped tests are listed with their reason. Exit status
-1 when anything is found or a test fails.
+tool caches aside, fails; skipped tests are listed with their reason. Where
+slotfather is installed the tests wait for and hold three of the machine's slots,
+unless the caller already holds a lease. Exit status 1 when anything is found or a
+test fails.
 """
 
 import argparse
 import concurrent.futures
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -141,6 +144,16 @@ def skipped_tests(output):
     return found
 
 
+def hold_slots():
+    """Start over under a slotfather lease, so the tests queue with the machine's other heavy work. They peak at 6.5
+    cores. Does nothing under a lease or without slotfather, as in CI."""
+    slotfather = shutil.which("slotfather")
+    if slotfather and not os.environ.get("SLOTFATHER_LEASE"):
+        sys.stderr.flush()
+        os.execv(slotfather, [slotfather, "run", "-n", "3", "--label", "mastack check", "--",
+                              sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
+
+
 def run_tests(limit):
     failed = []
     # Git exports repository bindings into hooks. Fixture Git commands must
@@ -148,7 +161,7 @@ def run_tests(limit):
     local_names = set(git("rev-parse", "--local-env-vars").decode().splitlines())
     # Nor may the caller's own settings and folders reach a test: without them it writes to its home, where it shows.
     test_env = {key: value for key, value in os.environ.items()
-                if key not in local_names and not key.startswith(("MASTACK_", "XDG_"))}
+                if key not in local_names and not key.startswith(("MASTACK_", "SLOTFATHER_", "XDG_"))}
     paths = sorted(
         path for path in git("ls-files", "-z", "*_test.sh", "*_test.py", "test_*.py", "*/test_*.py").decode().split("\0")
         if path)
@@ -246,6 +259,8 @@ def main():
         print(f"check: {len(findings)} finding(s); fix them or mark a deliberate line with check:allow", file=sys.stderr)
         return 1
     print("check: clean", file=sys.stderr)
+    if not args.history:
+        hold_slots()
     if not args.history and (failed := run_tests(args.test_timeout)):
         print(f"check: tests failed: {', '.join(failed)}", file=sys.stderr)
         return 1

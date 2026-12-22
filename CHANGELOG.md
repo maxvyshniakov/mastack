@@ -18,7 +18,8 @@
   longer read as a command; a piped `git worktree list` is no longer refused.
   Antigravity sessions now run every `git_guard` rule, not only `bundle-worktree`.
   zsh forms that could not be read (glob qualifiers, `for` without `do`, `=( )`)
-  are read, and what still cannot be is logged to `guard.log`.
+  are read, and what still cannot be is logged to `guard.log`. What follows `||`
+  is judged where the step before it failed: `cd <dir> || git reset --hard`.
 - **`pkill` with options after the pattern is refused.** macOS reads them as more
   patterns, so `pkill -f X -P 1` signals every process with a "1" in its command
   line. `pkill -P 1 -f X`, whose `-P` the hooks took for a signal name, now reads
@@ -34,7 +35,8 @@
   longer lose entries, and the subagent hook picks models through the same
   function as `bin/role`, cooldowns included. `bin/check` gives every test an
   empty home, fails a test that writes there, stops a hanging test with its
-  children, and lists skipped tests with the reason.
+  children, and lists skipped tests with the reason. It holds three `slotfather`
+  slots while the tests run, and `ui-review` runs its browsers under a slot too.
 - **Skills agree with each other.** Temporary worktrees go to
   `~/.local/state/mastack/worktrees/<repo>/` everywhere; `handoff` files no longer
   land in a temp directory; `rate`, `ui-review` and `iterate` prefer a reviewer

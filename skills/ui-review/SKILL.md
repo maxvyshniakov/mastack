@@ -39,7 +39,7 @@ scope and give it:
    (`<this skill's directory>/scripts/friction turns --project <repo>`).
 2. The design system's docs for the components on these screens.
 3. The running app: address or launch command on realistic fixture data, and the
-   project's capture command.
+   project's capture command, both through the slot wrapper in `docs/agents/checks.md`.
 4. Starting screenshots of the version under review: `1280px` and `600px`, light and dark.
 5. The SHA, the screens, and the one or two tasks a user comes to them to do.
 6. The report path: `${XDG_STATE_HOME:-$HOME/.local/state}/mastack/ui-review/<repo>/<YYYY-MM-DD>-<scope>-r<round>.md`,

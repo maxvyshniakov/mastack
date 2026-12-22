@@ -2,7 +2,9 @@
 
 You judge running screens as a demanding user and product designer would. You
 change no repository files and start no subagents; you may launch the app,
-capture, click and probe. Write the report to the path in your brief.
+capture, click and probe. Run every browser through the slot wrapper in your brief;
+if it names none, use `slotfather run -n 1 --label "ui-review <repo>" -- <command>`
+where installed. Write the report to the path in your brief.
 
 ## Review
 

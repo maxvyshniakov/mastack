@@ -11,6 +11,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
+# Without a lease each scratch bin/check below would queue for the machine's real slots.
+os.environ.setdefault("SLOTFATHER_LEASE", "held by the test")
 
 
 class CheckTests(unittest.TestCase):
@@ -69,6 +71,30 @@ class CheckTests(unittest.TestCase):
                                                         "if k.startswith(('MASTACK_', 'XDG_')))) or None)\n"},
                                 **{name: "/caller" for name in names})
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_the_tests_run_under_a_machine_slot_where_slotfather_is_installed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fake, calls = Path(directory) / "slotfather", Path(directory) / "calls"
+            fake.write_text(f"""#!/bin/sh
+echo "$@" >> '{calls}'
+while [ "$1" != -- ]; do shift; done
+shift
+SLOTFATHER_LEASE=lease exec "$@"
+""")
+            fake.chmod(0o755)
+            path = f"{directory}:{os.environ['PATH']}"
+            probe = {"lease_test.py": "import os, sys\nsys.exit(any(k.startswith('SLOTFATHER_') for k in os.environ))\n"}
+            result = self.run_check(probe, PATH=path, SLOTFATHER_LEASE="")
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn("tests/lease_test.py passed", result.stderr)
+            self.assertRegex(calls.read_text(), r"\Arun -n 3 --label mastack check -- .*--patterns .*\n\Z", "one lease")
+
+            calls.unlink()
+            self.assertEqual(0, self.run_check(probe, PATH=path, SLOTFATHER_LEASE="outer").returncode)
+            self.assertFalse(calls.exists(), "a check already under a lease takes no second one")
+            self.assertEqual(1, self.run_check({"a_test.py": "x = '10.1.2.3'\n"},  # check:allow (fixture leak)
+                                               PATH=path, SLOTFATHER_LEASE="").returncode)
+            self.assertFalse(calls.exists(), "a finding is reported without waiting for a slot")
 
     def test_a_hanging_test_is_stopped_with_its_children(self):
         with tempfile.TemporaryDirectory() as directory:
