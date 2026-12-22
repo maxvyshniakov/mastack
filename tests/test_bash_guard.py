@@ -54,7 +54,7 @@ class BashGuardTests(HookCase):
         self.assertIn("[stash]", reason)
         self.assertIn("docker-desktop denied", reason)
 
-    def test_a_plain_command_loads_no_parser(self):
+    def test_a_command_loads_only_the_checks_it_concerns(self):
         probe = ("import json, sys; sys.path.insert(0, sys.argv[1]); import bash_guard; "
                  "bash_guard.decide({'tool_input': {'command': sys.argv[2]}}); "
                  "print(json.dumps(sorted(m for m in sys.modules if m == 'shell' or m.endswith(('_guard', "
@@ -62,7 +62,7 @@ class BashGuardTests(HookCase):
         loaded = lambda command: json.loads(subprocess.run([sys.executable, "-c", probe, str(HOOKS), command],
                                                            capture_output=True, text=True, env=self.env).stdout)
         self.assertEqual(loaded("ls -la"), ["bash_guard"])
-        self.assertEqual(loaded("cd x && git status"), ["bash_guard", "git_guard"])
+        self.assertEqual(loaded("cd x && git status"), ["bash_guard", "git_guard", "shell"])
 
     def test_a_failing_check_is_logged_and_the_others_still_decide(self):
         import bash_guard

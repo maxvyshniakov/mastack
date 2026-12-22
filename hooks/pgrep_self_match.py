@@ -15,7 +15,7 @@ wait: in the condition of an if, while or until (`until ! pgrep -f X`), or anywh
 (`pgrep -f X || break`). A one-shot pgrep that only looks passes: at worst it lists a few shells too many. Bracketing
 one character (`[l]ane check X`) is the fix: the pattern no longer matches its own text. A pattern in a variable
 or a substitution is not seen, nor is one with -x (exact match) or -v (inverted); pgrep without -f matches
-process names only. Read like the unguarded-sequence guard reads the shell, and a command it cannot parse passes.
+process names only. shell.walk reads the command; one it cannot parse passes and is logged to guard.log.
 """
 from __future__ import annotations
 
@@ -29,37 +29,6 @@ from vocabulary import SIGNAL
 PROGRAMS = {"pgrep", "pkill"}
 WITH_VALUE = {"-F", "-G", "-g", "-P", "-t", "-U", "-u", "-s", "-J", "-d", "--signal"}
 SHELL = "/bin/zsh -c "
-
-
-def walk(lst, waits=False):
-    """(words, waits) for every simple command of a parsed list, in compound commands and substitutions too;
-    waits: it runs in an if, while or until condition or in a loop's body."""
-    for and_or, _ in lst:
-        for pipeline, _ in and_or:
-            for command in pipeline:
-                yield from inner(command, waits)
-
-
-def inner(command, waits):
-    kind = command[0]
-    if kind == "simple":
-        yield command[1], waits
-        for word in command[1]:
-            for sub in word.subs:
-                yield from walk(shell.read(sub), waits)
-    elif kind in ("group", "subshell", "function"):
-        yield from walk(command[1], waits)
-    elif kind == "if":
-        for condition, body in command[1]:
-            yield from walk(condition, True)
-            yield from walk(body, waits)
-        yield from walk(command[2] or [], waits)
-    elif kind == "loop":
-        yield from walk(command[1], True)
-        yield from walk(command[2], True)
-    elif kind == "case":
-        for body in command[1]:
-            yield from walk(body, waits)
 
 
 def patterns(words) -> list[str]:
@@ -95,18 +64,21 @@ def check(data: dict):
     if command is None or ("pgrep" not in command and "pkill" not in command):
         return None
     try:
-        parsed = shell.read(command)
         found = []
-        for words, waits in walk(parsed):
-            own = shell.unwrap(words)
-            program = (own[0].literal or "").rsplit("/", 1)[-1] if own else ""
+        skipped: list[str] = []
+        for step in shell.walk(command, skipped=skipped):
+            own, waits = step.own, step.place.condition or step.place.loop
+            program = shell.program_name(own)
             if program not in PROGRAMS or (program == "pgrep" and not waits):
                 continue
             for pattern in patterns(own):
                 if matches(pattern, SHELL + command):
                     found.append((shell.show(own), pattern))
-    except (shell.Unreadable, ValueError, IndexError, StopIteration, RecursionError):
+    except (shell.Unreadable, RecursionError):
+        hook_io.log_unreadable("pgrep-self-match", command)
         return None
+    for text in skipped:
+        hook_io.log_unreadable("pgrep-self-match", text)
     if not found:
         return None
     lines = [f"- `{shown}`: the pattern {pattern!r} matches this command's own text." for shown, pattern in

@@ -1,5 +1,7 @@
 """Shell reader for the Bash checks: strips heredoc bodies, tokenizes a zsh command line, parses compound
-commands, and unwraps leading assignments and wrapper programs.
+commands, unwraps leading assignments and wrapper programs, and walks the result (`walk`): every simple command with
+the directories and variables it may run with, what follows it, and the loops, conditions, branches and subshells
+around it. No check splits a command string itself.
 
 Read like the shell does: quoted text, comments and heredoc bodies are data; $(...), `...`, <(...) and ( ... )
 hold their own command text. Misses are preferred to false positives: a command this reader cannot parse raises
@@ -8,7 +10,9 @@ Unreadable, which the calling check treats as passing.
 from __future__ import annotations
 
 from collections.abc import Iterator
+import os
 import re
+from typing import NamedTuple
 
 from vocabulary import SHELLS, WRAPPERS
 
@@ -24,11 +28,21 @@ class Unreadable(Exception):
     pass
 
 
+class Expansion(str):
+    """The "\0" that stands for an expansion in Word.text, with the expansion as written."""
+    def __new__(cls, raw: str):
+        self = super().__new__(cls, "\0")
+        self.raw = raw
+        return self
+
+
 class Word:
-    def __init__(self, raw: str, text: str, subs: list[str],
+    def __init__(self, raw: str, text: str | list[str], subs: list[str],
                  parts: list[tuple[str, str | None]] = (), quoted: bool = False, array: bool = False):
         self.raw = raw      # as written
-        self.text = text    # quotes removed; each expansion is "\0"
+        self.text = "".join(text)  # quotes removed; each expansion is "\0"
+        # quotes removed, expansions as written: `"$A/b"` is $A/b
+        self.plain = "".join([getattr(piece, "raw", piece) for piece in text]) if "\0" in self.text else self.text
         self.subs = subs    # bodies of $(...), `...`, <(...)
         self.parts = list(parts)  # ("lit", None), ("param", name) or ("other", None), unquoted ones only
         self.quoted = quoted      # any quote, escape or $'...' in this word
@@ -159,20 +173,21 @@ def backtick(s: str, i: int, subs: list[str]) -> int:
 def dollar(s: str, i: int, text: list[str], subs: list[str],
            parts: list[tuple[str, str | None]] | None = None) -> int:
     if s.startswith("$((", i):
-        text.append("\0")
+        end = closing(s, i + 3, "(", ")") + 1
+        text.append(Expansion(s[i:end]))
         if parts is not None:
             parts.append(("other", None))
-        return closing(s, i + 3, "(", ")") + 1
+        return end
     if s.startswith("$(", i):
         end = closing(s, i + 2, "(", ")")
         subs.append(s[i + 2:end - 1])
-        text.append("\0")
+        text.append(Expansion(s[i:end]))
         if parts is not None:
             parts.append(("other", None))
         return end
     if s.startswith("${", i):
         end = closing(s, i + 2, "{", "}")
-        text.append("\0")
+        text.append(Expansion(s[i:end]))
         if parts is not None:
             body = s[i + 2:end - 1]
             parts.append(("param", body) if IDENTIFIER.match(body) else ("other", None))
@@ -189,7 +204,7 @@ def dollar(s: str, i: int, text: list[str], subs: list[str],
         return j + 1
     match = re.match(r"[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-]", s[i + 1:])
     if match:
-        text.append("\0")
+        text.append(Expansion(s[i:i + 1 + match.end()]))
         if parts is not None:
             name = match.group(0)
             parts.append(("param", name) if IDENTIFIER.match(name) else ("other", None))
@@ -206,14 +221,15 @@ def double(s: str, i: int, text: list[str], subs: list[str]) -> int:
         c = s[j]
         if c == '"':
             return j + 1
-        if c == "\\" and j + 1 < len(s):
-            text.append(s[j + 1])
+        if c == "\\" and j + 1 < len(s):  # inside "..." a backslash is itself unless it escapes one of these
+            text.append({"\n": ""}.get(s[j + 1], s[j + 1]) if s[j + 1] in '$`"\\\n' else s[j:j + 2])
             j += 2
         elif c == "$":
             j = dollar(s, j, text, subs)
         elif c == "`":
-            j = backtick(s, j, subs)
-            text.append("\0")
+            end = backtick(s, j, subs)
+            text.append(Expansion(s[j:end]))
+            j = end
         else:
             text.append(c)
             j += 1
@@ -228,7 +244,7 @@ def tokens(s: str) -> list:
     def end_word(i):
         nonlocal start, text, subs, parts, quoted, array
         if start is not None:
-            result.append(Word(s[start:i], "".join(text), subs, parts, quoted, array))
+            result.append(Word(s[start:i], text, subs, parts, quoted, array))
         start, text, subs, parts, quoted, array = None, [], [], [], False, False
 
     i = 0
@@ -254,8 +270,9 @@ def tokens(s: str) -> list:
             end = s.find("\n", i)
             i = len(s) if end < 0 else end
         elif at_start and (s.startswith("[[ ", i) or s.startswith("[[\t", i)):
-            end = test_end(s, i + 2)
-            result.append(Word(s[i:end], "[[", []))
+            inner: list[str] = []
+            end = test_end(s, i + 2, inner)
+            result.append(Word(s[i:end], "[[", inner))
             i = end
         elif at_start and s.startswith("((", i):
             end = closing(s, i + 2, "(", ")")
@@ -275,8 +292,9 @@ def tokens(s: str) -> list:
             i = double(s, i, text, subs)
         elif c == "`":
             start = i if at_start else start
-            i = backtick(s, i, subs)
-            text.append("\0")
+            end = backtick(s, i, subs)
+            text.append(Expansion(s[i:end]))
+            i = end
             parts.append(("other", None))
         elif c == "$":
             start = i if at_start else start
@@ -287,7 +305,7 @@ def tokens(s: str) -> list:
             start = i if at_start else start
             end = closing(s, i + 2, "(", ")")
             subs.append(s[i + 2:end - 1])
-            text.append("\0")
+            text.append(Expansion(s[i:end]))
             parts.append(("other", None))
             i = end
         elif c in "<>" or (c == "&" and s[i + 1:i + 2] == ">"):
@@ -309,7 +327,7 @@ def tokens(s: str) -> list:
             for inner in tokens(s[i + 1:end - 1]):
                 if isinstance(inner, Word):
                     subs.extend(inner.subs)
-            text.append("\0")
+            text.append(Expansion(s[i:end]))
             array = True
             i = end
         elif c in "()":
@@ -326,8 +344,8 @@ def tokens(s: str) -> list:
     return result
 
 
-def test_end(s: str, i: int) -> int:
-    """Index just past the `]]` that closes the [[ test whose body starts at i."""
+def test_end(s: str, i: int, subs: list[str]) -> int:
+    """Index just past the `]]` that closes the [[ test whose body starts at i; its $(...) bodies go to `subs`."""
     while i < len(s):
         c = s[i]
         if c == "\\":
@@ -335,9 +353,11 @@ def test_end(s: str, i: int) -> int:
         elif c == "'":
             i = single(s, i)
         elif c == '"':
-            i = double(s, i, [], [])
+            i = double(s, i, [], subs)
         elif c == "$":
-            i = dollar(s, i, [], [])
+            i = dollar(s, i, [], subs)
+        elif c == "`":
+            i = backtick(s, i, subs)
         elif s.startswith("]]", i) and s[i - 1] in " \t":
             return i + 2
         else:
@@ -425,6 +445,8 @@ class Parser:
     def parse_pipeline(self) -> list:
         if self.word("!"):
             self.at += 1
+        if self.word("time") and self.items[self.at + 1:self.at + 2] == [("op", "(")]:
+            self.at += 1  # `time ( ... )` times a subshell; before a simple command it is a wrapper
         result = [self.parse_command()]
         while self.op("|", "|&"):
             self.at += 1
@@ -575,35 +597,55 @@ def read(command: str) -> list:
 
 # ---- meaning --------------------------------------------------------------------------------------------------
 
-def unwrap(words: list[Word]) -> list[Word]:
-    """The command's own words: without leading assignments and wrappers such as env and nohup."""
+# Options of the wrappers that take the next word as their value.
+WRAPPER_VALUES = {
+    "env": {"-u", "--unset", "-C", "--chdir", "-P"},
+    "sudo": {"-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt", "-C", "-D", "--chdir", "-R", "-T",
+             "-U"},
+    "nice": {"-n", "--adjustment"},
+    "exec": {"-a"},
+}
+
+
+def unwrapped(words: list[Word]) -> tuple[list[Word], list[str], list[Word]]:
+    """A simple command as (its assignment words, its wrappers' names, the command's own words)."""
+    assignments: list[Word] = []
+    wrappers: list[str] = []
     index = 0
     while index < len(words) and ASSIGNMENT.match(words[index].raw):
+        assignments.append(words[index])
         index += 1
     while index < len(words) and (words[index].literal or "").rsplit("/", 1)[-1] in WRAPPERS:
         wrapper_at = index
         wrapper = (words[index].literal or "").rsplit("/", 1)[-1]
+        wrappers.append(wrapper)
         index += 1
         while index < len(words):
             option = words[index].literal or ""
             if ASSIGNMENT.match(words[index].raw):
+                assignments.append(words[index])
                 index += 1
             elif option == "--":
                 index += 1
                 break
             elif wrapper == "env" and option in ("--help", "--version"):
-                return []  # display, not execution
+                return assignments, wrappers, []  # display, not execution
             elif (wrapper == "env" and option in ("-S", "--split-string")) or (
                     wrapper in ("command", "builtin") and option in ("-v", "-V")):
                 # Don't execute the named words; the wrapper's own failure can still gate a later mutation.
-                return words[wrapper_at:]
-            elif wrapper == "env" and option in ("-u", "--unset", "-C", "--chdir"):
+                return assignments, wrappers, words[wrapper_at:]
+            elif option in WRAPPER_VALUES.get(wrapper, ()):
                 index += 2
             elif option.startswith("-"):
                 index += 1
             else:
                 break
-    return words[index:]
+    return assignments, wrappers, words[index:]
+
+
+def unwrap(words: list[Word]) -> list[Word]:
+    """The command's own words: without leading assignments and wrappers such as env and nohup."""
+    return unwrapped(words)[2]
 
 
 def show(words: list[Word]) -> str:
@@ -628,7 +670,7 @@ SHELL_LONG_FLAG_OPTIONS = frozenset({
 
 
 def shell_script(words: list[Word]) -> str | None:
-    """The inline script of `sh|bash|zsh ... -c [--] SCRIPT`, or None.
+    """The inline script of `sh|bash|zsh ... -c [--] SCRIPT`, its expansions as written, or None.
 
     Distinguishes real `-c` / short-option clusters containing `c` (`-lc`, `-ic`, `-ec`, `-c --`) from
     multi-letter single-dash shell options (`-norc`, `-rcfile <file>`, `-init-file <file>`, `-noprofile`,
@@ -644,7 +686,7 @@ def shell_script(words: list[Word]) -> str | None:
         arg = args[i].literal
         if arg is None:
             if has_c:
-                return None
+                return args[i].plain
             i += 1
             continue
         if arg in SHELL_LONG_VALUE_OPTIONS:
@@ -655,7 +697,7 @@ def shell_script(words: list[Word]) -> str | None:
             continue
         if arg == "--" or arg == "-":
             if has_c and i + 1 < len(args):
-                return args[i + 1].literal
+                return args[i + 1].plain
             return None
         if arg.startswith("--"):
             i += 1
@@ -677,91 +719,332 @@ def shell_script(words: list[Word]) -> str | None:
     return None
 
 
-def _walk_list(
-    lst: list,
-    recurse_shells: bool,
-    recurse_eval: bool,
-    depth: int,
-    max_depth: int,
-) -> Iterator[list[tuple[list[Word], list[Word]]]]:
-    for and_or, _ in lst:
-        for pipeline, _ in and_or:
-            stages: list[tuple[list[Word], list[Word]]] = []
-            for command in pipeline:
-                yield from _walk_command(command, recurse_shells, recurse_eval, depth, max_depth, stages)
-            if stages:
-                yield stages
+XARGS_WITH_VALUE = frozenset({"-n", "-I", "-J", "-L", "-P", "-s", "-E", "-R", "-S", "-a", "-d"})
+STDIN = "$XARGS"  # stands for the arguments xargs reads from its input
 
 
-def _walk_command(
-    command: tuple,
-    recurse_shells: bool,
-    recurse_eval: bool,
-    depth: int,
-    max_depth: int,
-    stages: list[tuple[list[Word], list[Word]]],
-) -> Iterator[list[tuple[list[Word], list[Word]]]]:
-    kind = command[0]
-    if kind == "simple":
-        raw_words: list[Word] = command[1]
-        if depth < max_depth:
-            for word in raw_words:
-                for sub in word.subs:
-                    yield from _walk_list(read(sub), recurse_shells, recurse_eval, depth + 1, max_depth)
-        own = unwrap(raw_words)
-        if not own:
+def xargs_command(own: list[Word]) -> list[Word]:
+    """The command `xargs ...` runs: a word it fills from its input holds STDIN, as does one added at the end when no
+    -I or -J says where the input goes."""
+    index, marker = 1, None
+    while index < len(own) and (option := own[index].literal or "").startswith("-"):
+        if option[:2] in ("-I", "-J"):
+            marker = option[2:] or (own[index + 1].literal if index + 1 < len(own) else None)
+        index += 2 if option in XARGS_WITH_VALUE else 1
+    command = own[index:]
+    if not command:
+        return []
+    if marker is None:
+        return [*command, Word(STDIN, [Expansion(STDIN)], [])]
+    return [Word(w.raw, [Expansion(w.plain.replace(marker, STDIN))], w.subs) if marker and marker in w.plain else w
+            for w in command]
+
+
+# ---- walker ---------------------------------------------------------------------------------------------------
+
+VARIABLE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
+WORLDS = 200         # ways to reach a command that are followed; more are dropped
+VALUE_LIMIT = 4096   # characters of a variable's value that are followed
+DECLARING = {"export", "local", "declare", "typeset", "readonly"}
+LEAVING = {"exit", "return", "break", "continue"}
+
+
+def resolve(directory: str | None, path: str) -> str | None:
+    """`path` as the shell reaches it from `directory`, or None when an expansion or the directory is unknown."""
+    if "$" in path:
+        path = re.sub(r"^\$(?:HOME\b|\{HOME\})", lambda _: os.path.expanduser("~"), path)
+        if re.match(r"\$\{?TMPDIR\b", path):
+            import tempfile
+            tmpdir = os.environ.get("TMPDIR") or tempfile.gettempdir()
+            path = re.sub(r"^\$(?:TMPDIR\b|\{TMPDIR\})", lambda _: tmpdir, path)
+    path = os.path.expanduser(path)
+    if "$" in path or "`" in path:
+        return None
+    if not os.path.isabs(path):
+        if directory is None:
+            return None
+        path = os.path.join(directory, path)
+    return os.path.realpath(path)
+
+
+class World(NamedTuple):
+    """One way to reach a command: a loop gives one per value, a branch one per outcome, so a directory and the
+    variables that led to it stay together."""
+    directory: str | None      # None: unknown
+    variables: dict[str, str]  # what assignments and loops gave them; a $(...) stays in the value as written
+    pipefail: bool = False
+
+    def trace(self, text: str) -> str:
+        """`text` with every variable set in the command replaced, also by a $(...) nobody can know the output of."""
+        if "$" not in text or not self.variables:
+            return text
+        return VARIABLE.sub(lambda m: self.variables.get(m.group(1) or m.group(2), m.group(0)), text)
+
+    def expand(self, text: str) -> str:
+        """`text` with the variables whose value is known replaced; the others stay as written."""
+        if "$" not in text or not self.variables:
+            return text
+
+        def value(match):
+            known = self.variables.get(match.group(1) or match.group(2))
+            return match.group(0) if known is None or "$" in known or "`" in known else known
+        return VARIABLE.sub(value, text)
+
+    def assign(self, name: str, value: str | None) -> World:
+        variables = {**self.variables}
+        if value is None or len(value) > VALUE_LIMIT:
+            variables.pop(name, None)
+        else:
+            variables[name] = value
+        return self._replace(variables=variables)
+
+
+class Place(NamedTuple):
+    """Where a command stands in the command line."""
+    depth: int = 0
+    followed: bool = False      # another command runs after it: next in its list or around it, or the loop's next turn
+    into: tuple | None = None   # the command that reads its output through a pipe
+    condition: bool = False     # in the condition of an if, while or until
+    loop: bool = False          # in a loop's condition or body
+    branch: bool = False        # in a branch of an if or case
+    subshell: bool = False      # in ( ... ), $(...) or `sh -c`: its cd and assignments end there
+
+
+class Step(NamedTuple):
+    """A simple command and its context."""
+    words: list[Word]        # all of it
+    assignments: list[Word]  # NAME=value before it, also those of `env NAME=value`
+    wrappers: list[str]      # env, nohup, ... around it
+    own: list[Word]          # the command itself, never empty
+    worlds: list[World]      # never empty
+    place: Place
+    pipeline: list           # the parsed commands of its pipeline
+    at: int                  # its position there
+
+    @property
+    def argv(self) -> list[Word]:
+        """What runs in the end: its own words, or the command that xargs starts."""
+        return xargs_command(self.own) if program_name(self.own) == "xargs" else self.own
+
+    @property
+    def reader(self) -> list[Word]:
+        """The own words of the simple command its output is piped into, or []."""
+        return unwrap(self.place.into[1]) if self.place.into and self.place.into[0] == "simple" else []
+
+    @property
+    def writer(self) -> list[Word]:
+        """The words of the simple command piped into it, or []."""
+        return self.pipeline[self.at - 1][1] if self.at and self.pipeline[self.at - 1][0] == "simple" else []
+
+
+def program_name(words: list[Word]) -> str:
+    return words[0].plain.rsplit("/", 1)[-1] if words else ""
+
+
+def distinct(worlds: list[World]) -> list[World]:
+    if len(worlds) < 2:
+        return worlds
+    return list({(w.directory, w.pipefail, *w.variables.items()): w for w in worlds}.values())[:WORLDS]
+
+
+def leaves(body: list) -> bool:
+    """Whether a branch ends in exit, return, break or continue, so nothing after the compound runs from it."""
+    if not body or len(body[-1][0]) != 1 or len(body[-1][0][0][0]) != 1:
+        return False
+    kind, words, *_ = body[-1][0][0][0][0]
+    return kind == "simple" and program_name(unwrap(words)) in LEAVING
+
+
+class Walker:
+    def __init__(self, worlds: list[World], recurse_shells: bool, recurse_eval: bool, max_depth: int,
+                 skipped: list[str] | None):
+        self.worlds = worlds
+        self.recurse_shells, self.recurse_eval, self.max_depth = recurse_shells, recurse_eval, max_depth
+        self.skipped = skipped
+
+    def walk(self, lst: list, place: Place) -> Iterator[Step]:
+        for at, (and_or, _) in enumerate(lst):
+            for pipeline, op in and_or:
+                last = op is None and at + 1 == len(lst)
+                here = place if last else place._replace(followed=True, into=None)
+                for stage, command in enumerate(pipeline):
+                    before = self.worlds
+                    into = pipeline[stage + 1] if stage + 1 < len(pipeline) else here.into
+                    yield from self.command(command, here._replace(into=into), pipeline, stage)
+                    if len(pipeline) > 1:  # each stage is a subshell
+                        self.worlds = before
+
+    def nested(self, text: str, place: Place) -> Iterator[Step]:
+        """The commands of a $(...) or a script: a shell of its own, whose exit status is judged by itself."""
+        try:
+            parsed = read(text)
+        except Unreadable:
+            if self.skipped is not None:
+                self.skipped.append(text)
             return
-        if depth < max_depth:
-            if recurse_shells:
-                script = shell_script(own)
-                if script is not None:
-                    yield from _walk_list(read(script), recurse_shells, recurse_eval, depth + 1, max_depth)
-                    return
-            if recurse_eval and (own[0].literal or "").rsplit("/", 1)[-1] == "eval":
+        before = self.worlds
+        yield from self.walk(parsed, place._replace(depth=place.depth + 1, followed=False, into=None, subshell=True))
+        self.worlds = before
+
+    def substitutions(self, words: list[Word], place: Place) -> Iterator[Step]:
+        if place.depth < self.max_depth:
+            for word in words:
+                for sub in word.subs:
+                    yield from self.nested(sub, place)
+
+    def command(self, command: tuple, place: Place, pipeline: list, at: int) -> Iterator[Step]:
+        kind = command[0]
+        if kind == "simple":
+            yield from self.simple(command[1], place, pipeline, at)
+        elif kind in ("group", "function"):
+            yield from self.walk(command[1], place)
+        elif kind == "subshell":
+            before = self.worlds
+            yield from self.walk(command[1], place._replace(subshell=True))
+            self.worlds = before
+        elif kind == "if":
+            yield from self.branches(command[1], command[2] or [], place)
+        elif kind == "case":
+            yield from self.branches([([], body) for body in command[1]], [], place)
+        elif kind == "loop":
+            yield from self.loop(command, place)
+
+    def branches(self, clauses: list, otherwise: list, place: Place) -> Iterator[Step]:
+        place = place._replace(into=None)
+        before, ends = self.worlds, []
+        for condition, body in [*clauses, ([], otherwise)]:
+            yield from self.walk(condition, place._replace(condition=True, followed=True))
+            start = self.worlds
+            yield from self.walk(body, place._replace(branch=True))
+            if not leaves(body):
+                ends += self.worlds
+            self.worlds = start
+        self.worlds = distinct(ends) or before
+
+    def loop(self, command: tuple, place: Place) -> Iterator[Step]:
+        header = command[3] if len(command) > 3 else []
+        yield from self.substitutions(header, place)
+        before = self.worlds
+        inside = place._replace(loop=True, followed=True, into=None)
+        name = header[1].plain if len(header) > 1 and IDENTIFIER.match(header[1].plain) else None
+        values = [word.plain for word in header[2:]]
+        values = values[1:] if values[:1] == ["in"] else [] if "in" in values else values
+        if name and values:
+            self.worlds = [world.assign(name, world.trace(value)) for value in values for world in before][:WORLDS]
+        elif name:
+            self.worlds = [world.assign(name, None) for world in before]
+        yield from self.walk(command[1], inside._replace(condition=True))
+        yield from self.walk(command[2], inside)
+        if name:  # the last turn is what the rest of the command sees
+            last = {world.trace(values[-1]) for world in before} if values else set()
+            self.worlds = [w for w in self.worlds if w.variables.get(name) in last] or self.worlds
+        else:
+            self.worlds = distinct([*before, *self.worlds])
+
+    def simple(self, words: list[Word], place: Place, pipeline: list, at: int) -> Iterator[Step]:
+        yield from self.substitutions(words, place)
+        assignments, wrappers, own = unwrapped(words)
+        if not own:
+            if not wrappers:
+                self.assign(assignments)
+            return
+        name = program_name(own)
+        if place.depth < self.max_depth:
+            script = shell_script(own) if self.recurse_shells and name in SHELLS else None
+            if script is not None:
+                yield from self.nested(script, place)
+                return
+            if self.recurse_eval and name == "eval":
                 text = " ".join(w.literal for w in own[1:] if w.literal is not None)
                 if text:
-                    yield from _walk_list(read(text), recurse_shells, recurse_eval, depth + 1, max_depth)
+                    yield from self.nested(text, place)
                 return
-        stages.append((raw_words, own))
-    elif kind in ("group", "subshell", "function"):
-        yield from _walk_list(command[1], recurse_shells, recurse_eval, depth, max_depth)
-    elif kind == "if":
-        for condition, body in command[1]:
-            yield from _walk_list(condition, recurse_shells, recurse_eval, depth, max_depth)
-            yield from _walk_list(body, recurse_shells, recurse_eval, depth, max_depth)
-        yield from _walk_list(command[2] or [], recurse_shells, recurse_eval, depth, max_depth)
-    elif kind == "loop":
-        if depth < max_depth and len(command) > 3:
-            for word in command[3]:
-                for sub in word.subs:
-                    yield from _walk_list(read(sub), recurse_shells, recurse_eval, depth + 1, max_depth)
-        yield from _walk_list(command[1], recurse_shells, recurse_eval, depth, max_depth)
-        yield from _walk_list(command[2], recurse_shells, recurse_eval, depth, max_depth)
-    elif kind == "case":
-        for body in command[1]:
-            yield from _walk_list(body, recurse_shells, recurse_eval, depth, max_depth)
+        worlds = self.worlds
+        if name == "xargs":
+            source = " | ".join(" ".join(w.raw for w in c[1]) if c[0] == "simple" else "..." for c in pipeline[:at])
+            self.worlds = [world.assign(STDIN[1:], f"$({world.trace(source)})") for world in worlds]
+        step = Step(words, assignments, wrappers, own, self.worlds, place, pipeline, at)
+        yield step
+        if name == "xargs":
+            script = shell_script(step.argv) if self.recurse_shells and place.depth < self.max_depth else None
+            if script is not None:
+                yield from self.nested(script, place)
+            self.worlds = worlds
+        elif name == "cd":
+            self.cd(next((w.plain for w in own[1:] if w.plain == "-" or not w.plain.startswith("-")), "~"))
+        elif name == "set" and any(w.plain == "pipefail" for w in own) \
+                and not any(w.plain.startswith("+") for w in own[1:]):
+            self.worlds = [world._replace(pipefail=True) for world in worlds]
+        elif name in DECLARING:
+            self.assign([w for w in own[1:] if ASSIGNMENT.match(w.raw)])
+        elif name == "read":
+            for word in own[1:]:
+                self.worlds = [world.assign(word.plain, None) for world in self.worlds]
+
+    def assign(self, words: list[Word]):
+        for word in words:
+            name, _, value = word.plain.partition("=")
+            known = IDENTIFIER.match(name) and not word.array
+            name = re.match(r"\w+", name).group(0)
+            self.worlds = [world.assign(name, world.trace(value) if known else None) for world in self.worlds]
+
+    def cd(self, path: str):
+        moved = []
+        for world in self.worlds:
+            target = world.variables.get("OLDPWD", "$OLDPWD") if path == "-" else world.expand(path)
+            here = world.assign("OLDPWD", world.directory)
+            moved.append(here._replace(directory=resolve(world.directory, target)))
+        self.worlds = moved
 
 
-def walk_pipelines(
-    command: str,
+def walk(
+    command: str | list,
+    directory: str | None = None,
     *,
     recurse_shells: bool = True,
     recurse_eval: bool = False,
     max_depth: int = 8,
-) -> Iterator[list[tuple[list[Word], list[Word]]]]:
-    """Yield each pipeline as a list of `(raw_words, unwrapped_words)` stages, recursing up to `max_depth` into
-    compound bodies, word substitutions, `sh|bash|zsh -c` scripts (`recurse_shells`), and `eval` (`recurse_eval`)."""
-    yield from _walk_list(read(command), recurse_shells, recurse_eval, 0, max_depth)
+    skipped: list[str] | None = None,
+) -> Iterator[Step]:
+    """Every simple command of `command` (its text, or what `read` made of it) run in `directory`, in the order the
+    shell reaches them and each once, up to `max_depth` nested layers: in compound commands, $(...), `sh|bash|zsh -c`
+    scripts (`recurse_shells`) and `eval` (`recurse_eval`). Raises Unreadable when the command cannot be read; nested
+    text that cannot be read is left out and added to `skipped`."""
+    walker = Walker([World(directory, {})], recurse_shells, recurse_eval, max_depth, skipped)
+    yield from walker.walk(read(command) if isinstance(command, str) else command, Place())
 
 
-def walk_commands(
-    command: str,
-    *,
-    recurse_shells: bool = True,
-    recurse_eval: bool = False,
-    max_depth: int = 8,
-) -> Iterator[tuple[list[Word], list[Word]]]:
-    """Yield `(raw_words, unwrapped_words)` for every simple command in `command` (up to `max_depth` nested layers)."""
-    for pipeline in walk_pipelines(command, recurse_shells=recurse_shells, recurse_eval=recurse_eval,
-                                   max_depth=max_depth):
-        yield from pipeline
+def first_command(parsed: list) -> list[Word]:
+    """The words of the first simple command of a parsed list, also inside ( ... ) and { ...; }; [] for another."""
+    while parsed:
+        command = parsed[0][0][0][0][0]
+        if command[0] == "simple":
+            return command[1]
+        if command[0] not in ("subshell", "group"):
+            break
+        parsed = command[1]
+    return []
+
+
+def only_command(text: str) -> list[Word] | None:
+    """The words of `text` when it is one simple command, else None."""
+    parsed = read(text)
+    if len(parsed) == 1 and len(parsed[0][0]) == 1 and len(parsed[0][0][0][0]) == 1:
+        command = parsed[0][0][0][0][0]
+        return command[1] if command[0] == "simple" else None
+    return None
+
+
+def walk_pipelines(command: str, **options) -> Iterator[list[tuple[list[Word], list[Word]]]]:
+    """Each pipeline of `walk` as a list of `(raw_words, unwrapped_words)` stages."""
+    pipelines: dict[int, list[Step]] = {}
+    for step in walk(command, **options):
+        pipelines.setdefault(id(step.pipeline), []).append(step)  # the step keeps the pipeline, so its id, alive
+    for steps in pipelines.values():
+        yield [(step.words, step.own) for step in steps]
+
+
+def walk_commands(command: str, **options) -> Iterator[tuple[list[Word], list[Word]]]:
+    """`(raw_words, unwrapped_words)` of every simple command of `walk`."""
+    for step in walk(command, **options):
+        yield step.words, step.own

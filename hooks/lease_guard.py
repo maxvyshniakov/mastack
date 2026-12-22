@@ -43,7 +43,6 @@ from vocabulary import SIGNAL
 KILLERS = {"kill", "pkill", "killall"}
 # Read-only commands whose output names the pids a kill gets.
 PRODUCERS = {"pgrep", "lsof", "cat"}
-XARGS_WITH_VALUE = {"-n", "-I", "-J", "-L", "-P", "-s", "-E", "-R", "-S"}
 KILLALL_WITH_VALUE = {"-u", "-t", "-c"}
 PKILL_WITH_VALUE = {"-F", "-G", "-g", "-P", "-t", "-U", "-u", "-s"}
 PER_PID_LIMIT = 48  # pids asked one by one; above it, only those in a lease's tree
@@ -101,13 +100,10 @@ def substitution(word) -> set[int]:
     """The pids a `$(producer ...)` word expands to."""
     if len(word.subs) != 1 or word.text.strip("\0").strip():
         raise Unresolved(word.raw)
-    parsed = shell.read(word.subs[0])
-    if len(parsed) != 1 or len(parsed[0][0]) != 1 or len(parsed[0][0][0][0]) != 1:
+    words = shell.only_command(word.subs[0])
+    if words is None:
         raise Unresolved(word.raw)
-    command = parsed[0][0][0][0][0]
-    if command[0] != "simple":
-        raise Unresolved(word.raw)
-    return produced(command[1])
+    return produced(words)
 
 
 class Targets:
@@ -210,67 +206,33 @@ def killall_targets(args) -> Targets | None:
     return targets
 
 
-def pipelines(lst):
-    """Every pipeline of a parsed list, in compound commands and command substitutions too."""
-    for and_or, _ in lst:
-        for pipeline, _ in and_or:
-            yield pipeline
-            for command in pipeline:
-                yield from inner(command)
-
-
-def inner(command):
-    kind = command[0]
-    if kind == "simple":
-        for word in command[1]:
-            for sub in word.subs:
-                yield from pipelines(shell.read(sub))
-    elif kind in ("group", "subshell", "function"):
-        yield from pipelines(command[1])
-    elif kind == "if":
-        for condition, body in command[1]:
-            yield from pipelines(condition)
-            yield from pipelines(body)
-        yield from pipelines(command[2] or [])
-    elif kind == "loop":
-        yield from pipelines(command[1])
-        yield from pipelines(command[2])
-    elif kind == "case":
-        for body in command[1]:
-            yield from pipelines(body)
-
-
-def kills(command: str) -> list[tuple[str, Targets]]:
-    """Each kill in the command, as written, with what it signals; unresolvable ones are left out."""
+def kills(command: str | list) -> list[tuple[str, Targets]]:
+    """Each kill in the command (text or parsed), as written, with what it signals; unresolvable ones are left out."""
     found = []
-    for pipeline in pipelines(shell.read(command)):
-        for index, element in enumerate(pipeline):
-            if element[0] != "simple":
-                continue
-            words = shell.unwrap(element[1])
-            if not words:
-                continue
-            program, stdin = name(words[0]), None
-            if program == "xargs":
-                rest = words[1:]
-                while rest and (rest[0].literal or "").startswith("-"):
-                    rest = rest[2:] if rest[0].literal in XARGS_WITH_VALUE else rest[1:]
-                if not rest or name(rest[0]) != "kill" or index == 0 or pipeline[index - 1][0] != "simple":
-                    continue
-                try:
-                    stdin = produced(pipeline[index - 1][1])
-                except (Unresolved, shell.Unreadable):
-                    continue
-                words, program = rest, "kill"
-            if program not in KILLERS:
+    skipped: list[str] = []
+    for step in shell.walk(command, skipped=skipped):
+        words, stdin = step.own, None
+        program = name(words[0])
+        if program == "xargs":
+            words = shell.xargs_command(words)
+            if not words or name(words[0]) != "kill" or not step.writer:
                 continue
             try:
-                targets = {"kill": lambda a: kill_targets(a, stdin), "pkill": pkill_targets,
-                           "killall": killall_targets}[program](words[1:])
+                stdin = produced(step.writer)
             except (Unresolved, shell.Unreadable):
                 continue
-            if targets is not None:
-                found.append((shell.show(words), targets))
+            words, program = [w for w in words if w.plain != shell.STDIN], "kill"
+        if program not in KILLERS:
+            continue
+        try:
+            targets = {"kill": lambda a: kill_targets(a, stdin), "pkill": pkill_targets,
+                       "killall": killall_targets}[program](words[1:])
+        except (Unresolved, shell.Unreadable):
+            continue
+        if targets is not None:
+            found.append((shell.show(words), targets))
+    for text in skipped:
+        hook_io.log_unreadable("lease-guard", text)
     return found
 
 
@@ -477,19 +439,18 @@ def check(data: dict):
         return None
     try:
         parsed = shell.read(command)
-        # The override is a leading assignment of the first command.
-        words = parsed[0][0][0][0][0][1] if parsed and parsed[0][0][0][0][0][0] == "simple" else []
-    except (shell.Unreadable, ValueError, IndexError, RecursionError):
+    except (shell.Unreadable, RecursionError):
+        hook_io.log_unreadable("lease-guard", command)
         return None
     override = None
-    for word in words:
+    for word in shell.first_command(parsed):  # the override is a leading assignment of the first command
         if not shell.ASSIGNMENT.match(word.raw):
             break
         key, _, value = word.text.partition("=")
         if key == "LEASE_GUARD_OK" and value.strip():
             override = value.strip()
     try:
-        found = findings(kills(command), Caller(data))
+        found = findings(kills(parsed), Caller(data))
     except (shell.Unreadable, ValueError, IndexError, RecursionError):
         return None
     if found and override and hook_io.card_reaches_owner(data):

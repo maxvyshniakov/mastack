@@ -90,6 +90,78 @@ class ShellWalkerTests(unittest.TestCase):
             nested_7 = f"sh -c {json.dumps(nested_7)}"
         self.assertEqual(self.walked_programs(nested_7), [["echo", "inner"]])
 
+    def steps(self, command: str, directory: str = "/w") -> dict[str, shell.Step]:
+        return {" ".join(w.plain for w in step.own): step for step in shell.walk(command, directory)}
+
+    def directories(self, command: str, program: str = "x") -> list[str | None]:
+        return [world.directory for world in self.steps(command)[program].worlds]
+
+    def test_a_step_knows_the_directories_it_may_run_in(self):
+        for command, expected in {
+            "cd /a && x": ["/a"],
+            "(cd /a); x": ["/w"],
+            "cd /a | y; x": ["/w"],
+            "echo $(cd /a); x": ["/w"],
+            "sh -c 'cd /a; x'": ["/a"],
+            "D=/a; cd $D/b && x": ["/a/b"],
+            "cd $UNSET && x": [None],
+            "cd $UNSET && cd /a && x": ["/a"],
+            "cd /a; cd /b; cd -; x": ["/a"],
+            "if y; then cd /a; fi; x": ["/a", "/w"],
+            "if y; then cd /a; else cd /b; fi; x": ["/a", "/b"],
+            "if y; then cd /a; else exit; fi; x": ["/a"],
+            "case $v in a) cd /a;; esac; x": ["/a", "/w"],
+            "for d in /a /b; do cd $d; x; done": ["/a", "/b"],
+            "for d in /a /b; do cd $d; done; x": ["/b"],
+        }.items():
+            with self.subTest(command):
+                self.assertEqual(self.directories(command), expected)
+
+    def test_values_that_led_to_a_step_stay_together(self):
+        step = self.steps("for d in a b; do cd /$d; E=$d-$d; x $E; done")["x $E"]
+        self.assertEqual([(w.directory, w.expand("$E")) for w in step.worlds], [("/a", "a-a"), ("/b", "b-b")])
+
+    def test_an_unknown_value_is_traced_but_not_expanded(self):
+        world = self.steps("d=$(ls /q); x")["x"].worlds[0]
+        self.assertEqual((world.expand("$d/a"), world.trace("$d/a")), ("$d/a", "$(ls /q)/a"))
+        self.assertEqual(self.steps("d=1; read d; x")["x"].worlds[0].trace("$d"), "$d")
+
+    def test_a_step_knows_its_place(self):
+        place = lambda command: self.steps(command)["x"].place
+        flags = ("followed", "condition", "loop", "branch", "subshell")
+        for command, expected in {
+            "x": set(), "y; x": set(), "x; y": {"followed"}, "x || y": {"followed"},
+            "if x; then y; fi": {"followed", "condition"}, "if y; then x; fi": {"branch"},
+            "if y; then x; fi; z": {"branch", "followed"}, "(x)": {"subshell"}, "{ x; }": set(),
+            "while x; do y; done": {"followed", "condition", "loop"}, "for a in b; do x; done": {"followed", "loop"},
+            "y $(x); z": {"subshell"}, "until bash -c x; do y; done": {"condition", "loop", "subshell"},
+        }.items():
+            with self.subTest(command):
+                self.assertEqual({flag for flag in flags if getattr(place(command), flag)}, expected)
+
+    def test_a_step_knows_its_pipeline_wrappers_and_assignments(self):
+        step = self.steps("w a | A=1 env -u B C=2 nohup x | r b")["x"]
+        text = lambda words: [w.plain for w in words]
+        self.assertEqual((text(step.writer), text(step.reader), step.wrappers, text(step.assignments)),
+                         (["w", "a"], ["r", "b"], ["env", "nohup"], ["A=1", "C=2"]))
+        self.assertEqual(text(self.steps("(y; x) | r")["x"].reader), ["r"])
+        self.assertEqual(text(self.steps("(x; y) | r")["x"].reader), [])
+
+    def test_xargs_runs_its_command_with_unknown_arguments(self):
+        for command, expected in {"xargs -n 1 x -a": ["x", "-a", shell.STDIN], "xargs -I{} x {}/b c": ["x", f"{shell.STDIN}/b", "c"],
+                                  "xargs -J % x % c": ["x", shell.STDIN, "c"], "xargs": []}.items():
+            with self.subTest(command):
+                step = next(shell.walk(command))
+                self.assertEqual([w.plain for w in step.argv], expected)
+
+    def test_many_loop_values_stay_bounded(self):
+        nested = "for a in {0}; do for b in {0}; do for c in {0}; do x; done; done; done".format(" ".join("abcdefghijkl"))
+        self.assertEqual(len(self.steps(nested)["x"].worlds), shell.WORLDS)
+
+    def test_double_quotes_keep_backslashes_that_escape_nothing(self):
+        word = shell.tokens(r'''"a\.b \$c \\ \"d"''')[0]
+        self.assertEqual(word.literal, r'''a\.b $c \ "d''')
+
 
 class CrossHookShellCTests(HookCase):
     """Verify -rcfile -c, -c --, and -norc behavior across AST-walking hooks."""

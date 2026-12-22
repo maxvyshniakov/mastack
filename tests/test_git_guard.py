@@ -142,6 +142,17 @@ class GitGuardTests(HookCase):
     def test_unreadable_or_empty_input_passes(self):
         self.assertFailsOpen("git_guard.py")
 
+    def test_a_command_or_script_that_cannot_be_read_passes_and_is_logged(self):
+        log = self.tmp / "state" / "guard.log"
+        for script, command in (("git_guard.py", "git stash 'x"), ("pgrep_self_match.py", "pkill -f 'x"),
+                                ("lease_guard.py", "kill 1 'x")):
+            with self.subTest(script):
+                self.assertIsNone(self.bash(script, command, "{home}/app"))
+                self.assertIn(f"unreadable, passed: {command!r}", log.read_text().splitlines()[-1])
+        reason = self.denied(self.bash("git_guard.py", "bash -c 'if git log'; git stash", "{home}/app"))
+        self.assertIn("[stash]", reason)
+        self.assertIn("git-guard unreadable, passed: 'if git log'", log.read_text().splitlines()[-1])
+
     def test_dot_worktrees_allowed_as_neutral_repo_worktree_dir(self):
         self.assertIsNone(self.bash("git_guard.py", "git worktree add .worktrees/feat -b feat", "{home}/app"))
         self.assertIsNone(self.bash("git_guard.py", "git reset --hard HEAD", "{home}/app/.worktrees/feat"))
