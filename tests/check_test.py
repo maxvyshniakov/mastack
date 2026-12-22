@@ -19,34 +19,86 @@ class CheckTests(unittest.TestCase):
             with self.subTest(with_index=with_index):
                 self.check_hook_context(with_index)
 
-    def test_each_test_has_its_own_home_and_fails_when_it_writes_to_the_default_state(self):
-        """The runner gives each test an empty home, so one that forgets to isolate its state is caught there and
-        other sessions writing to the real state directory are not."""
-        with tempfile.TemporaryDirectory(prefix="mastack-check-") as temporary:
-            root = Path(temporary) / "repo"
-            for directory in ("bin", "tests", "hooks"):
-                (root / directory).mkdir(parents=True)
-            shutil.copyfile(ROOT / "bin/check", root / "bin/check")
-            shutil.copyfile(ROOT / "hooks/hook_io.py", root / "hooks/hook_io.py")
-            (root / "patterns").write_text("")
-            log = "import sys; sys.path.insert(0, 'hooks'); import hook_io; "
-            (root / "tests/leaks_test.py").write_text(log + "hook_io.log('guard.log', 'a leak')\n")
-            (root / "tests/isolated_test.py").write_text(
-                "import os, tempfile\nos.environ['MASTACK_HOOK_STATE'] = tempfile.mkdtemp()\n"
-                + log + "hook_io.log('guard.log', 'kept to itself')\n")
-            real = Path(temporary) / "real-home"
-            real.mkdir()
-            env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "MASTACK_"))}
-            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null", HOME=str(real),
-                       XDG_STATE_HOME=str(real / "xdg-state"))
-            for args in (("init", "-q"), ("add", ".")):
-                subprocess.run(["git", "-C", str(root), *args], env=env, check=True)
-            result = subprocess.run([sys.executable, str(root / "bin/check"), "--patterns", str(root / "patterns")],
-                                    cwd=root, env=env, capture_output=True, text=True, timeout=30)
+    def run_check(self, tests: dict[str, str], *options: str, **environment: str):
+        """bin/check of a scratch repository holding `tests`, with `environment` in its caller's."""
+        temporary = tempfile.TemporaryDirectory(prefix="mastack-check-")
+        self.addCleanup(temporary.cleanup)
+        root, self.real_home = Path(temporary.name) / "repo", Path(temporary.name) / "real-home"
+        for directory in (root / "bin", root / "tests", root / "hooks", self.real_home):
+            directory.mkdir(parents=True)
+        shutil.copyfile(ROOT / "bin/check", root / "bin/check")
+        shutil.copyfile(ROOT / "hooks/hook_io.py", root / "hooks/hook_io.py")
+        (root / "patterns").write_text("")
+        for name, text in tests.items():
+            (root / "tests" / name).write_text(text)
+        env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "MASTACK_"))}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null", HOME=str(self.real_home), **environment)
+        for args in (("init", "-q"), ("add", ".")):
+            subprocess.run(["git", "-C", str(root), *args], env=env, check=True)
+        return subprocess.run([sys.executable, str(root / "bin/check"), "--patterns", str(root / "patterns"), *options],
+                              cwd=root, env=env, capture_output=True, text=True, timeout=30)
+
+    def test_a_test_that_writes_to_its_home_fails(self):
+        """The runner gives each test an empty home, so one that forgets to isolate itself is caught there and other
+        sessions writing to the real home are not."""
+        log = "import sys; sys.path.insert(0, 'hooks'); import hook_io; "
+        write = ("import pathlib; p = pathlib.Path.home() / {!r}; p.parent.mkdir(parents=True, exist_ok=True); "
+                 "p.write_text('x')\n").format
+        leaks = {"state_test.py": (log + "hook_io.log('guard.log', 'a leak')\n", ".local/state/mastack/guard.log")}
+        for number, path in enumerate((".claude/settings.json", ".gemini/config/hooks.json", ".local/share/mastack/x")):
+            leaks[f"write{number}_test.py"] = (write(path), path)
+        leaks["link_test.py"] = ("import os, pathlib; h = pathlib.Path.home(); (h / '.agents').mkdir(); "
+                                 "os.symlink('/nowhere', h / '.agents/skills')\n", ".agents/skills")
+        leaks["folder_test.py"] = ("import pathlib; (pathlib.Path.home() / '.codex').mkdir()\n", ".codex")
+        clean = {"isolated_test.py": "import os, tempfile\nwith tempfile.TemporaryDirectory() as own:\n"
+                                     "    os.environ['MASTACK_HOOK_STATE'] = own\n    "
+                                     + log + "hook_io.log('guard.log', 'kept to itself')\n",
+                 "cache_test.py": write(".npm/_logs/x") + write("Library/Caches/python/x") + write(".cache/uv/x")}
+        result = self.run_check({**{name: text for name, (text, _) in leaks.items()}, **clean})
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        failed = ", ".join(f"tests/{name}" for name in sorted(leaks))
+        self.assertIn(f"tests failed: {failed}\n", result.stderr, "only the ones that leak")
+        for name, (_, path) in leaks.items():
+            self.assertRegex(result.stdout, rf"tests/{name} wrote to its home directory: {path}\n")
+        self.assertEqual([], list(self.real_home.iterdir()), "the real home is untouched")
+
+    def test_no_setting_of_the_caller_reaches_a_test(self):
+        names = ("MASTACK_FRICTION_STATE", "MASTACK_CLAUDE_SETTINGS", "MASTACK_PIN_DIR", "MASTACK_ADDED_LATER",
+                 "XDG_DATA_HOME", "XDG_CACHE_HOME")
+        result = self.run_check({"environment_test.py": "import os, sys\nsys.exit(' '.join(sorted(k for k in os.environ "
+                                                        "if k.startswith(('MASTACK_', 'XDG_')))) or None)\n"},
+                                **{name: "/caller" for name in names})
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_a_hanging_test_is_stopped_with_its_children(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pid = Path(directory) / "pid"
+            result = self.run_check({"hangs_test.py": "import subprocess, sys, time\n"
+                                     "child = subprocess.Popen(['sleep', '300'])\n"
+                                     f"open({str(pid)!r}, 'w').write(str(child.pid))\n"
+                                     "print('last words', flush=True)\ntime.sleep(300)\n"}, "--test-timeout", "2")
             self.assertEqual(1, result.returncode, result.stdout + result.stderr)
-            self.assertIn("tests failed: tests/leaks_test.py\n", result.stderr, "only the one that leaks")
-            self.assertIn(".local/state/mastack/guard.log", result.stdout)
-            self.assertEqual([], list(real.iterdir()), "the real home is untouched")
+            self.assertIn("last words", result.stdout)
+            self.assertIn("tests/hangs_test.py timed out after 2s", result.stdout)
+            state = subprocess.run(["ps", "-o", "stat=", "-p", pid.read_text()], capture_output=True, text=True).stdout
+            self.assertIn(state.strip()[:1], ("", "Z"), "the child is gone")
+
+    def test_skipped_tests_are_listed_with_their_reason(self):
+        result = self.run_check({"skips_test.py": """
+import unittest
+class T(unittest.TestCase):
+    def test_a(self):
+        "Its first line."
+        self.skipTest("no tool here")
+    @unittest.skip("not on this system")
+    def test_b(self): pass
+    def test_c(self): pass
+unittest.main()
+"""})
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertRegex(result.stderr, r"check: tests/skips_test.py skipped test_a.*no tool here")
+        self.assertRegex(result.stderr, r"check: tests/skips_test.py skipped test_b.*not on this system")
+        self.assertNotIn("test_c", result.stderr)
 
     def check_hook_context(self, with_index):
         with tempfile.TemporaryDirectory(prefix="mastack-check-") as temporary:

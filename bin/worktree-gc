@@ -24,10 +24,13 @@ be proven. Remove needs all of:
     `origin/main`, `origin/master`, or `origin/HEAD` when `origin` exists;
     local `dev`/`main`/`master` only in repos with no `origin` remote), either
     by ancestry (`merge-base --is-ancestor`) or by content (`git cherry`).
-  - The branch had commits of its own and they are the merged ones, by the
-    branch's reflog (the worktree's own for a detached HEAD): a brand-new
-    worktree looks merged too. No reflog is unknown. In a bundle one such
-    repository is enough; the others only have to be clean and merged.
+  - Commits were made in this worktree on what it has checked out, by its own
+    reflog and the branch's: a brand-new worktree looks merged too. In a
+    bundle one such repository is enough; the others only have to be clean
+    and merged. A reflog that is missing or unreadable is unknown.
+  - Every commit those reflogs name is in a base, or was amended, rebased or
+    cherry-picked into one that is. A dropped commit has no other reference.
+    A squash of several commits does not name them, so it is unknown.
 Besides:
   - Never uses `rm -rf`; removes worktrees via `git worktree remove`, deletes
     merged non-protected branches with `git branch -d` (`-D` only for
@@ -48,13 +51,17 @@ from dataclasses import dataclass, field
 PROTECTED_BRANCHES = frozenset({"main", "dev", "master"})
 IGNORABLE_LEFTOVERS = frozenset({".DS_Store"})
 
-# Reflog messages of a step that made a commit, as opposed to moving to an existing one.
-MADE_COMMIT = re.compile(r"(?:commit(?: \([^)]*\))?|cherry-pick|revert|am): (?!fast-forward$)|merge .*: Merge made by ")
-# The end of a rebase made commits only when it did not stop at the commit it rebased onto.
-REBASED = re.compile(r"(?:\(finish\)|finished): .* onto ([0-9a-f]{40,64})$")
+# Reflog messages of a step that made a commit, as opposed to moving to an existing one. A step of a rebase is
+# `rebase (pick): ` or, inside a pull, `pull --rebase origin dev (pick): `.
+REBASE_STEP = r"(?:rebase|pull)\b.* \((?:pick|continue|edit|reword|squash|fixup|merge)\): "
+MADE_COMMIT = re.compile(rf"commit(?: \([^)]*\))?: |(?:cherry-pick|revert|am): (?!fast-forward$)|{REBASE_STEP}"
+                         r"|(?:merge|pull)\b.*: Merge made by ")
+# A step that makes its commit out of an existing one, whose author, author date and subject git carries over.
+REPLAYED = re.compile(rf"cherry-pick: |commit \(cherry-pick\): |{REBASE_STEP}")
+# A step that puts its commit in the place of the one before it.
+REPLACED = re.compile(r"commit \(amend\): |(?:rebase|pull)\b.* \((?:reword|squash|fixup)\): ")
 # The branch begins (again) here: what its reflog holds before belongs to an earlier use of the name.
 BRANCH_STARTS = re.compile(r"[Bb]ranch: (?:Created from|Reset to|copied) ")
-
 
 @dataclass
 class WorktreeCheck:
@@ -220,27 +227,119 @@ def is_ancestor(cwd: pathlib.Path, commit: str, of: str) -> bool | None:
     return {0: True, 1: False}.get(run_git(cwd, "merge-base", "--is-ancestor", commit, of).returncode)
 
 
-def own_commits(wt: pathlib.Path, branch: str | None) -> list[str] | None:
-    """The commits made on `branch` (for a detached HEAD: in the worktree since it last moved to another commit),
-    newest first, by the reflog. None when the reflog cannot tell: it is missing or its beginning has expired."""
-    log = run_git(wt, "reflog", "show", "--format=%H%x09%gs", f"refs/heads/{branch}" if branch else "HEAD")
-    if log.returncode != 0:
+def read_reflog(wt: pathlib.Path, ref: str) -> list[tuple[str, str]]:
+    """(commit, message) of each entry, newest first; empty when there is no reflog or git cannot read it."""
+    log = run_git(wt, "reflog", "show", "--no-show-signature", "--format=%H%x09%gs", ref)
+    return [line.partition("\t")[::2] for line in log.stdout.splitlines()] if log.returncode == 0 else []
+
+
+def made_in(log: list[tuple[str, str]]) -> list[str]:
+    return [sha for sha, message in log if MADE_COMMIT.match(message)]
+
+
+def made_here(head_log: list[tuple[str, str]], branch_log: list[tuple[str, str]] | None) -> list[str] | None:
+    """The commits made in this worktree on what it has checked out now: its branch since the branch began, or a
+    detached HEAD since it last moved to another commit. A branch's own reflog also holds what other worktrees did on
+    it, so only commits in both count. None when the reflogs do not go back far enough to say there are none."""
+    if not head_log or branch_log is not None and not branch_log:
         return None
-    entries = [line.partition("\t")[::2] for line in log.stdout.splitlines()]
-    made: list[str] = []
-    for index, (sha, message) in enumerate(entries):
-        before = entries[index + 1][0] if index + 1 < len(entries) else None
-        if branch:
-            begins = bool(BRANCH_STARTS.match(message))
+    if branch_log is None:
+        current = head_log
+        for index, (sha, message) in enumerate(head_log[:-1]):
+            if message.startswith("checkout: ") and sha != head_log[index + 1][0]:
+                current = head_log[:index]
+                break
+        found = made_in(current)
+    else:
+        start = next((i for i, (_, message) in enumerate(branch_log) if BRANCH_STARTS.match(message)), len(branch_log))
+        in_worktree = set(made_in(head_log))
+        found = [sha for sha in made_in(branch_log[:start]) if sha in in_worktree]
+    # A new worktree's first entry has no message; without it the log's beginning has expired.
+    return found if found or not head_log[-1][1] else None
+
+
+def not_landed(wt: pathlib.Path, commits: list[str], bases: list[str]) -> list[str]:
+    """Those of `commits` that are in no base: not an ancestor, and no commit there makes the same change."""
+    if not commits:
+        return []
+    listed = run_git(wt, "rev-list", *commits, "--not", *bases)
+    if listed.returncode != 0:
+        return commits
+    outside = set(listed.stdout.split())
+    left = []
+    for commit in commits:
+        if commit not in outside:
+            continue
+        parents = run_git(wt, "rev-list", "--no-walk", "--parents", commit).stdout.split()[1:]
+        if len(parents) > 1:
+            # `git cherry` passes over merges. One that git makes again without a difference holds nothing of its own.
+            again = run_git(wt, "show", "--no-show-signature", "--remerge-diff", "--format=", commit)
+            landed = again.returncode == 0 and not again.stdout.strip() and any(
+                (cherry := run_git(wt, "cherry", base, commit)).returncode == 0
+                and not any(line.startswith("+ ") for line in cherry.stdout.splitlines()) for base in bases)
         else:
-            # A new worktree's first entry has no message.
-            begins = message.startswith("checkout: ") and sha != before or before is None and not message
-        if begins:
-            return made
-        rebased = REBASED.search(message)
-        if MADE_COMMIT.match(message) or rebased and rebased.group(1) != sha:
-            made.append(sha)
-    return made or None
+            landed = any(run_git(wt, "cherry", base, commit, f"{commit}^").stdout.startswith("- ") for base in bases)
+        if not landed:
+            left.append(commit)
+    return left
+
+
+def successors(wt: pathlib.Path, logs: list[list[tuple[str, str]]]) -> dict[str, set[str]]:
+    """For each commit made here, the commits that took its place: by an amend, or by a replay (rebase, cherry-pick)
+    that kept its author, author date and subject. A squash does not name what it absorbed, so it gives none."""
+    replaced: dict[str, set[str]] = {}
+    made = list(dict.fromkeys(sha for log in logs for sha in made_in(log)))
+    if not made:
+        return replaced
+    shown = run_git(wt, "log", "--no-walk=unsorted", "--no-show-signature", "--date=raw",
+                    "--format=%H%x00%P%x00%ct%x00%an%x00%ae%x00%ad%x00%s", *made)
+    facts = {line.split("\0")[0]: line.split("\0")[1:] for line in shown.stdout.splitlines()}
+    for log in logs:
+        for (sha, message), (before, _) in zip(log, log[1:]):
+            if REPLACED.match(message) and sha in facts and before in facts and facts[sha][0] == facts[before][0]:
+                replaced.setdefault(before, set()).add(sha)
+
+    def came_later(new: str, old: str) -> bool:
+        for log in logs:
+            order = made_in(log)[::-1]
+            if new in order and old in order:
+                return order.index(new) > order.index(old)
+        return int(facts[new][1]) > int(facts[old][1])
+
+    same: dict[tuple, list[str]] = {}
+    for sha in made:
+        if sha in facts:
+            same.setdefault(tuple(facts[sha][2:]), []).append(sha)
+    replays = {sha for log in logs for sha, message in log if REPLAYED.match(message)}
+    for group in same.values():
+        # Two of them in one history are two commits, and a replay does not say which of them it was made from.
+        if any(is_ancestor(wt, a, b) is not False for a in group for b in group if a != b):
+            continue
+        for old in group:
+            replaced.setdefault(old, set()).update(
+                new for new in group if new in replays and new != old and came_later(new, old))
+    return replaced
+
+
+def lost_commits(
+    wt: pathlib.Path, branch: str | None, logs: list[list[tuple[str, str]]], bases: list[str]
+) -> list[str]:
+    """The commits that only the reflogs removed with this worktree and its branch still name: made here and neither
+    landed nor replaced by one that is, or moved to from elsewhere and on no other ref either."""
+    made = set(made_in([entry for log in logs for entry in log]))
+    left = not_landed(wt, list(dict.fromkeys(sha for log in logs for sha, _ in log)), bases)
+    if not left:
+        return []
+    replaced = successors(wt, logs)
+
+    def settled(sha: str, seen: frozenset[str] = frozenset()) -> bool:
+        return sha not in left or any(settled(new, seen | {sha}) for new in replaced.get(sha, ()) if new not in seen)
+
+    def on_another_ref(sha: str) -> bool:
+        refs = run_git(wt, "for-each-ref", "--format=%(refname)", "--contains", sha).stdout.split()
+        return any(ref != f"refs/heads/{branch}" for ref in refs)
+
+    return [sha for sha in left if not settled(sha) and (sha in made or not on_another_ref(sha))]
 
 
 def inspect_worktree(wt: pathlib.Path) -> WorktreeCheck:
@@ -323,23 +422,20 @@ def find_merge(check: WorktreeCheck, repo_root: pathlib.Path, bases: list[str]) 
 
 
 def find_own_commits(check: WorktreeCheck, bases: list[str]) -> None:
-    """HEAD is merged; set what is missing when no commit made here is shown to be part of that."""
-    assert check.head_sha is not None
+    """HEAD is merged; set what is missing when that does not show work done here, or work done here is not in it."""
     wt, label = check.path, check.branch or "detached HEAD"
-    made = own_commits(wt, check.branch)
+    head_log = read_reflog(wt, "HEAD")
+    branch_log = read_reflog(wt, f"refs/heads/{check.branch}") if check.branch else None
+    lost = lost_commits(wt, check.branch, [log for log in (head_log, branch_log) if log], bases)
+    if lost:
+        names = ", ".join(sha[:8] for sha in lost[:5]) + (", ..." if len(lost) > 5 else "")
+        check.unknown = f"{wt.name}: {len(lost)} commit(s) neither in a base nor replaced by one that is ({names})"
+        return
+    made = made_here(head_log, branch_log)
     if made is None:
-        check.no_commits = f"{wt.name}: no reflog that shows whether {label} had commits of its own"
-        return
-    if not made:
-        check.no_commits = f"{wt.name}: {label} has no commits of its own"
-        return
-    for commit in made:
-        if is_ancestor(wt, commit, check.head_sha):
-            return
-        # Rebased or cherry-picked into the base, and HEAD has moved on since.
-        if any(run_git(wt, "cherry", base, commit, f"{commit}^").stdout.startswith("- ") for base in bases):
-            return
-    check.unknown = f"{wt.name}: {len(made)} commit(s) made on {label} are neither in HEAD nor in a base"
+        check.unknown = f"{wt.name}: no reflog that shows whether {label} had commits of its own"
+    elif not made:
+        check.no_commits = f"{wt.name}: {label} has no commits of its own made in this worktree"
 
 
 def decide(target: pathlib.Path, processes: ProcessCheck, caller_cwd: pathlib.Path) -> Decision:

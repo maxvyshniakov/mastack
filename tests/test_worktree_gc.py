@@ -227,7 +227,7 @@ class WorktreeGcTests(unittest.TestCase):
             self.assertEqual(git(repo, "branch", "--list", "feat/a"), "feat/a")
 
 
-class AnswerTests(unittest.TestCase):
+class AnswerCase(unittest.TestCase):
     """Remove, keep or unknown, as `--json` reports it; a dry run and a real run give the same answer."""
 
     def setUp(self):
@@ -258,6 +258,12 @@ class AnswerTests(unittest.TestCase):
         if expected != "remove":
             self.assertIn(reason, "; ".join(real_answer["reasons"]))
 
+    def land(self, repo: pathlib.Path, what: str = "feat") -> None:
+        git(repo, "merge", "--ff-only", what)
+        git(repo, "push", "origin", "dev")
+
+
+class AnswerTests(AnswerCase):
     # How the branch's commits reached the base. Each gets (repo, worktree on branch `feat` with one commit).
     def fast_forward(self, repo, wt):
         git(repo, "merge", "--ff-only", "feat")
@@ -364,6 +370,34 @@ class AnswerTests(unittest.TestCase):
         git(moved_on, "checkout", "--detach", "dev")
         self.assertAnswer(moved_on, "unknown", "commits")
 
+    def test_a_new_worktree_on_an_already_merged_branch_is_unknown(self):
+        repo = self.repo()
+        first = self.worktree(repo, path=self.tmp / "first")
+        commit(first, "work")
+        self.land(repo)
+        git(repo, "worktree", "remove", str(first))
+        second = self.tmp / "second"
+        git(repo, "worktree", "add", str(second), "feat")
+        self.assertAnswer(second, "unknown", "no commits of its own")
+
+    def test_a_bundle_sibling_without_a_readable_reflog_makes_the_bundle_unknown(self):
+        bundle = self.tmp / "bundle"
+        bundle.mkdir()
+        app, lib = self.repo("app"), self.repo("lib")
+        for repo in (app, lib):
+            self.worktree(repo, path=bundle / repo.name)
+        commit(bundle / "app", "work")
+        self.land(app)
+        for log in (lib / ".git/logs/refs/heads/feat", lib / ".git/worktrees/lib/logs/HEAD"):
+            with self.subTest(log.name):
+                kept = log.read_text()
+                log.unlink()
+                self.assertAnswer(bundle, "unknown", "lib: no reflog")
+                log.write_text("not a reflog\n")
+                self.assertAnswer(bundle, "unknown", "lib: no reflog")
+                log.write_text(kept)
+        self.assertAnswer(bundle, "remove")
+
     def merged(self, name: str = "repo", path: pathlib.Path | None = None) -> pathlib.Path:
         repo = self.repo(name)
         wt = self.worktree(repo, path=path)
@@ -395,6 +429,7 @@ class AnswerTests(unittest.TestCase):
     def test_the_installed_lsof_answers(self):
         installed = shutil.which("lsof")
         if not installed:
+            self.assertNotEqual(sys.platform, "darwin", "lsof is part of macOS")
             self.skipTest("lsof is not installed on this machine")
         wt = self.merged()
         lsof = f'exec "{installed}" "$@"\n'
@@ -437,12 +472,12 @@ class AnswerTests(unittest.TestCase):
         self.fast_forward(repos["app"], bundle / "app")
         git(repos["app"], "push", "origin", "dev")
 
-        commit(bundle / "docs", "abandoned")
+        dropped = commit(bundle / "docs", "dropped")
         git(bundle / "docs", "reset", "--hard", "dev")
         self.assertAnswer(bundle, "unknown", "docs: ")
         commit(repos["docs"], "meanwhile")
+        git(repos["docs"], "cherry-pick", dropped)
         git(repos["docs"], "push", "origin", "dev")
-        git(bundle / "docs", "checkout", "-B", "feat", "dev")
         self.assertAnswer(bundle, "remove")
 
     def test_unknown_is_listed_with_its_reason_in_the_text_output(self):

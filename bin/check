@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Find private details before they are published.
 
-    bin/check [--history] [--patterns FILE] [--require-private]
+    bin/check [--history] [--patterns FILE] [--require-private] [--test-timeout SECONDS]
 
 Scans the files Git would publish (tracked plus untracked, not ignored) for IP
 addresses, home-directory paths, e-mail addresses, issue references, tokens and
@@ -18,15 +18,17 @@ closing or reference keyword (`Closes #N`, `(Fixes #N)`) in a commit message
 Without --history it also scans the messages of commits not yet on origin/main.
 
 Without --history it then runs the tests: tracked files named `*_test.sh`,
-`*_test.py` or `test_*.py`, each with an empty home directory of its own. A test
-that writes to the default state or settings directory in it fails. Exit status 1
-when anything is found or a test fails.
+`*_test.py` or `test_*.py`, each with an empty home directory of its own and none
+of the caller's MASTACK_* and XDG_* variables. A test that writes to that home,
+tool caches aside, fails; skipped tests are listed with their reason. Exit status
+1 when anything is found or a test fails.
 """
 
 import argparse
 import concurrent.futures
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -110,45 +112,93 @@ def outgoing_commits():
     return git("rev-list", "refs/remotes/origin/main..HEAD").decode().split()
 
 
-def run_tests():
+# What tools may leave in a test's empty home: caches of Python and its tools, of npm, and of macOS frameworks.
+HOME_CACHES = (".cache", ".npm", "Library/Caches")
+SKIPPED = re.compile(r"\.\.\. .*?\bskipped (['\"].*['\"])$")
+
+
+def left_in_home(home):
+    """Every file, link and empty folder a test left in its home, but for the caches."""
+    left = []
+    for directory, folders, files in os.walk(home):
+        here = Path(directory).relative_to(home)
+        links = [name for name in folders if os.path.islink(os.path.join(directory, name))]
+        folders[:] = [name for name in folders if name not in links and str(here / name) not in HOME_CACHES]
+        left += [str(here / name) for name in files + links]
+        if directory != home and not os.listdir(directory):
+            left.append(str(here))
+    return sorted(left)
+
+
+def skipped_tests(output):
+    """(test, reason) for each test `unittest -v` reports as skipped."""
+    found, name = [], "a test"
+    for line in output.splitlines():
+        if started := re.match(r"(test\w*) \(", line):
+            name = started.group(1)
+        if match := SKIPPED.search(line):
+            found.append((name, match.group(1)))
+    return found
+
+
+def run_tests(limit):
     failed = []
     # Git exports repository bindings into hooks. Fixture Git commands must
     # initialize their own repositories, not mutate the pushed checkout.
     local_names = set(git("rev-parse", "--local-env-vars").decode().splitlines())
-    # Without these, a test that sets no state directory of its own writes under its HOME, where run_one sees it.
-    state_names = {"MASTACK_CONFIG", "MASTACK_HOOK_STATE", "MASTACK_ROLE_PINS", "XDG_CONFIG_HOME", "XDG_STATE_HOME"}
-    test_env = {key: value for key, value in os.environ.items() if key not in local_names | state_names}
+    # Nor may the caller's own settings and folders reach a test: without them it writes to its home, where it shows.
+    test_env = {key: value for key, value in os.environ.items()
+                if key not in local_names and not key.startswith(("MASTACK_", "XDG_"))}
     paths = sorted(
         path for path in git("ls-files", "-z", "*_test.sh", "*_test.py", "test_*.py", "*/test_*.py").decode().split("\0")
         if path)
+    running = set()
+
+    def stop(proc):
+        """End a test and what it started: the process group made for it, whose leader is not reaped yet."""
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
 
     def run_one(path):
-        command = ["bash", path] if path.endswith(".sh") else [sys.executable, path]
-        with tempfile.TemporaryDirectory(prefix="mastack-check-home-", ignore_cleanup_errors=True) as home:
+        command = ["bash", path] if path.endswith(".sh") else [sys.executable, path, "-v"]
+        # The output goes to a file: a child left behind would hold a pipe open.
+        with tempfile.TemporaryDirectory(prefix="mastack-check-home-", ignore_cleanup_errors=True) as home, \
+                tempfile.TemporaryFile() as log:
+            proc = subprocess.Popen(command, cwd=ROOT, env={**test_env, "HOME": home}, stdin=subprocess.DEVNULL,
+                                    stdout=log, stderr=log, start_new_session=True)
+            running.add(proc)
+            note, code = "", 124
             try:
-                proc = subprocess.run(command, cwd=ROOT, env={**test_env, "HOME": home}, capture_output=True, text=True,
-                                      timeout=60)
-            except subprocess.TimeoutExpired as error:
-                out = "".join(part.decode("utf-8", "replace") if isinstance(part, bytes) else part or ""
-                              for part in (error.stdout, error.stderr))
-                return path, 124, f"{out}check: {path} timed out after 60s\n"
-            leaks = sorted(str(file.relative_to(home)) for directory in (".local/state", ".config/mastack")
-                           for file in Path(home, directory).rglob("*") if file.is_file())
-            if leaks:
-                return path, proc.returncode or 1, (f"{proc.stdout}{proc.stderr}check: {path} wrote to the default state "
-                                                    f"or settings directory: {', '.join(leaks)}\n")
-            return path, proc.returncode, proc.stdout + proc.stderr
+                code = proc.wait(limit)
+            except subprocess.TimeoutExpired:
+                stop(proc)
+                note = f"check: {path} timed out after {limit:g}s\n"
+            running.discard(proc)
+            if left := left_in_home(home):
+                code = code or 1
+                note += f"check: {path} wrote to its home directory: {', '.join(left)}\n"
+            log.seek(0)
+            return path, code, log.read().decode("utf-8", "replace") + note
 
     workers = min(len(paths), 8, max(1, os.cpu_count() or 4)) if paths else 1
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [pool.submit(run_one, path) for path in paths]
-        for future in concurrent.futures.as_completed(futures):
-            path, code, output = future.result()
-            if code:
-                sys.stdout.write(output)
-                failed.append(path)
-            else:
-                print(f"check: {path} passed", file=sys.stderr)
+        try:
+            for future in concurrent.futures.as_completed(futures):
+                path, code, output = future.result()
+                if code:
+                    sys.stdout.write(output)
+                    failed.append(path)
+                else:
+                    print(f"check: {path} passed", file=sys.stderr)
+                for name, reason in skipped_tests(output):
+                    print(f"check: {path} skipped {name}: {reason}", file=sys.stderr)
+        except BaseException:  # an interrupt reaches this process, not the tests' own groups
+            pool.shutdown(wait=False, cancel_futures=True)
+            for proc in list(running):
+                stop(proc)
+            raise
     return sorted(failed)
 
 
@@ -157,6 +207,8 @@ def main():
     parser.add_argument("--history", action="store_true", help="scan every reachable blob and commit message")
     parser.add_argument("--patterns", type=Path, help="private patterns file")
     parser.add_argument("--require-private", action="store_true", help="fail when the private patterns file is missing")
+    parser.add_argument("--test-timeout", type=float, default=60, metavar="SECONDS",
+                        help="stop a test file, with every process it started, after this long (default: 60)")
     args = parser.parse_args()
 
     private_file = args.patterns or Path(
@@ -194,7 +246,7 @@ def main():
         print(f"check: {len(findings)} finding(s); fix them or mark a deliberate line with check:allow", file=sys.stderr)
         return 1
     print("check: clean", file=sys.stderr)
-    if not args.history and (failed := run_tests()):
+    if not args.history and (failed := run_tests(args.test_timeout)):
         print(f"check: tests failed: {', '.join(failed)}", file=sys.stderr)
         return 1
     return 0
