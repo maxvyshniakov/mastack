@@ -216,7 +216,7 @@ def kills(command: str | list) -> list[tuple[str, Targets]]:
         words, stdin = step.own, None
         program = name(words[0])
         if program == "xargs":
-            words = shell.xargs_command(words)
+            words = step.argv
             if not words or name(words[0]) != "kill" or not step.writer:
                 continue
             try:

@@ -757,7 +757,7 @@ STDIN = "$XARGS"  # stands for the arguments xargs reads from its input
 
 
 def xargs_command(own: list[Word]) -> list[Word]:
-    """The command `xargs ...` runs: a word it fills from its input holds STDIN, as does one added at the end when no
+    """The command `xargs ...` runs, with its wrappers: a word it fills from its input holds STDIN, as does one added at the end when no
     -I or -J says where the input goes."""
     index, marker = 1, None
     while index < len(own) and (option := own[index].literal or "").startswith("-"):
@@ -853,11 +853,7 @@ class Step(NamedTuple):
     place: Place
     pipeline: list           # the parsed commands of its pipeline
     at: int                  # its position there
-
-    @property
-    def argv(self) -> list[Word]:
-        """What runs in the end: its own words, or the command that xargs starts."""
-        return xargs_command(self.own) if program_name(self.own) == "xargs" else self.own
+    argv: list[Word]         # what runs in the end: its own words, or the command that xargs starts
 
     @property
     def reader(self) -> list[Word]:
@@ -994,11 +990,13 @@ class Walker:
                 if text:
                     yield from self.nested(text, place)
                 return
-        worlds = self.worlds
+        worlds, argv = self.worlds, own
         if name == "xargs":
+            _, inner, argv = unwrapped(xargs_command(own))
+            wrappers = [*wrappers, *inner]
             source = " | ".join(" ".join(w.raw for w in c[1]) if c[0] == "simple" else "..." for c in pipeline[:at])
             self.worlds = [world.assign(STDIN[1:], f"$({world.trace(source)})") for world in worlds]
-        step = Step(words, assignments, wrappers, own, self.worlds, place, pipeline, at)
+        step = Step(words, assignments, wrappers, own, self.worlds, place, pipeline, at, argv)
         yield step
         if name == "xargs":
             script = shell_script(step.argv) if self.recurse_shells and place.depth < self.max_depth else None

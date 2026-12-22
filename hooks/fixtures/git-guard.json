@@ -159,7 +159,9 @@
     {"name": "in a quoted default of a variable", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "echo \"${x:-$(git stash)}\"", "rules": ["stash"]},
     {"name": "in arithmetic", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "echo $(( $(git stash) + 1 ))", "rules": ["stash"]},
     {"name": "after an apostrophe in a quoted default", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "echo \"${x:-it's}\"; git stash", "rules": ["stash"]},
-    {"name": "bash -c does not inherit pipefail", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "set -o pipefail; bash -c 'git merge x | tail -1 && echo ok'", "rules": ["pipe-mask"]}
+    {"name": "bash -c does not inherit pipefail", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "set -o pipefail; bash -c 'git merge x | tail -1 && echo ok'", "rules": ["pipe-mask"]},
+    {"name": "through xargs and env", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "echo a | xargs env git stash", "rules": ["stash"]},
+    {"name": "through xargs, env -u and an assignment", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "echo a | xargs -n 1 env -u X A=1 git stash", "rules": ["stash"]}
   ],
   "allow": [
     {"name": "audit neighbour: pipefail and a SHA refspec", "cwd": "{home}/app", "command": "set -o pipefail; git merge --ff-only d52ab67d | tail -1 && git push origin d52ab67d:refs/heads/main"},
