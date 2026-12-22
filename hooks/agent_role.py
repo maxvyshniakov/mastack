@@ -10,7 +10,8 @@ description (`[role: <role>]`, `role: <role>`, `[<role>]`, or a leading `<role>`
 defined in `models.toml` and has a Claude choice, any missing `model` or `effort` in `tool_input` is filled in
 via `updatedInput`. Explicit `model` and `effort` values already passed on the launch are kept; a launch without
 a known role passes through unchanged, and so does one for an open role (empty `choices`, no local Claude pin),
-whose model the caller picks.
+whose model the caller picks. The choice is `model_roles.resolve`'s, as for `bin/role`: pins and provider cooldowns
+count, and when every Claude choice is cooling down the launch stays as it was.
 
 Fails open on malformed input or an unreadable table.
 """
@@ -78,25 +79,9 @@ def extract_role(tool_input: dict, known_roles: set[str]) -> str | None:
 
 
 def claude_choice(table: dict, role: str) -> tuple[str, str] | None:
-    """(model_id, effort) for the local pinned Claude model or the first Claude choice of `role` in `table`."""
-    entry = model_roles.role_of(table, role)
-    pin = model_roles.load_pins().get(role)
-    if pin is not None:
-        pin_model = table.get("models", {}).get(pin["model"])
-        if isinstance(pin_model, dict) and pin_model.get("cli") == "claude" and isinstance(pin_model.get("id"), str):
-            forced = pin.get("forced") is True
-            forbidden = model_roles.forbid_models(role, entry, table)
-            if forced or pin["model"] not in forbidden:
-                effort = pin.get("effort") or model_roles._default_pin_effort(entry, pin["model"])
-                return pin_model["id"], str(effort)
-    for choice in entry["choices"]:
-        if not isinstance(choice, dict):
-            continue
-        model = model_roles.model_of(table, choice.get("model"))
-        if model["cli"] != "claude":
-            continue
-        return model["id"], str(choice.get("effort") or "medium")
-    return None
+    """(model_id, effort) that `bin/role` would give `role` among the models an Agent launch can run."""
+    choice, _, _ = model_roles.resolve(table, role, cli="claude")
+    return (choice.id, choice.effort) if choice else None
 
 
 def check(data: dict) -> hook_io.Answer | None:

@@ -2,9 +2,12 @@
 """Tests for bin/worktree-gc."""
 from __future__ import annotations
 
+import atexit
+import functools
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +15,9 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "bin" / "worktree-gc"
+# Git's detached upkeep after a commit or push would write into a repository while it is copied or deleted.
+os.environ.update(GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="maintenance.auto", GIT_CONFIG_VALUE_0="false",
+                  GIT_CONFIG_KEY_1="receive.autogc", GIT_CONFIG_VALUE_1="false")
 
 
 def git(cwd: pathlib.Path, *args: str) -> str:
@@ -25,11 +31,15 @@ def git(cwd: pathlib.Path, *args: str) -> str:
     return proc.stdout.strip()
 
 
-def init_repo_with_origin(tmp: pathlib.Path, name: str, branch: str = "dev") -> tuple[pathlib.Path, pathlib.Path]:
-    origin = tmp / f"{name}-origin.git"
-    repo = tmp / name
-    subprocess.run(["git", "init", "--bare", str(origin)], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    subprocess.run(["git", "init", "-b", branch, str(repo)], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+@functools.cache
+def repo_template(branch: str) -> pathlib.Path:
+    """A repository with one commit pushed to its bare origin, made once per run and copied for each test."""
+    directory = tempfile.TemporaryDirectory(prefix="mastack-wtgc-template-")
+    atexit.register(directory.cleanup)
+    template = pathlib.Path(directory.name)
+    origin, repo = template / "origin.git", template / "repo"
+    subprocess.run(["git", "init", "-q", "--template=", "--bare", str(origin)], check=True)
+    subprocess.run(["git", "init", "-q", "--template=", "-b", branch, str(repo)], check=True)
     git(repo, "config", "user.name", "Dev")
     git(repo, "config", "user.email", "dev@example.com")
     (repo / "README.md").write_text("# Repo\n")
@@ -37,21 +47,47 @@ def init_repo_with_origin(tmp: pathlib.Path, name: str, branch: str = "dev") -> 
     git(repo, "commit", "-m", "initial")
     git(repo, "remote", "add", "origin", str(origin))
     git(repo, "push", "-u", "origin", branch)
+    return template
+
+
+def init_repo_with_origin(tmp: pathlib.Path, name: str, branch: str = "dev") -> tuple[pathlib.Path, pathlib.Path]:
+    origin, repo = tmp / f"{name}-origin.git", tmp / name
+    template = repo_template(branch)
+    shutil.copytree(template / "origin.git", origin)
+    shutil.copytree(template / "repo", repo)
+    git(repo, "remote", "set-url", "origin", str(origin))
     return repo, origin
 
 
-def run_gc(*args: str, cwd: pathlib.Path | None = None, env_extra: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, "MASTACK_WORKTREE_GC_SKIP_LSOF": "1"}
-    if env_extra:
-        env.update(env_extra)
-    return subprocess.run(
-        [sys.executable, str(SCRIPT), *args],
-        cwd=str(cwd) if cwd else None,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
+# What a working lsof prints first: the process that asked, with its own working directory.
+LSOF_SELF = 'printf "p%s\\nn%s\\n" "$PPID" "$(pwd -P)"\n'
+
+
+def run_gc(*args: str, cwd: pathlib.Path | None = None, env_extra: dict[str, str] | None = None,
+           lsof: str | None = LSOF_SELF) -> subprocess.CompletedProcess[str]:
+    """Run worktree-gc with `lsof` as the body of the only lsof on PATH (None: no lsof at all)."""
+    with tempfile.TemporaryDirectory(prefix="mastack-wtgc-bin-") as bin_dir:
+        for tool in ("git", "sh"):
+            os.symlink(str(shutil.which(tool)), os.path.join(bin_dir, tool))
+        if lsof is not None:
+            fake = pathlib.Path(bin_dir) / "lsof"
+            fake.write_text("#!/bin/sh\n" + lsof)
+            fake.chmod(0o755)
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *args],
+            cwd=str(cwd) if cwd else None,
+            env={**os.environ, "PATH": bin_dir, **(env_extra or {})},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+
+
+def commit(where: pathlib.Path, name: str) -> str:
+    (where / f"{name}.txt").write_text(f"{name}\n")
+    git(where, "add", f"{name}.txt")
+    git(where, "commit", "-m", name)
+    return git(where, "rev-parse", "HEAD")
 
 
 class WorktreeGcTests(unittest.TestCase):
@@ -177,6 +213,9 @@ class WorktreeGcTests(unittest.TestCase):
             wt_skip.parent.mkdir(parents=True)
             git(repo, "worktree", "add", "-b", "feat/a", str(wt_keep))
             git(repo, "worktree", "add", "-b", "feat/b", str(wt_skip))
+            commit(wt_keep, "a")
+            git(repo, "merge", "--ff-only", "feat/a")
+            git(repo, "push", "origin", "main")
 
             proc = run_gc("--prune", "--root", str(t3_root), "--workspace", "ws-a", "--keep-branches", "--json")
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
@@ -186,6 +225,230 @@ class WorktreeGcTests(unittest.TestCase):
             self.assertFalse(wt_keep.exists())
             self.assertTrue(wt_skip.exists())
             self.assertEqual(git(repo, "branch", "--list", "feat/a"), "feat/a")
+
+
+class AnswerTests(unittest.TestCase):
+    """Remove, keep or unknown, as `--json` reports it; a dry run and a real run give the same answer."""
+
+    def setUp(self):
+        td = tempfile.TemporaryDirectory(prefix="mastack-wtgc-")
+        self.addCleanup(td.cleanup)
+        self.tmp = pathlib.Path(td.name).resolve()
+
+    def repo(self, name: str = "repo") -> pathlib.Path:
+        return init_repo_with_origin(self.tmp, name, branch="dev")[0]
+
+    def worktree(self, repo: pathlib.Path, *args: str, path: pathlib.Path | None = None) -> pathlib.Path:
+        path = path or self.tmp / "wt"
+        git(repo, "worktree", "add", *(args or ("-b", "feat")), str(path))
+        return path
+
+    def assertAnswer(self, target: pathlib.Path, expected: str, reason: str = "", **options):
+        dry = run_gc("--dry-run", "--json", str(target), **options)
+        dry_answer = json.loads(dry.stdout)[0]
+        self.assertTrue(target.exists(), "a dry run removes nothing")
+        real = run_gc("--json", str(target), **options)
+        real_answer = json.loads(real.stdout)[0]
+        self.assertEqual((dry_answer["status"], real_answer["status"]),
+                         {"remove": ("would_remove", "removed"), "keep": ("skipped", "skipped"),
+                          "unknown": ("unknown", "unknown")}[expected], (dry_answer, real_answer))
+        self.assertEqual(dry_answer["reasons"], real_answer["reasons"])
+        self.assertEqual(target.exists(), expected != "remove")
+        self.assertEqual(real.returncode, 0 if expected == "remove" else 1)
+        if expected != "remove":
+            self.assertIn(reason, "; ".join(real_answer["reasons"]))
+
+    # How the branch's commits reached the base. Each gets (repo, worktree on branch `feat` with one commit).
+    def fast_forward(self, repo, wt):
+        git(repo, "merge", "--ff-only", "feat")
+
+    def merge_commit(self, repo, wt):
+        git(repo, "merge", "--no-ff", "-m", "merge feat", "feat")
+
+    def cherry_pick(self, repo, wt):
+        commit(repo, "meanwhile")
+        git(repo, "cherry-pick", "feat")
+
+    def rebase_then_fast_forward(self, repo, wt):
+        commit(repo, "meanwhile")
+        git(wt, "rebase", "dev")
+        git(repo, "merge", "--ff-only", "feat")
+
+    def amend_then_fast_forward(self, repo, wt):
+        (wt / "work.txt").write_text("better\n")
+        git(wt, "commit", "-a", "--amend", "-m", "work, amended")
+        git(repo, "merge", "--ff-only", "feat")
+
+    def renamed_then_fast_forward(self, repo, wt):
+        git(wt, "branch", "-m", "feat-renamed")
+        git(repo, "merge", "--ff-only", "feat-renamed")
+
+    def cherry_pick_then_reset_to_base(self, repo, wt):
+        self.cherry_pick(repo, wt)
+        git(wt, "reset", "--hard", "dev")
+
+    def test_a_branch_whose_commits_are_merged_is_removed(self):
+        for merge in (self.fast_forward, self.merge_commit, self.cherry_pick, self.rebase_then_fast_forward,
+                      self.amend_then_fast_forward, self.renamed_then_fast_forward,
+                      self.cherry_pick_then_reset_to_base):
+            with self.subTest(merge.__name__):
+                repo = self.repo(merge.__name__)
+                wt = self.worktree(repo, path=self.tmp / f"wt-{merge.__name__}")
+                commit(wt, "work")
+                merge(repo, wt)
+                git(repo, "push", "origin", "dev")
+                self.assertAnswer(wt, "remove")
+
+    def test_a_branch_without_commits_of_its_own_is_unknown(self):
+        def brand_new(repo, wt):
+            pass
+
+        def updated_from_base(repo, wt):
+            commit(repo, "meanwhile")
+            git(repo, "push", "origin", "dev")
+            git(wt, "merge", "--ff-only", "dev")
+
+        def rebased_onto_base(repo, wt):
+            commit(repo, "meanwhile")
+            git(repo, "push", "origin", "dev")
+            git(wt, "rebase", "dev")
+
+        def commits_reset_away(repo, wt):
+            commit(wt, "abandoned")
+            git(wt, "reset", "--hard", "dev")
+
+        def branch_started_over(repo, wt):
+            commit(wt, "work")
+            git(repo, "merge", "--ff-only", "feat")
+            commit(repo, "meanwhile")
+            git(repo, "push", "origin", "dev")
+            git(wt, "checkout", "-B", "feat", "dev")
+
+        def switched_to_a_new_branch(repo, wt):
+            commit(wt, "work")
+            git(repo, "merge", "--ff-only", "feat")
+            git(repo, "push", "origin", "dev")
+            git(wt, "checkout", "-b", "next")
+
+        def no_reflog(repo, wt):
+            commit(wt, "work")
+            git(repo, "merge", "--ff-only", "feat")
+            git(repo, "push", "origin", "dev")
+            (repo / ".git" / "logs" / "refs" / "heads" / "feat").unlink()
+
+        for number, prepare in enumerate((brand_new, updated_from_base, rebased_onto_base, commits_reset_away,
+                                          branch_started_over, switched_to_a_new_branch, no_reflog)):
+            with self.subTest(prepare.__name__):
+                repo = self.repo(f"repo-{number}")
+                wt = self.worktree(repo, path=self.tmp / f"wt-{number}")
+                prepare(repo, wt)
+                self.assertAnswer(wt, "unknown", "reflog" if prepare is no_reflog else "commit")
+
+    def test_a_detached_worktree_is_judged_by_its_own_commits(self):
+        repo = self.repo()
+        fresh = self.worktree(repo, "--detach", path=self.tmp / "fresh")
+        self.assertAnswer(fresh, "unknown", "commits")
+
+        worked = self.worktree(repo, "--detach", path=self.tmp / "worked")
+        sha = commit(worked, "work")
+        self.assertAnswer(worked, "keep", "unmerged")
+        git(repo, "merge", "--ff-only", sha)
+        git(repo, "push", "origin", "dev")
+        self.assertAnswer(worked, "remove")
+
+        moved_on = self.worktree(repo, "--detach", path=self.tmp / "moved-on")
+        sha = commit(moved_on, "more")
+        git(repo, "merge", "--ff-only", sha)
+        commit(repo, "meanwhile")
+        git(repo, "push", "origin", "dev")
+        git(moved_on, "checkout", "--detach", "dev")
+        self.assertAnswer(moved_on, "unknown", "commits")
+
+    def merged(self, name: str = "repo", path: pathlib.Path | None = None) -> pathlib.Path:
+        repo = self.repo(name)
+        wt = self.worktree(repo, path=path)
+        commit(wt, "work")
+        self.fast_forward(repo, wt)
+        git(repo, "push", "origin", "dev")
+        return wt
+
+    def test_a_process_check_that_proves_nothing_is_unknown(self):
+        wt = self.merged()
+        cases = {
+            "missing": None,
+            "fails without output": "exit 1\n",
+            "succeeds without output": "exit 0\n",
+            "lists others but not the caller": 'printf "p1\\nn/\\n"\n',
+            "killed half way": LSOF_SELF + "kill -9 $$\n",
+        }
+        for name, lsof in cases.items():
+            with self.subTest(name):
+                self.assertAnswer(wt, "unknown", "process check", lsof=lsof)
+        with self.subTest("the retired test switch does not stand in for a check"):
+            self.assertAnswer(wt, "unknown", "process check", lsof=None,
+                              env_extra={"MASTACK_WORKTREE_GC_SKIP_LSOF": "1"})
+        with self.subTest("a process inside"):
+            self.assertAnswer(wt, "keep", "active", lsof=LSOF_SELF + f'printf "p1\\nn{wt}/sub\\n"\n')
+        with self.subTest("lsof's exit status 1 for something else it could not read"):
+            self.assertAnswer(wt, "remove", lsof=LSOF_SELF + "exit 1\n")
+
+    def test_the_installed_lsof_answers(self):
+        installed = shutil.which("lsof")
+        if not installed:
+            self.skipTest("lsof is not installed on this machine")
+        wt = self.merged()
+        lsof = f'exec "{installed}" "$@"\n'
+        sleeper = subprocess.Popen(["sleep", "300"], cwd=wt)
+        try:
+            self.assertAnswer(wt, "keep", "active", lsof=lsof)
+        finally:
+            sleeper.kill()
+            sleeper.wait()
+        self.assertAnswer(wt, "remove", lsof=lsof)
+
+    def test_a_definite_reason_to_keep_beats_an_unknown(self):
+        wt = self.merged()
+        (wt / "wip.txt").write_text("wip\n")
+        self.assertAnswer(wt, "keep", "dirty", lsof=None)
+
+    def test_a_locked_worktree_is_kept(self):
+        wt = self.merged()
+        git(wt, "worktree", "lock", str(wt))
+        self.assertAnswer(wt, "keep", "locked")
+
+    def test_a_repository_without_a_base_is_unknown(self):
+        repo = self.repo()
+        wt = self.worktree(repo)
+        commit(wt, "work")
+        for ref in git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes").splitlines():
+            git(repo, "update-ref", "-d", ref)
+        self.assertAnswer(wt, "unknown", "no base ref")
+
+    def test_a_bundle_needs_one_repository_with_merged_commits_and_no_unmerged_one(self):
+        bundle = self.tmp / "bundle"
+        bundle.mkdir()
+        repos = {name: self.repo(name) for name in ("app", "lib", "docs")}
+        for name, repo in repos.items():
+            self.worktree(repo, path=bundle / name)
+        self.assertAnswer(bundle, "unknown", "commits")
+
+        commit(bundle / "app", "work")
+        self.assertAnswer(bundle, "keep", "unmerged")
+        self.fast_forward(repos["app"], bundle / "app")
+        git(repos["app"], "push", "origin", "dev")
+
+        commit(bundle / "docs", "abandoned")
+        git(bundle / "docs", "reset", "--hard", "dev")
+        self.assertAnswer(bundle, "unknown", "docs: ")
+        commit(repos["docs"], "meanwhile")
+        git(repos["docs"], "push", "origin", "dev")
+        git(bundle / "docs", "checkout", "-B", "feat", "dev")
+        self.assertAnswer(bundle, "remove")
+
+    def test_unknown_is_listed_with_its_reason_in_the_text_output(self):
+        wt = self.worktree(self.repo())
+        proc = run_gc("--dry-run", str(wt))
+        self.assertRegex(proc.stdout, r"(?m)^unknown: .*wt .* — wt: .*commits")
 
 
 if __name__ == "__main__":

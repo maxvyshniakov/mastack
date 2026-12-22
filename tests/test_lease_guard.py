@@ -11,9 +11,10 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from hook_test_support import HookCase, fixture  # noqa: E402
+from hook_test_support import HookCase, fixture, hook_io_reset  # noqa: E402
 
 FAKE_STATUS = r'''#!/usr/bin/env python3
 """A stand-in for `slotfather status --json [--pid PID]` serving the leases in $FAKE_QUEUE, as slotfather does."""
@@ -171,6 +172,15 @@ class LeaseGuardTests(HookCase):
         for child in self.pids.values():
             os.kill(child, 0)  # the guard itself signalled nothing
 
+    def test_a_lease_that_names_no_owner_asks_the_owner_or_is_denied_without_a_card(self):
+        for case in self.cases["unknown"]:
+            with self.subTest(case["name"]):
+                self.assertIn("names no owner", self.assertRefused(self.decide(case["command"]), case, "ask"))
+                for options in ({"agent": "a1"}, {"permission_mode": "auto"}, {"entrypoint": None}):
+                    self.assertRefused(self.decide(case["command"], **options), case, "deny")
+        both = {"leases": ["suite", "lane-641-desktop-shared-host"]}
+        self.assertRefused(self.decide("kill {here} {other}"), both, "deny")
+
     def test_a_subagent_owns_only_its_lane_and_worktree_not_the_sessions_leases(self):
         for case in self.cases["subagent_deny"]:
             with self.subTest(case["name"]):
@@ -229,7 +239,7 @@ class LeaseGuardTests(HookCase):
     def test_killall_by_user_alone_reaches_every_process_of_the_user(self):
         user = pwd.getpwuid(os.getuid()).pw_name
         self.assertRefused(self.decide(f"killall -u {user}"), {"reused": True, "leases": [
-            "lane-641-desktop-shared-host", "scripts", "kit-verify"]})
+            "lane-641-desktop-shared-host", "scripts", "suite", "kit-verify"]})
 
     def test_another_lanes_worktree_owns_its_lease_and_not_the_callers(self):
         elsewhere = str(self.tmp / "elsewhere")
@@ -248,6 +258,52 @@ class LeaseGuardTests(HookCase):
         self.assertIsNone(self.decide("kill -9 {other}"))
         self.assertFailsOpen("lease_guard.py")
         self.assertIsNone(self.run_hook("lease_guard.py", {"tool_name": "Bash", "tool_input": {"command": "kill \"x"}}))
+
+
+class OwnershipTests(HookCase):
+    """Whose lease it is, for a caller in lane 650's worktree and session `mine`, by the tags slotfather writes on
+    every lease (`agent_session`, `lane`) and the caller's own process."""
+
+    def test_ownership_table(self):
+        import lease_guard
+        here, elsewhere = self.tmp / "here", self.tmp / "elsewhere"
+        for directory in (here, elsewhere):
+            (directory / ".git").mkdir(parents=True)
+        lanes = self.tmp / "lanes"
+        lanes.mkdir()
+        (lanes / "650.json").write_text(json.dumps({"id": "650", "status": "active", "worktree": str(here)}))
+        gone = 99999999  # a detached holder: nothing links it to the session's process
+        mine, other = {"agent_session": "mine"}, {"agent_session": "other"}
+        # name, tags, worktree, holder pid, owner for the main thread, owner for a subagent
+        table = [
+            ("same session, same checkout", mine, here, gone, "caller", "caller"),
+            ("same session, detached, another checkout", mine, elsewhere, gone, "caller", "other"),
+            ("same session, another lane", {**mine, "lane": "641"}, elsewhere, gone, "caller", "other"),
+            ("same session, own lane", {**mine, "lane": "650"}, here, gone, "caller", "caller"),
+            ("other session, same checkout", other, here, gone, "other", "other"),
+            ("other session, same checkout and lane", {**other, "lane": "650"}, here, gone, "other", "other"),
+            ("other session, another checkout", other, elsewhere, gone, "other", "other"),
+            ("no session, own lane", {"lane": "650"}, here, gone, "caller", "caller"),
+            ("no session, another lane", {"lane": "641"}, elsewhere, gone, "other", "other"),
+            ("no tag, same checkout", {}, here, gone, "unknown", "unknown"),
+            ("no tag, another checkout", {}, elsewhere, gone, "unknown", "unknown"),
+            ("no tag, started under the session's process", {}, elsewhere, os.getpid(), "caller", "unknown"),
+            ("only the tag nothing writes any more", {"session": "mine"}, here, gone, "unknown", "unknown"),
+        ]
+        self.env.update(MASTACK_LANE_RECORDS=str(lanes), CLAUDE_PID=str(os.getppid()))
+        self.env.pop("SLOTFATHER_LEASE", None)
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            hook_io_reset()
+            self.addCleanup(hook_io_reset)
+            data = {"cwd": str(here), "session_id": "mine"}
+            main, subagent = lease_guard.Caller(data), lease_guard.Caller({**data, "agent_id": "a1"})
+            nobody = lease_guard.Caller({"cwd": str(here)})
+            for name, tags, where, pid, for_main, for_subagent in table:
+                with self.subTest(name):
+                    entry = {"meta": tags, "cwd": str(where), "pid": pid, "lease": "/queue/1.json"}
+                    self.assertEqual((main.owner(entry), subagent.owner(entry)), (for_main, for_subagent))
+            with self.subTest("a caller that does not know its own session"):
+                self.assertEqual(nobody.owner({"meta": mine, "cwd": str(here), "pid": gone}), "unknown")
 
 
 INSTALLED_SLOTFATHER = shutil.which("slotfather")
@@ -269,7 +325,8 @@ class InstalledLeaseGuardTests(HookCase):
         (self.tmp / "memory").write_text("8000 1\n")
         self.env.update(SLOTFATHER_DIR=str(self.tmp / "queue"), SLOTFATHER_LEGACY_DIRS="", SLOTFATHER_CORES="12",
                         SLOTFATHER_LOADAVG="0", SLOTFATHER_MEMORY_FILE=str(self.tmp / "memory"),
-                        SLOTFATHER_POLL="0.05", MASTACK_LANE_RECORDS=str(lanes))
+                        SLOTFATHER_POLL="0.05", MASTACK_LANE_RECORDS=str(lanes),
+                        CLAUDE_CODE_SESSION_ID="s")  # slotfather tags each lease with it
         for key in [k for k in self.env if k in ("SLOTFATHER_LEASE", "SLOTFATHER_COUNT", "SLOTFATHER_YIELD")]:
             del self.env[key]
 

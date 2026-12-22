@@ -9,6 +9,8 @@ trap 'rm -rf "$scratch"' EXIT
 export MASTACK_CONFIG=$scratch/config MASTACK_SCAN_ROOT=$scratch/home XDG_DATA_HOME=$scratch/data
 export MASTACK_CLAUDE_SETTINGS=$scratch/settings.json  # never the real settings
 export MASTACK_ANTIGRAVITY_CONFIGS=$scratch/ag-config  # never the real Antigravity hooks
+export MASTACK_HOOK_STATE=$scratch/state  # never the real guard.log
+export XDG_STATE_HOME=$scratch/default-state  # where a hook that ignored it would write: must stay unused
 export MASTACK_HOOKS_FROM_WORKTREE=1  # the tests may run in a worktree
 mkdir -p "$MASTACK_CONFIG" "$MASTACK_SCAN_ROOT" "$XDG_DATA_HOME"
 echo '{}' > "$MASTACK_CONFIG/hooks.json"
@@ -343,6 +345,9 @@ rm -f "$shim_dir/custom"
 printf '#!/usr/bin/env bash\n# mastack-shim\n' > "$shim_dir/npm"
 XDG_DATA_HOME="$shim_xdg" install --only rate
 check "install removes empty shims dir after cleaning mastack shims" test ! -d "$shim_dir"
+
+check "the hooks run here logged to this test's own state" grep -qs "'tool hook' exited 127" "$MASTACK_HOOK_STATE/guard.log"
+check "nothing was written to the default state directory" test ! -e "$XDG_STATE_HOME"
 
 if ((failures)); then
   echo "install_test: $failures failure(s)" >&2

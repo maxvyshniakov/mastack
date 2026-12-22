@@ -193,6 +193,35 @@ class AgentRoleTests(unittest.TestCase):
         updated = out["hookSpecificOutput"]["updatedInput"]
         self.assertEqual((updated["model"], updated["effort"]), (model_id("sonnet"), "high"))
 
+    def test_a_provider_in_cooldown_is_skipped_as_bin_role_skips_it(self):
+        custom = self.tmp / "two.toml"
+        custom.write_text(
+            'schema = 1\n'
+            '[models.first]\nid = "claude-first"\nfamily = "anthropic"\ncli = "claude"\n'
+            '[models.other]\nid = "other-cli"\nfamily = "openai"\ncli = "codex"\n'
+            '[models.second]\nid = "claude-second"\nfamily = "bedrock"\ncli = "claude"\n'
+            '[roles.implement]\nchoices = [{ model = "first", effort = "high" }, { model = "other", effort = "high" }, '
+            '{ model = "second", effort = "low" }]\n',
+            encoding="utf-8",
+        )
+
+        def picked() -> tuple | None:
+            out = self.launch({"description": "x", "prompt": "Role: implement"}, MASTACK_MODELS=str(custom))
+            updated = out["hookSpecificOutput"]["updatedInput"] if out else {}
+            return (updated["model"], updated["effort"]) if updated else None
+
+        def cooldown(family: str) -> None:
+            subprocess.run([sys.executable, str(ROOT / "bin" / "role"), "--cooldown", family, "2h"], check=True,
+                           env={**self.env, "MASTACK_MODELS": str(custom)}, capture_output=True, timeout=30)
+
+        self.assertEqual(picked(), ("claude-first", "high"))
+        cooldown("anthropic")
+        self.assertEqual(picked(), ("claude-second", "low"), "the next model an Agent launch can run")
+        (self.config / "role-pins.json").write_text(json.dumps({"pins": {"implement": {"model": "first"}}}))
+        self.assertEqual(picked(), ("claude-second", "low"), "a pin does not override a cooldown")
+        cooldown("bedrock")
+        self.assertIsNone(picked(), "no model qualifies: the launch stays as it was")
+
     def test_register_adds_updates_and_uninstalls_agent_hook_idempotently(self):
         ours = {register.command(), register.agent_role_command()}
         report: list[str] = []

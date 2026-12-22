@@ -50,6 +50,30 @@ def read_json(path: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def update_json(path: Path, change) -> None:
+    """Replace the JSON object at `path` with `change(data)`, reading, changing and writing under one lock, so two
+    writers at once both count. `change` returns None to leave the file as it is. A reader takes no lock: it sees the
+    file from before or after. The lock is the kernel's, on `<path>.lock` (the file itself is replaced), and ends with
+    the process that holds it."""
+    import fcntl
+    import tempfile
+    path = Path(os.path.realpath(path))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(f"{path}.lock", "a", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        data = change(read_json(str(path)))
+        if data is None:
+            return
+        descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(data, indent=2, sort_keys=True) + "\n")
+            os.replace(temporary, path)
+        except BaseException:
+            os.unlink(temporary)
+            raise
+
+
 def config_dir(env=None) -> Path:
     """The machine settings directory: `$MASTACK_CONFIG`, else `~/.config/mastack`."""
     env = os.environ if env is None else env
