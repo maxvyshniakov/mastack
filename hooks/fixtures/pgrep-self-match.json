@@ -9,7 +9,9 @@
     {"name": "pkill -f outside any loop", "command": "pkill -f \"vite --port 5173\"", "patterns": ["vite --port 5173"]},
     {"name": "as an if condition", "command": "if pgrep -f lane-check >/dev/null; then echo busy; fi", "patterns": ["lane-check"]},
     {"name": "pkill -f signals its own shell", "command": "pkill -9 -f \"sleep 300\"", "patterns": ["sleep 300"]},
-    {"name": "a regular expression that matches its own text", "command": "until ! pgrep -f 'lane.check 5'; do sleep 5; done", "patterns": ["lane.check 5"]}
+    {"name": "a regular expression that matches its own text", "command": "until ! pgrep -f 'lane.check 5'; do sleep 5; done", "patterns": ["lane.check 5"]},
+    {"name": "wait loop in bash -c", "command": "bash -c 'until ! pgrep -f \"lane check X\"; do sleep 15; done'", "patterns": ["lane check X"]},
+    {"name": "pkill in a loop's list", "command": "for p in $(pkill -f 'lane check X'); do echo $p; done", "patterns": ["lane check X"]}
   ],
   "allow": [
     {"name": "one character bracketed", "command": "until ! pgrep -f \"[l]ane check X\" >/dev/null; do sleep 15; done"},
@@ -23,6 +25,8 @@
     {"name": "a one-shot check before another step", "command": "pgrep -f 'tools/lane land' && echo landing"},
     {"name": "exact match", "command": "pgrep -x -f 'sleep 300'"},
     {"name": "only text", "command": "echo \"pgrep -f lane\" && grep -c pgrep notes.txt"},
-    {"name": "waiting on a pid", "command": "while kill -0 $pid 2>/dev/null; do sleep 5; done"}
+    {"name": "waiting on a pid", "command": "while kill -0 $pid 2>/dev/null; do sleep 5; done"},
+    {"name": "escaped dot in double quotes does not match itself", "command": "pkill -f \"lane\\.check\""},
+    {"name": "one look for a loop's list", "command": "for p in $(pgrep -f 'lane check X'); do echo $p; done"}
   ]
 }

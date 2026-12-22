@@ -26,13 +26,6 @@ import time
 from pathlib import Path
 from typing import NamedTuple
 
-def strip_heredocs(command: str) -> str:
-    """Re-exported from `shell` while `git_guard` still calls `hook_io.strip_heredocs`."""
-    if "<<" not in command:
-        return command
-    import shell
-    return shell.strip_heredocs(command)
-
 PROJECT_FILE = os.path.join("docs", "agents", "hooks.json")
 
 
@@ -198,6 +191,11 @@ def log(name: str, message: str) -> None:
             handle.write(f"{stamp} {message}\n")
     except OSError:
         pass
+
+
+def log_unreadable(name: str, command: str) -> None:
+    """Say in guard.log that a check let a command, or a script inside it, pass because it could not read it."""
+    log("guard.log", f"{name} unreadable, passed: {command[:300]!r}")
 
 
 def read_input() -> dict:

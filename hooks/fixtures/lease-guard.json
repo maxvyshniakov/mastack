@@ -26,7 +26,9 @@
     {"name": "every process", "command": "kill -9 -1", "leases": ["lane-641-desktop-shared-host", "scripts", "suite", "kit-verify", "lane-642-plan"]},
     {"name": "inside a chain and a subshell", "command": "cd /tmp && (sleep 0; kill {other}) || true", "leases": ["lane-641-desktop-shared-host"]},
     {"name": "a lease without a lane names another session", "command": "kill {session_other}", "leases": ["scripts"]},
-    {"name": "a pid reused while the guard looked", "command": "kill {reused}", "leases": [], "reused": true}
+    {"name": "a pid reused while the guard looked", "command": "kill {reused}", "leases": [], "reused": true},
+    {"name": "behind then in bash -c", "command": "bash -c 'if true; then kill {other}; fi'", "leases": ["lane-641-desktop-shared-host"]},
+    {"name": "xargs with a replacement string", "command": "pgrep -f {other:marker} | xargs -I% kill %", "leases": ["lane-641-desktop-shared-host"]}
   ],
   "allow": [
     {"name": "the caller's own lane", "command": "kill -9 {mine} {mine_holder}"},
@@ -42,7 +44,8 @@
     {"name": "a job", "command": "kill %1"},
     {"name": "only text", "command": "echo 'kill {other}' && grep -c kill notes.txt"},
     {"name": "the main thread stops a lane lease its session started", "command": "kill {orch_land}"},
-    {"name": "the main thread stops a lease started under its process", "command": "kill -TERM {descendant}"}
+    {"name": "the main thread stops a lease started under its process", "command": "kill -TERM {descendant}"},
+    {"name": "xargs that only looks", "command": "pgrep -f {other:marker} | xargs -n 1 kill -0"}
   ],
   "session_children": ["descendant"],
   "asked": [

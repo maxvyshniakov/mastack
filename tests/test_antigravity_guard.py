@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Tests for hooks/antigravity_guard.py: Antigravity's input and output around git_guard's bundle-worktree rule."""
+"""Tests for hooks/antigravity_guard.py: Antigravity's input and output around git_guard's rules."""
 from __future__ import annotations
 
+import io
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -10,7 +12,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from hook_test_support import HOOKS, HookCase, fixture  # noqa: E402
+from hook_test_support import HOOKS, HookCase, fixture, hook_io_reset  # noqa: E402
 
 
 class AntigravityGuardTests(HookCase):
@@ -19,13 +21,39 @@ class AntigravityGuardTests(HookCase):
             "toolCall": {"name": "run_command", "args": {"CommandLine": self.fill(command), **args}},
             "hookEventName": "PreToolUse", "cwd": self.fill(cwd)})
 
-    def test_bundle_removals_are_denied_naming_worktree_gc_and_the_bundles(self):
-        for case in fixture("git-guard.json")["deny"]:
-            if case["rules"] == ["bundle-worktree"]:
-                with self.subTest(case["name"]):
-                    output = self.call(case["command"], case["cwd"])
-                    self.assertEqual("deny", output["decision"])
-                    self.assertIn("bin/worktree-gc", output["reason"])
+    def answer(self, command, cwd):
+        """As `call`, in this process."""
+        import antigravity_guard
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            hook_io_reset()
+            try:
+                return antigravity_guard.answer({"toolCall": {"args": {"CommandLine": self.fill(command)}},
+                                                 "cwd": self.fill(cwd)})
+            finally:
+                hook_io_reset()
+
+    def test_every_git_guard_decision_is_the_same_here(self):
+        cases = fixture("git-guard.json")
+        for case in cases["deny"]:
+            with self.subTest(case["name"]):
+                output = self.answer(case["command"], case["cwd"])
+                self.assertEqual("deny", output.get("decision"))
+                for rule in case["rules"]:
+                    self.assertIn(f"[{rule}]", output["reason"])
+        for case in cases["allow"]:
+            with self.subTest(case["name"]):
+                self.assertEqual({}, self.answer(case["command"], case["cwd"]))
+
+    def test_the_hook_denies_with_the_owners_checkouts_and_honours_the_override(self):
+        reset = "git reset --hard origin/main"
+        self.assertIn("[shared-checkout]", self.call(reset)["reason"])
+        self.assertEqual({}, self.call(reset, "/tmp"))
+        self.assertEqual({}, self.call(f"GIT_GUARD_OK='owner asked' {reset}"))
+        self.assertIn("override reason='owner asked'", (self.tmp / "state" / "guard.log").read_text())
+        self.settings({})
+        self.assertEqual({}, self.call(reset))
+
+    def test_bundle_removals_name_worktree_gc_and_the_bundles(self):
         root = self.home / ".t3" / "worktrees" / "w"
         reason = self.call(f"for w in {root}/a/app {root}/b/app; do git worktree remove $w; done")["reason"]
         self.assertIn(f"worktree-gc {root}/a {root}/b`", reason)
@@ -42,21 +70,21 @@ class AntigravityGuardTests(HookCase):
         listing = f"for wt in $(ls -d {self.tmp}/link/w/*/app); do git worktree remove $wt; done"
         self.assertEqual("deny", self.call(listing)["decision"])
 
-    def test_no_other_rule_does_its_work(self):
-        import git_guard
-        with mock.patch.object(git_guard.subprocess, "run") as run:
-            self.assertIsNone(git_guard.check({"tool_input": {"command": "git push origin main && git worktree list"},
-                                               "cwd": str(self.tmp)}, only="bundle-worktree"))
-        run.assert_not_called()
-
     def test_the_commands_own_cwd_wins(self):
         bundle = str(self.home / ".t3" / "worktrees" / "w" / "a")
         self.assertEqual("deny", self.call("git worktree remove app", Cwd=bundle)["decision"])
 
-    def test_other_rules_and_commands_are_left_to_antigravity(self):
-        for command in ("git stash", "git push --force origin x", "git worktree add ../x", "git worktree list", "ls"):
-            with self.subTest(command):
-                self.assertEqual({}, self.call(command))
+    def test_an_error_in_the_guard_passes_and_is_logged(self):
+        import antigravity_guard
+        import git_guard
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch("sys.stdin", io.StringIO(json.dumps(
+                {"toolCall": {"args": {"CommandLine": "git stash"}}}))), mock.patch("sys.stdout", io.StringIO()) as out, \
+                mock.patch.object(git_guard, "check", side_effect=RuntimeError("boom")):
+            hook_io_reset()
+            self.assertEqual(0, antigravity_guard.main())
+            hook_io_reset()
+        self.assertEqual("{}", out.getvalue())
+        self.assertIn("antigravity-guard error", (self.tmp / "state" / "guard.log").read_text())
 
     def test_unreadable_input_passes(self):
         for payload in ("not json", {}, {"toolCall": None}, {"toolCall": {"args": {"CommandLine": 3}}}):
