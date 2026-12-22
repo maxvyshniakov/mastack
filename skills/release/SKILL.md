@@ -43,10 +43,8 @@ one; never republish.
 - From a clean detached worktree or a separate clone at the pushed release
   commit SHA: local WIP or untracked files in a working checkout must never
   reach the registry. Honor `docs/agents/publishing.md` if it names a path;
-  otherwise default to `<repo>/.claude/worktrees/release-<version>` or the
-  tool's `state_dir` worktree (`${XDG_STATE_HOME:-$HOME/.local/state}/lanefather/<project>/worktrees/`
-  or `${XDG_STATE_HOME:-$HOME/.local/state}/mastack/worktrees/`), never `/tmp`
-  (which restarts wipe).
+  otherwise default to `~/.local/state/mastack/worktrees/<repo>/release-<version>`,
+  never `/tmp` (which restarts wipe).
 - After CI on that commit is green, unless the publish command waits itself.
 - Verify by installing from the registry, not a local tarball; a registry can
   rewrite package metadata.

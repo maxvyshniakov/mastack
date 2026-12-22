@@ -83,9 +83,9 @@ When the owner chooses or changes role models in a session (unless explicitly
    on `<base>...HEAD` before merging. Pass the diff (or `/tmp/review-<id>.diff`),
    ticket text, enforced gates, standards,
    [reviewer brief](../blind-review/references/reviewer-brief.md), and any
-   `Least sure` places — never the implementer's report. Diffs touching oracle
-   law files (`*oracle*.test.*`) are never review-exempt; pass the installed
-   `oracles-review/SKILL.md` path and any `Oracle gaps` output. Triage findings
+   `Least sure` places — never the implementer's report. When the diff touches
+   oracle suites or code they own (never review-exempt), also pass
+   [oracles](../tdd/references/oracles.md) and any `Oracle gaps` output. Triage findings
    on arrival and send check failures plus valid findings once to the
    implementer (reuse the same worker if still fresh, else start a fresh one
    with findings and diff). It fixes, final check runs once, and you merge. Wait
@@ -118,8 +118,8 @@ the gate and again on screens changed after it. Promote only an `approved` tip
 with every finding and follow-up dispositioned (`fixed:`/`ticket:`/`rejected:`).
 
 8. **Gate once per batch** on the batch tip (not per ticket); bisect red suites
-   across merges. When a project requires reviewed-tree stamps on promote, run
-   `lanefather stamp review` on the reviewed tip. Move to the everyday branch
+   across merges. Run the review stamp command on the reviewed tip when
+   `docs/agents/publishing.md` names one. Move to the everyday branch
    only when green and all reviews are resolved; push small batches (3–5
    tickets) per `docs/agents/publishing.md` ([push](../push/SKILL.md)), report
    in one line (no owner wait unless `publishing.md` says so), and **immediately

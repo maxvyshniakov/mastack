@@ -13,8 +13,10 @@ already asked.
 
 ## Write the file
 
-Write to the user's path, else a shared notes folder, else the OS temp directory
-(not the repo unless asked), and report the absolute path.
+Write to the user's path, else
+`~/.local/state/mastack/handoffs/<repo>/<YYYY-MM-DD>-<topic>.md` (not the repo
+unless asked, never a temp directory: restarts wipe it), and report the absolute
+path.
 
 Contents, in this order:
 

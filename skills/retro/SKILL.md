@@ -18,9 +18,12 @@ the session.
 2. **Package & product friction** (when reviewing recurring misuse or before
    revising an API/docs):
    - Run `<this skill's directory>/scripts/friction scan` first, then inspect
-     `<this skill's directory>/scripts/friction report --json [--package <name>] [--since <period>]`
+     `<this skill's directory>/scripts/friction report --json [--package <name>] [--since <date>]`
      (check its `health` block first; halt and repair broken zero-data
      telemetry before analyzing empty metrics).
+   - Read what the owner corrected in the period:
+     `<this skill's directory>/scripts/friction turns --since <date> [--project <repo>]`.
+     A correction made twice is a class.
    - Check `lint-baseline.json` (`{description, findings: {file: {rule: {count, reason}}}}`),
      consumer `docs/agents/ui-review.md` and `ui-review` reports (a decision
      broken again after it was recorded, or the same finding in two consumers,
@@ -36,8 +39,8 @@ the session.
      is missing (`skipIf`, optional env vars) while the full gate stays green;
      platform branches never exercised.
    - **Gaps hidden by volume & unowned event-order code:** large untested
-     modules, or state machines/transactions/sync/auth with no `@tanstack/oracles`
-     law (or stale `oracle-gaps`).
+     modules, or state machines/transactions/sync/auth with no oracle
+     law (or stale gap report).
 
 ## Classify each finding
 

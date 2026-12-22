@@ -28,14 +28,15 @@ Nothing a person sees changed: skip, and say so in the report.
 
 ## Brief
 
-Run `<this skill's directory>/scripts/role ui-review` for the model and launch per
+Run `<this skill's directory>/scripts/role ui-review --against <implementer>` for the
+model (another one than built the screens, when available) and launch per
 [orchestrate Launch](../orchestrate/SKILL.md#launch). Start a fresh critic for new
 scope and give it:
 
 1. [references/critic-brief.md](references/critic-brief.md) and the project's
    `docs/agents/ui-review.md` (the owner's decisions). If that file is missing, say
    so in the report and offer to draft it from the owner's past remarks
-   (`$XDG_STATE_HOME/mastack/owner-turns.jsonl`).
+   (`<this skill's directory>/scripts/friction turns --project <repo>`).
 2. The design system's docs for the components on these screens.
 3. The running app: address or launch command on realistic fixture data, and the
    project's capture command.

@@ -16,11 +16,8 @@ comments first.
 ## Build
 
 - Use `tdd`. Interfaces and test design are yours.
-- In test-hygiene burn-down tickets, never delete a gated unit test on a comment
-  alone or move its assertion into an opt-in browser script: verify the target
-  browser script is wired into the repo's `verify:browser` gate steps first, and
-  keep ungated structural contracts on a single hoisted file read (`css-file-read`
-  counts read call sites, not `it()` blocks).
+- Never move an assertion out of a gated test into a check the gate does not
+  run: confirm the target check is wired into the gate first.
 - When touching UI, read `docs/agents/ui-review.md` before the first edit when
   the project has one: the owner's decisions there are requirements, and the
   batch's UI critic blocks on them.
@@ -40,12 +37,9 @@ comments first.
 - Never relax a gate, budget, or allowlist or soft-fail a check to get green
   without coordinator sign-off: leave the gate red and hand back under
   `Questions:` with the evidence and proposed change.
-- When changing a module owned by a `@tanstack/oracles` suite, keep adopted
-  oracle laws intact (never weaken, narrow, or skip a law without explicit
-  owner approval). When you alter a function in a suite's `owns` list, or the
-  suite itself, run `oracle-gaps` on that source file through the project's slot
-  wrapper before hand-back and report it under `Oracle gaps`; a surviving gap in
-  a function you changed gets a stronger law or a ticket.
+- When you change an oracle suite or a function it owns, follow `tdd`
+  `references/oracles.md`: keep the law, run the project's gap command on the
+  changed file before hand-back, and report it under `Oracle gaps`.
 - For repetitive multi-site mechanical edits, prove one unit by hand, then
   write a rerunnable script or codemod and rerun it on that unit so the tool
   itself is reviewable.
@@ -60,9 +54,8 @@ comments first.
 1. Merge the integration branch tip into your branch once.
 2. Commit in the repository's style, with the reason in the body. Leave the
    worktree clean.
-3. Run the repo's fast test-hygiene check (`bun run check:hygiene` or
-   `package-kit test-hygiene`, when present) before committing new or edited
-   tests; follow `tdd` (`## Tests worth keeping`).
+3. Run the test-hygiene check, when `docs/agents/checks.md` names one, before
+   committing new or edited tests; follow `tdd` (`## Tests worth keeping`).
 4. Run focused checks synchronously before ending your turn. Stop any servers or
    background processes you started before handing back.
 
@@ -75,7 +68,8 @@ holds at its root cause — not with the reviewer's patch — one finding or roo
 per commit. When a UI fix swaps a component primitive or changes DOM structure,
 verify focus and layout-shift via the project's focused browser check when wired,
 else note it under `Least sure:` for batch `ui-review`. Merge the integration
-tip, rerun focused checks, and hand back. There is no second review.
+tip, rerun focused checks, and hand back. There is no second review, except the fix
+check on risky surfaces the orchestrator runs.
 
 ## Report
 

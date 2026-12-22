@@ -49,7 +49,7 @@ parallel implementer agents or a multi-repo sweep.
 
 Cut a checkpoint whenever a logical screen or flow is complete, before switching
 to an unrelated subsystem, before any `promote` or `release` on a non-exempt
-diff (regardless of size — always when touching `*oracle*.test.*`,
+diff (regardless of size — always when touching oracle suites,
 migrations/compose, or runtime deps), or as soon as the unreviewed branch diff
 approaches the [blind-review unit](../blind-review/SKILL.md#set-up) (~20 files
 or ~1,500 changed lines — do not let a session accumulate thousands of
@@ -57,10 +57,10 @@ unreviewed lines):
 
 1. **Review.** Run [blind-review](../blind-review/SKILL.md) on `<base>...HEAD`
    via T3 `delegate_task` (with `outputSchema` when structured output is useful)
-   or `<this skill's directory>/scripts/role review`. Fix valid findings (one
+   or
+   `<this skill's directory>/scripts/role review --against <implementer>`. Fix valid findings (one
    round, root cause) and disposition each finding (`fixed:` or `rejected:`).
-   When a repository requires reviewed-tree stamps on promote, run
-   `lanefather stamp review` on the reviewed tip.
+   Then run the review stamp command, when `docs/agents/publishing.md` names one.
 2. **UI check.** If the checkpoint changed anything a person sees, run
    [ui-review](../ui-review/SKILL.md) on the assembled tip before the gate and
    disposition every finding and follow-up (`fixed:`/`ticket:`/`rejected:`).

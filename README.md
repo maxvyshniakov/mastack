@@ -25,7 +25,7 @@ when an incident proves it wrong. Take what fits, adapt the rest.
 
 - **Built for strong modern models — zero hand-holding.** Lines are pruned by
   the *no-op test* ("would a strong model do this without being told?"), backed
-  by scenario evals (7 skills, runnable with `--without-skill` and `--repeat`). No textbook
+  by scenario evals (runnable with `--without-skill` and `--repeat`). No textbook
   "what is Red-Green-Refactor" filler: `tdd` goes straight to public seams,
   independent expected values, the cheapest layer (`model` / `render` /
   `browser` / `process`), zero sleeps, and non-tautological assertions.
@@ -94,7 +94,7 @@ flowchart TD
   end
 
   subgraph build ["Build & Blind Review"]
-    orch["iterate (default) / orchestrate (3+ tickets)"] --> loop["tdd / debug + Follow-ups"]
+    orch["iterate (default) / orchestrate (2+ parallel workers)"] --> loop["tdd / debug + Follow-ups"]
     loop --> lane_commit["commit on lane branch"]
     lane_commit --> review["blind-review"]
     review -.->|"1 fix round"| loop
@@ -128,7 +128,7 @@ flowchart TD
   `to-spec` to produce contract tickets.
 - **Build & Check**: `iterate` is the default day-to-day workflow (one worktree,
   fast commits, checkpoint blind-review, single gate + promote); `orchestrate`
-  is reserved for 3+ large independent tickets in parallel worktrees via T3
+  is for 2+ parallel implementer agents, each in its own worktree via T3
   `delegate_task(isolation: "worktree")` or plain git worktrees. A bug with no
   clean seam is an `architecture` finding. `blind-review` checks blind with a
   dedicated review model and allows one fix round; `browser-verify` proves UI
@@ -156,7 +156,7 @@ flowchart TD
 | [research](skills/research/SKILL.md) | A background agent, primary sources, one cited file |
 | [to-spec](skills/to-spec/SKILL.md) | The agreed design as a spec and contract tickets |
 | [architecture](skills/architecture/SKILL.md) | Finding shallow modules, designing an interface twice |
-| [orchestrate](skills/orchestrate/SKILL.md) | 3+ large independent tickets in parallel worktrees, blind review, one gate per batch |
+| [orchestrate](skills/orchestrate/SKILL.md) | 2+ parallel implementers in their own worktrees, blind review, one gate per batch |
 | [iterate](skills/iterate/SKILL.md) | Default day-to-day workflow: one worktree, fast commits, checkpoint review, single gate + promote |
 | [tdd](skills/tdd/SKILL.md) | Red-green slices at public seams |
 | [debug](skills/debug/SKILL.md) | Reproduce first, falsifiable hypotheses, fix the class |
@@ -177,11 +177,10 @@ flowchart TD
 | [audit](skills/audit/SKILL.md) | Cost & speed audit: token burn, top transcripts, and slow/flaky test suites |
 | [retro](skills/retro/SKILL.md) | Session retros, package friction, test blindspots, and pruning stale rules/hooks |
 | [agent-docs](skills/agent-docs/SKILL.md) | Writing and auditing what agents read |
-| [friction](skills/friction/SKILL.md) | `/friction <text>`: log the owner's correction of package usage (user-invoked) |
 | [video-feedback](skills/video-feedback/SKILL.md) | Recorded feedback to timestamped, verified requirements |
 
-Every skill except `friction` can be invoked by the model, so a request in your
-own words, in any language, reaches it. Descriptions stay short and in English
+The model can invoke every skill, so a request in your own words, in any
+language, reaches it. Descriptions stay short and in English
 because the model matches requests against them.
 
 ## Requirements
@@ -406,57 +405,25 @@ no local publish tokens) rather than shell parsing.
   it by hand, add the same group to `~/.codex/hooks.json` with the matcher Codex
   reports for its shell tool, then trust it in `/hooks`.
 
-## Friction journal
+## Friction journal and owner's turns
 
-Moments an agent misread or misused one of your packages land in one local
-JSONL file, `$XDG_STATE_HOME/friction/events.jsonl` (repo-kit's friction
-schema; `bin/friction report` ranks it with `large-bash-output` noise separated
-by default — pass `--include-tool-noise` to include it inline — and
-`repo-kit friction export` writes a redacted bundle to share), so `retro`
-starts from counts. Package-specific `type-error` matching uses
-`~/.config/mastack/friction.json` (`$MASTACK_CONFIG`; see
-`hooks/friction_journal.py`), while oversized Bash output (`large-bash-output`
-over 8K) is recorded even before `friction.json` exists;
-`FRICTION_JOURNAL=off` turns every writer off. Nothing goes over the network.
-The format comes from `hooks/friction-contract.json`, a pinned copy of
-repo-kit's `friction-contract.json` (`FRICTION_CONTRACT_SHA256`); to follow a
-new repo-kit format, copy that file and update the hash.
+`bin/friction` reads new Claude Code, Codex, and T3 Code / Antigravity
+transcripts once a day and keeps two things, both only on this machine:
 
-```json
-{ "scopes": ["@scope/"],
-  "packages": { "@scope/ui-kit": { "repo": "~/ui-kit", "aliases": ["UI Kit"],
-                                   "prefixes": ["uk"], "lint_prefixes": ["alt-prefix"],
-                                   "types": ["~/ui-kit/dist/index.d.ts"] } } }
+- **Where agents misuse your packages**: TypeScript errors and lint findings
+  about a package you own, in `$XDG_STATE_HOME/friction/events.jsonl`.
+  `bin/friction report` ranks them and says when the data is stale or missing;
+  `retro` starts from it.
+- **What you said**: your own messages. `bin/friction turns --grep <regex>`
+  searches them, so `blind-review` and `ui-review` can find a decision you
+  already made instead of asking again.
+
+```sh
+bin/friction init                            # find your packages, write ~/.config/mastack/friction.json
+bin/friction scan                            # read what is new since the last run
+bin/friction plist > ~/Library/LaunchAgents/com.mastack.friction-scan.plist   # daily on macOS
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.mastack.friction-scan.plist
 ```
-
-Per-package keys in `friction.json`: `repo` (the package's own repository root,
-excluded from consumer friction along with its worktrees), `aliases` (prose and
-lint-banner names), `prefixes` / `worktree_prefixes` (extra short lane prefixes
-for deleted-worktree attribution beyond initials derived from multi-word repo
-names), `lint_prefixes` (extra lint rule prefixes mapped to the package beyond
-its short name), and `types` (`.d.ts` declaration files for component-name
-matching).
-
-- **`/friction <text>`** (`skills/friction`) logs the owner's correction with
-  the project and session.
-- **Ordinary sessions**: `bin/friction scan` reads new Claude Code transcripts,
-  Codex sessions, and T3 Code / Antigravity `transcript.jsonl` files since its
-  last run, logs `type-error`, `lint-finding`, and `large-bash-output` events,
-  and indexes owner messages into `$XDG_STATE_HOME/mastack/owner-turns.jsonl`
-  (searched by `blind-review` "Owner's decisions"). `--dry-run` prints them and
-  writes nothing.
-- **Report, health & purge**: `bin/friction report` (`--json`) ranks package
-  friction separately from `large-bash-output` tool noise and surfaces producer
-  health warnings. `bin/friction health` (`--json`) checks `friction.json`,
-  missing or unset `repo` / `.d.ts` paths, stale `last_scan`, and packages whose
-  attributable events are 100% self-referential (excluding `project="unknown"`,
-  which is reported separately in `unattributable_events`). `bin/friction purge`
-  (`--dry-run`, `--package <pkg>`, `--include-unknown`) removes stale own-repo
-  events under an advisory file lock, writing a `0o600` `.bak-<ts>` backup
-  before atomically replacing the journal.
-- **Daily (macOS launchd)**: `bin/friction plist > ~/Library/LaunchAgents/com.mastack.friction-scan.plist`,
-  then `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.mastack.friction-scan.plist`
-  (remove with `launchctl bootout gui/$(id -u)/com.mastack.friction-scan`).
 
 ## Evals
 
@@ -469,6 +436,7 @@ bin/eval push --agent none                   # no agent: every grade must fail, 
 bin/eval push                                # real Claude sessions (default model: opus in models.toml)
 bin/eval push --agent agy                    # Antigravity sessions (default model: neon in models.toml)
 bin/eval push --agent codex --model <id>     # Codex sessions (explicit --model required)
+bin/eval --history                           # latest run per scenario; marks never run and stale ones
 ```
 
 A real run starts agent sessions and spends tokens. Some prompts are

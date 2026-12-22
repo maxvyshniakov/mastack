@@ -36,7 +36,7 @@ The user may have local edits in the primary checkout.
   this change on the staged tree — not a working tree whose untracked or
   unstaged files can mask missing files or imports (when unfamiliar files in the
   working tree could hide a gap, check the staged tree in a temporary detached
-  worktree under `.claude/worktrees/`, and reuse a result whose inputs have not
+  worktree under `~/.local/state/mastack/worktrees/<repo>/`, and reuse a result whose inputs have not
   changed).
 - Message: behavior changed, in repo convention; for diagnosed bugs, name the
   verified root cause.

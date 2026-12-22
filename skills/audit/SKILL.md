@@ -66,8 +66,8 @@ Answer each with measured numbers (never generalize from one session):
      singletons, or fake timers without symmetric cleanup.
    - **Test churn & dead weight:** tests outliving finished migrations,
      near-copy files, or brittle counts/snapshots that break on refactors.
-   - **Oracle suites (`@tanstack/oracles`):** keep fast property checks in the
-     model-layer gate and mutation/gap scans (`oracle-gaps`) on-demand under a
+   - **Oracle suites:** keep fast property checks in the
+     model-layer gate and mutation/gap scans on-demand under a
      slot (never weaken an adopted law to cut gate time).
 
 Also list what is already fast and clean so a fix does not regress it.

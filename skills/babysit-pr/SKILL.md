@@ -54,7 +54,7 @@ re-running CI so one push checks both.
   fix. When the finding claims your PR altered existing behavior and the test
   applies cleanly on the base branch (no schema, symbol, or dependency drift),
   run it against base too (in a temporary detached worktree under
-  `.claude/worktrees/`, never `git stash` or `git checkout` over dirty files) to
+  `~/.local/state/mastack/worktrees/<repo>/`, never `git stash` or `git checkout` over dirty files) to
   confirm it passed before your change.
 - **Not a bug, or out of scope:** no change; give the reason in the reply.
 - **An optional suggestion:** take it when it simplifies; say why if not.

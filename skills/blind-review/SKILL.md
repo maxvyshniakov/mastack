@@ -25,13 +25,9 @@ description: Use when asked for a review, what a diff could break (blast radius)
    - **Tests:** tautologies (constant asserts, recomputing code), testing
      mocks/fakes over real behavior, wrong layer, fixed sleeps or wall-clock
      asserts outside perf suites, duplicate rule tests.
-   - **Oracles:** when the diff touches oracle files (`*oracle*.test.*`) or
-     production modules owned by an oracle suite, follow the repo's installed
-     `oracles-review/SKILL.md` (via `docs/agents/checks.md` or
-     `node_modules/@tanstack/oracles/skills/oracles-review/SKILL.md`).
-     Weakening, narrowing, skipping, or altering an adopted oracle law without
-     explicit owner approval is a hard violation; refactoring owned production
-     code while keeping its oracles green is allowed.
+   - **Oracles:** when the diff touches an oracle suite or code it owns, pass
+     [oracles](../tdd/references/oracles.md) and the project's oracle review
+     guide, when `docs/agents/checks.md` names one.
 4. **Reviewer.** Use the Review model in `docs/agents/checks.md`, else run
    `<this skill's directory>/scripts/role review --against <implementer>` for a
    single-pass review (excludes the implementer model and prefers a different
@@ -62,8 +58,9 @@ description: Use when asked for a review, what a diff could break (blast radius)
 
 ## Review blind
 
-Pass only the diff command (or diff file), spec, and standards — never the
-implementer's report or self-assessment. Reviewers are read-only, run no gates,
+Pass only the diff command (or diff file), spec, standards, and any `Least sure`
+places as open questions — never the rest of the implementer's report or its
+assurances. Reviewers are read-only, run no gates,
 and use `0` subagents (`depth <= 1`): never spawn child subagents; batch
 parallel whole-file reads of changed files and immediate callers first-hand. Run
 required passes in separate contexts, never merged or reranked:
@@ -75,9 +72,8 @@ required passes in separate contexts, never merged or reranked:
 Include [references/reviewer-brief.md](references/reviewer-brief.md) in every
 brief. With both passes, only the spec pass writes wider leads and triage.
 Return concise markdown findings (or use T3 `delegate_task` `outputSchema` when
-structured output is useful). When a project requires reviewed-tree stamps on
-promote, run `lanefather stamp review` on the reviewed tip after dispositioning
-findings.
+structured output is useful). When `docs/agents/publishing.md` names a review
+stamp command, run it on the reviewed tip after dispositioning findings.
 
 ## One round of fixes
 
@@ -85,11 +81,17 @@ Triage findings as soon as review finishes while the diff is fresh. Disposition
 every finding before promotion or release: `fixed: <commit>` or
 `rejected: <reason>` (wrong premise, out of scope, or falsifier passes).
 
-Take one fix round only. Do not run a second review on the fix round: on a stray
-fix-round review, mark findings `rejected: fix round, not reviewed again (one
-review per change)`. Only if the coordinator verifies a `P0` finding
-([reviewer brief](references/reviewer-brief.md)) by running its falsifier and
-seeing it fail, fix it with no further review.
+Take one fix round only. A new reviewer always finds something new, so the fix
+round gets no second review: on a stray one, mark findings `rejected: fix round,
+not reviewed again (one review per change)`, except a `P0` the coordinator
+verified by running its falsifier and seeing it fail.
+
+**Risky surfaces get a fix check.** When the fixes touch migrations, auth, money,
+deletion, or process signals, send the fix diff alone back to the same reviewer
+(a fresh run of the same model with its findings, when the session is gone). It
+answers two questions: is each finding resolved, and did a fix break something?
+Nothing else is a finding. Fix what it confirms, run the falsifiers, and stop:
+there is no third look.
 
 Start each fix by running the finding's falsifier as a failing test; if it
 passes, reject with that test. Leads are not findings: route `Follow-ups` per
@@ -104,9 +106,10 @@ Before escalating a finding, lead, or question, search in authority order (use a
 1. Project docs, `AGENTS.md`, glossary, and ADRs (`docs/agents/domain.md`).
 2. Tracker, PR threads, `git log`, and `git blame` (owner commit = decision;
    agent commit = not).
-3. Run `<this skill's directory>/scripts/friction scan --quiet` first, then
-   search `$XDG_STATE_HOME/mastack/owner-turns.jsonl` (maintained by the
-   friction scanner), checking matching repo/feature context and freshness: a
+3. Run `<this skill's directory>/scripts/friction scan --quiet`, then
+   `scripts/friction turns --grep '<words the owner would use>' [--project <repo>]`
+   (the owner's own messages; try the owner's language too). An error means the
+   index was not searched: say so. Check repo/feature context and freshness: a
    chat quote is fresh only if newer than the latest commit touching that path
    or contract (`git log -1 -- <path>`) and not superseded by docs or ADRs.
 

@@ -25,7 +25,8 @@ capture, click and probe. Write the report to the path in your brief.
      be removed? What competes for attention at rest? What would the user want
      to do here and cannot? Which sibling screen solves the same job differently?
 6. On a later round, check each earlier finding (`resolved` / `still open`), then
-   review the whole screen again as if for the first time. A critic that only
+   review every screen the fixes changed, whole, as if for the first time. Screens
+   the fixes did not change get no new findings. A critic that only
    ticked off its own list once approved a screen the owner rejected in minutes.
 
 ## Severity

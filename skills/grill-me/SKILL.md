@@ -19,10 +19,15 @@ the user asks):
 
 ```
 **Q3. <title>**
+<what the user of the product will see or lose, in plain words>
 <the question, options if any, what each costs>
 
 Recommendation: <your answer and reason>
 ```
+
+Write for an owner who has not read the code: no internal names without a short
+explanation, and one concrete example when the options sound alike. A question
+about something visible comes with a mockup or screenshot of each option.
 
 ## Facts are yours, decisions are theirs
 

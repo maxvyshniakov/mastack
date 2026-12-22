@@ -36,15 +36,9 @@ table), batch related cases or a parameterized table into one RED/GREEN cycle.
    refactor whose behavior is not already covered by existing tests, add a
    characterization test first (`typecheck` and lint are not a behavior pin).
 
-In repositories using `@tanstack/oracles`, oracle-owned modules run an
-oracle-first loop: confirm the failing law first (RED), fix production code
-without weakening adopted laws (GREEN), and run `oracle-gaps` through the
-project's slot wrapper (`docs/agents/checks.md`) when adding or changing owned
-behavior. Such repositories also grow their laws from bugs: when you fix data
-loss, duplication, a leak between users or wrong persisted state in code whose
-result depends on the order of events (state machine, transaction, sync, retry)
-and no law owns it, add the law with the fix, or file a ticket naming the law
-and the functions it must own. UI and plain code keep ordinary tests.
+In a repository with oracle suites, read
+[references/oracles.md](references/oracles.md) before changing code a suite owns
+or fixing a bug that depends on the order of events.
 
 ## Tests worth keeping
 
@@ -62,11 +56,11 @@ and the functions it must own. UI and plain code keep ordinary tests.
   only for `true external` boundaries (third-party network, clock, randomness).
 - Never weaken or delete a new, edited, or existing assertion to get green or
   satisfy a hygiene checker (such as `calls.length > 0` or asserting CSS class
-  names), and never weaken, narrow, or skip an adopted oracle law without
-  explicit owner approval: when the spec genuinely changed the behavior, update
+  names): when the spec genuinely changed the behavior, update
   the assertion and cite the spec line. Never dismiss a failure as "baseline
   red" without proving it fails identically on the base commit (check in a
-  temporary detached worktree under `.claude/worktrees/`, never `git stash` or
+  temporary detached worktree under
+  `~/.local/state/mastack/worktrees/<repo>/`, never `git stash` or
   `git checkout` over dirty files).
 
 Pure styling and docs use visual, link, or lint checks, not TDD. When no stable

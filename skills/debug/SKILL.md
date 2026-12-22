@@ -67,7 +67,7 @@ patch:
 
 Search for siblings in other paths and fix the class with a check or test that
 turns the next instance red. A bug that needs a particular order of events may
-owe an oracle law ([tdd](../tdd/SKILL.md#the-loop)).
+owe an oracle law ([oracles](../tdd/references/oracles.md)).
 
 ## 4. Close
 

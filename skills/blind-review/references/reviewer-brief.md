@@ -45,22 +45,10 @@ For each finding, include:
   or any diff-introduced reach-in to undocumented/private package internals
   (internal DOM selectors, private CSS variables/classes, `!important`
   overrides) is an `F*` finding. Pre-existing reach-ins stay in Part 2 `W*`.
-- **Parameterized browser checks.** For every loop over states (`for (const
-  side of ...)` / `args=...`), verify the script asserts the requested state
-  took effect in the DOM (`data-side`, `dir`, `data-variant`, etc.) rather than
-  trusting URL `args=` (which Storybook can silently drop).
-- **Oracle laws.** When the diff touches oracle files (`*oracle*.test.*`) or
-  oracle-owned production code, check the repo's installed
-  `oracles-review/SKILL.md` (when present) and treat any weakening, narrowing,
-  skipping, or unapproved change to an adopted oracle law or generator domain
-  as a hard violation (`P0`/`P1`); refactoring owned production code under
-  unchanged passing oracles is fine. Owned code altered with no `oracle-gaps`
-  report, or a gap left in a changed function with neither a law nor a ticket,
-  is a `P2`.
-- **Missing law.** When the diff fixes a `P0`/`P1`-class bug in code whose
-  result depends on the order of events (state machine, transaction, sync,
-  retry) and the repo uses `@tanstack/oracles`, a fix with neither a law nor a
-  linked ticket for one is a `P2`.
+- **Parameterized browser checks.** A loop over states must assert that each
+  requested state took effect in the DOM, not trust the URL or arguments.
+- **Oracle suites.** When the coordinator passed the oracles page, apply its
+  "Reviewing" section.
 - **Silent skips.** A test the diff adds or edits that skips itself when a
   database, service, or tool is missing, while the full gate stays green without
   it, is a `P2`.

@@ -179,9 +179,7 @@ class SkillLintTests(unittest.TestCase):
             r"every\s+check\s+`docs/agents/checks\.md`\s+maps\s+to\s+the\s+paths\s+in\s+the\s+release\s+diff\s+has\s+run\s+green",
         )
         self.assertRegex(release_text, r"green\s+post-release\s+`main`\s+CI")
-        self.assertRegex(release_text, r"<repo>/\.claude/worktrees/release-<version>")
-        self.assertRegex(release_text, r"lanefather/<project>/worktrees/")
-        self.assertRegex(release_text, r"mastack/worktrees/")
+        self.assertRegex(release_text, r"mastack/worktrees/<repo>/release-<version>")
         self.assertRegex(release_text, r"never\s+`/tmp`")
 
         hooks_dir = str(ROOT / "hooks")
@@ -193,7 +191,7 @@ class SkillLintTests(unittest.TestCase):
         repo = str(home / "example-repo")
         self.assertTrue(git_guard.allowed_worktree_target(f"{repo}/.claude/worktrees/release-1.0.0", repo))
         self.assertTrue(
-            git_guard.allowed_worktree_target(str(home / ".local/state/mastack/worktrees/release-1.0.0"), repo)
+            git_guard.allowed_worktree_target(str(home / ".local/state/mastack/worktrees/example-repo/release-1.0.0"), repo)
         )
         self.assertTrue(
             git_guard.allowed_worktree_target(

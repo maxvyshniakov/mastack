@@ -34,8 +34,8 @@ verification.
 
 ## 4. Re-score blind
 
-The author of the fixes never grades them. A fresh blind reviewer (resolved
-via `<this skill's directory>/scripts/role review`)
+The author of the fixes never grades them. A fresh blind reviewer (resolved via
+`<this skill's directory>/scripts/role review --against <model that made the fixes>`)
 gets only the artifact, the fixed rubric, and the evidence commands — never the
 fix list or old scores. Its score is the result.
 

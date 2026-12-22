@@ -32,12 +32,15 @@ them.
 - Auto-push of green `orchestrate` batches: allowed on a separate everyday
   branch (e.g. `dev`); on a single-branch `main` repo, state whether batches
   auto-push or wait for an explicit push.
-- Worktrees: where they live and who owns them, e.g. `.claude/worktrees/`,
-  created and removed by `<lane tool>` or `git worktree remove`.
+- Worktrees: where they live and who owns them, when not the default
+  `~/.local/state/mastack/worktrees/<repo>/<name>`, and what creates and removes
+  them (`<lane tool>` or `git worktree remove`).
 
 ## Gate
 - What runs before a push and who runs it, e.g. "the pre-push hook runs
   `<command>` on the pushed commits; do not run it by hand first".
+- Review stamp (only when promote requires one): the command that records a
+  reviewed tip, e.g. `lanefather stamp review <sha>`.
 
 ## Push
 - Command, e.g. `<promote-tool> promote <sha>` for `dev` and
@@ -73,6 +76,8 @@ them.
   checkout during interactive iteration (workspace or env-var override), keeping
   local paths out of Git.
 
+- Test-hygiene check, if the project has one: the command and when to run it.
+
 ## Full gate
 - The command, how long it takes, what it covers, when to run it (usually once,
   before the push, or only through the hook).
@@ -84,8 +89,8 @@ them.
 - Which commands are heavy and the wrapper that takes a machine slot for them,
   e.g. `slotfather run -n 2 --priority normal --ticket <id> --label "<task or
   ticket> <what it does>" -- <command>` (`normal` is the default; ticket is
-  optional; the label is required). Include mutation or gap scans such as
-  `oracle-gaps` here when the project uses `@tanstack/oracles`.
+  optional; the label is required). Include mutation or gap scans
+  here when the project has oracle suites.
 - Performance or benchmark commands and their realistic dataset or workload, if any.
 
 ## Browser and visual
@@ -100,8 +105,8 @@ them.
 
 ## Review
 - Project rules the reviewer checks on top of the documented standards, and
-  what it ignores. When using `@tanstack/oracles`, name the installed
-  `oracles-review/SKILL.md` path and law-protection policy, and list the
+  what it ignores. With oracle suites, name them (any language),
+  the gap command, the installed oracle review guide if there is one, and the
   modules whose result depends on the order of events, each with its oracle
   file or the ticket for its missing law.
 - Reviewer model, only when it differs from what `bin/role review` picks,
