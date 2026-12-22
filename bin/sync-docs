@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify README.md (skills) and models.md (roles) tables against skills/ and models.toml.
+"""Verify the tables of README.md (skills), models.md (roles) and evals/README.md against the repository.
 
     bin/sync-docs [--check]
 """
@@ -54,11 +54,22 @@ def check_models_md(root: Path = ROOT) -> list[str]:
     return problems
 
 
+def check_evals_readme(root: Path = ROOT) -> list[str]:
+    """evals/README.md names every skill that has scenarios, and no other."""
+    match = re.search(r"The runner covers (.*?)\. ", (root / "evals/README.md").read_text().replace("\n", " "))
+    if not match:
+        return ["evals/README.md has no `The runner covers ...` sentence"]
+    named = set(re.findall(r"`([^`]+)`", match.group(1)))
+    actual = {scenario.parent.name for scenario in (root / "evals").glob("*/*.md")}
+    return ([f"evals/README.md does not name skill with scenarios: {name}" for name in sorted(actual - named)]
+            + [f"evals/README.md names a skill without scenarios: {name}" for name in sorted(named - actual)])
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="exit 1 if README.md or models.md drifted")
     parser.parse_args()
-    problems = check_readme() + check_models_md()
+    problems = check_readme() + check_models_md() + check_evals_readme()
     for p in problems:
         print(f"sync-docs: {p}", file=sys.stderr)
     if problems:

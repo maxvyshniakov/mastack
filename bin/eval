@@ -3,6 +3,7 @@
 
     bin/eval <skill> [scenario...] [--agent claude|codex|agy|none] [--model ID] [--keep] [--jobs N] [--repeat N]
     bin/eval --list
+    bin/eval --history [skill]
 
 A scenario is evals/<skill>/<name>.md with a `## Prompt` section, a ```sh setup
 block and a ```sh grade block. Setup runs with $EVAL (the scratch directory) and
@@ -15,10 +16,16 @@ that must hold and `refute "<what>" <command...>` for each that must not.
 
 The scratch directory is kept when a scenario fails or with --keep. --agent none
 skips the agent, to check that a scenario's grade fails when nothing is done.
+
+Every graded agent run adds one line to evals.jsonl in the mastack state directory
+($MASTACK_EVAL_HISTORY names another file). --history prints the latest run of each
+scenario and marks what no longer counts: never run, another default model since,
+or a skill or scenario changed since.
 """
 
 import argparse
 import concurrent.futures
+import hashlib
 import json
 import os
 import re
@@ -27,10 +34,15 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EVALS = ROOT / "evals"
+DEFAULT_ALIAS = {"claude": "opus", "agy": "neon"}
+
+sys.path.insert(0, str(ROOT / "hooks"))
+import hook_io  # noqa: E402
 
 GRADE_PRELUDE = r"""
 fails=0
@@ -125,6 +137,62 @@ def parse_agy_stream(raw: str):
     return reply_text, "\n".join(compat_lines) + ("\n" if compat_lines else "")
 
 
+def history_path():
+    configured = os.environ.get("MASTACK_EVAL_HISTORY")
+    return Path(configured) if configured else hook_io.state_dir() / "evals.jsonl"
+
+
+def content_hash(skill, scenario):
+    """What a result depends on in this repository: the skill's text and the scenario."""
+    digest = hashlib.sha256()
+    files = sorted(p for p in (ROOT / "skills" / skill).rglob("*.md") if p.is_file())
+    for path in [*files, EVALS / skill / f"{scenario}.md"]:
+        digest.update(f"{path.relative_to(ROOT)}\0".encode() + path.read_bytes() + b"\0")
+    return digest.hexdigest()[:16]
+
+
+def record(skill, scenario, agent, model, without_skill, passed):
+    entry = {"ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "skill": skill, "scenario": scenario,
+             "agent": agent, "model": model, "without_skill": without_skill, "passed": passed,
+             "content": content_hash(skill, scenario)}
+    path = history_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as out:  # one short O_APPEND write per run
+        out.write(json.dumps(entry) + "\n")
+
+
+def print_history(skill=None):
+    """The latest run with the skill, per scenario; 1 when any scenario lacks a current pass."""
+    latest = {}
+    path = history_path()
+    for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else []:
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not entry.get("without_skill"):
+            latest[(entry.get("skill"), entry.get("scenario"))] = entry
+    stale = 0
+    for scenario in sorted(EVALS.glob("*/*.md")):
+        key = (scenario.parent.name, scenario.stem)
+        if skill and key[0] != skill:
+            continue
+        entry = latest.get(key)
+        if entry is None:
+            print(f"{key[0]}/{key[1]}: never run")
+            stale += 1
+            continue
+        notes = []
+        if entry["agent"] in DEFAULT_ALIAS and entry["model"] != model_id(DEFAULT_ALIAS[entry["agent"]]):
+            notes.append(f"default model is now {model_id(DEFAULT_ALIAS[entry['agent']])}")
+        if entry["content"] != content_hash(*key):
+            notes.append("skill or scenario changed since")
+        stale += bool(notes) or not entry["passed"]
+        print(f"{key[0]}/{key[1]}: {'pass' if entry['passed'] else 'FAIL'} {entry['ts'][:10]} {entry['model']}"
+              + (f"  (stale: {'; '.join(notes)})" if notes else ""))
+    return 1 if stale else 0
+
+
 def run_one(skill, path, agent, model, keep, without_skill=False, trial=None):
     name = f"{skill}/{path.stem}" if trial is None else f"{skill}/{path.stem} [{trial}]"
     prompt, setup, grade = parse(path)
@@ -211,9 +279,13 @@ def main():
     parser.add_argument("--jobs", type=int, default=3, help="scenarios run at once")
     parser.add_argument("--repeat", type=int, default=1, help="independent trials per scenario (default: 1)")
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--history", action="store_true", help="print the latest recorded run of each scenario")
     args = parser.parse_args()
     if args.repeat < 1:
         sys.exit("eval: --repeat must be >= 1")
+
+    if args.history:
+        return print_history(args.skill)
 
     if args.list or not args.skill:
         for path in sorted(EVALS.glob("*/*.md")):
@@ -226,7 +298,7 @@ def main():
         sys.exit(f"eval: no scenario {', '.join(map(str, missing)) or 'in ' + str(EVALS / args.skill)}")
     if args.agent != "none" and not shutil.which(args.agent):
         sys.exit(f"eval: {args.agent} not on PATH")
-    default_alias = {"claude": "opus", "agy": "neon"}.get(args.agent, "")
+    default_alias = DEFAULT_ALIAS.get(args.agent, "")
     if args.agent == "codex" and not args.model:
         sys.exit("eval: --agent codex requires an explicit --model (sol is retired in models.toml)")
     model = "-" if args.agent == "none" else model_id(args.model or default_alias)
@@ -241,6 +313,8 @@ def main():
                     lambda item: run_one(args.skill, item[0], args.agent, model, args.keep, args.without_skill, item[1]),
                     runs)):
             print(report, flush=True)
+            if args.agent != "none":
+                record(args.skill, p.stem, args.agent, model, args.without_skill, passed)
             per_scenario[p.stem][0] += int(passed)
             per_scenario[p.stem][1] += 1
             failed += not passed

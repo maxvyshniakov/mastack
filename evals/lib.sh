@@ -93,6 +93,11 @@ for line in open(path, encoding="utf-8"):
 PY
 }
 
+# reviewer_calls: the tool calls that start another agent, one per line.
+reviewer_calls() {
+  tool_uses | grep -E '^(Agent|Task)	|^Bash	.*(claude -p|codex (exec|review)|agy -p)' || true
+}
+
 # skill_loaded <name>: true when Claude's agent.jsonl records a Skill call for
 # <name>; passes on harnesses that do not emit agent.jsonl (Codex, none) and
 # during --without-skill ablations (EVAL_WITHOUT_SKILL=1).

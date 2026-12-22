@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import json
+import os
 import pathlib
 import re
 import shutil
@@ -42,6 +44,52 @@ class SyncDocsTests(unittest.TestCase):
             )
             problems = mod.check_models_md(root)
             self.assertTrue(any("first choice mismatch" in p for p in problems), problems)
+
+    def test_sync_docs_catches_eval_coverage_drift(self):
+        mod = load_sync_docs()
+        with tempfile.TemporaryDirectory(prefix="mastack-sync-") as tmp:
+            root = pathlib.Path(tmp)
+            (root / "evals/push").mkdir(parents=True)
+            (root / "evals/push/a.md").write_text("x")
+            (root / "evals/README.md").write_text("The runner covers `rate` and\n`tdd`. It links.\n")
+            problems = mod.check_evals_readme(root)
+            self.assertEqual(len(problems), 3, problems)
+            (root / "evals/README.md").write_text("The runner covers `push`. It links.\n")
+            self.assertEqual(mod.check_evals_readme(root), [])
+
+    def test_eval_history_marks_never_run_stale_and_failed(self):
+        with tempfile.TemporaryDirectory(prefix="mastack-history-") as tmp:
+            history = pathlib.Path(tmp) / "evals.jsonl"
+            env = {**os.environ, "MASTACK_EVAL_HISTORY": str(history)}
+
+            def show():
+                proc = subprocess.run([sys.executable, str(ROOT / "bin/eval"), "--history", "blind-review"],
+                                      cwd=ROOT, capture_output=True, text=True, env=env)
+                return proc.returncode, proc.stdout
+
+            loader = importlib.machinery.SourceFileLoader("mastack_eval", str(ROOT / "bin/eval"))
+            mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("mastack_eval", loader))
+            loader.exec_module(mod)
+            scenarios = sorted(p.stem for p in (ROOT / "evals/blind-review").glob("*.md"))
+            code, out = show()
+            self.assertEqual((code, out.count("never run")), (1, len(scenarios)), out)
+
+            def entry(name, **change):
+                return json.dumps({"ts": "2026-12-22T10:00:00Z", "skill": "blind-review", "scenario": name,
+                                   "agent": "claude", "model": mod.model_id("opus"), "without_skill": False, "passed": True,
+                                   "content": mod.content_hash("blind-review", name), **change})
+            current = [entry(name) for name in scenarios]
+            history.write_text("\n".join(current) + "\n")
+            code, out = show()
+            self.assertEqual((code, out.count(": pass ")), (0, len(scenarios)), out)
+            for change, expected in (({"model": "older-model"}, "default model is now"),
+                                     ({"content": "0"}, "skill or scenario changed since"), ({"passed": False}, "FAIL")):
+                history.write_text("\n".join([*current, entry(scenarios[0], **change)]) + "\n")
+                code, out = show()
+                self.assertEqual(code, 1, out)
+                self.assertIn(expected, out)
+            history.write_text("\n".join([*current, entry(scenarios[0], passed=False, without_skill=True)]) + "\n")
+            self.assertEqual(show()[0], 0)
 
     def test_eval_help_exposes_without_skill(self):
         proc = subprocess.run([sys.executable, str(ROOT / "bin/eval"), "--help"],
