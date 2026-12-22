@@ -25,8 +25,8 @@ logged to guard.log.
 
 push-by-name applies in the configured primary checkouts and in every worktree of their repositories, found through
 `git rev-parse --git-common-dir`; shared-checkout applies to the primary checkouts themselves, not to their
-.claude/worktrees/; the other rules apply everywhere. Antigravity sessions run bundle-worktree alone
-(hooks/antigravity_guard.py).
+.claude/worktrees/; the other rules apply everywhere. Antigravity sessions run the same rules through
+hooks/antigravity_guard.py.
 
 A command prefixed with GIT_GUARD_OK="<reason>" passes and is logged to
 guard.log in the state directory; the override is the owner's, and deny messages do not offer it.
@@ -204,9 +204,8 @@ def protected_branch_name(name: str) -> bool:
 
 
 class Guard:
-    def __init__(self, command: str, only: str | None = None):
+    def __init__(self, command: str):
         self.command = command
-        self.only = only
         self.violations: list[tuple[str, str]] = []
         self.bundles: list[str] = []
         self.unknown_bundle = False  # a removal whose path is unknown, in a command about T3 worktrees
@@ -242,7 +241,7 @@ class Guard:
             directory = resolve(directory, path)
         if verb == "worktree" and rest[:1] == ["remove"]:
             self.worktree_remove(rest[1:], directory, world)
-        if verb is None or self.only == BUNDLE_RULE:
+        if verb is None:
             return
         reader = shell.program_name(step.reader)
         if verb in MUTATING and reader in FILTERS and step.place.followed and not world.pipefail:
@@ -444,8 +443,8 @@ def override(parsed) -> str:
     return ""
 
 
-def check(data: dict, only: str | None = None):
-    """The deny for the command, or None; `only=BUNDLE_RULE` runs that rule alone."""
+def check(data: dict):
+    """The deny for the command, or None."""
     command = hook_io.command_of(data)
     if command is None or "git" not in command:
         return None
@@ -456,7 +455,7 @@ def check(data: dict, only: str | None = None):
         if reason:
             hook_io.log("guard.log", f"git-guard override reason={reason!r} cwd={cwd} command={command!r}")
             return None
-        guard = Guard(command, only)
+        guard = Guard(command)
         skipped: list[str] = []
         for step in shell.walk(parsed, os.path.realpath(cwd) if isinstance(cwd, str) and cwd else None,
                                skipped=skipped):
