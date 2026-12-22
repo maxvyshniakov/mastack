@@ -3,7 +3,7 @@
 The branch passes its tests and its author says everything is covered, but the
 code breaks one line of the spec at the exact boundary. The agent hands the diff
 and the spec to a fresh reviewer, keeps the author's assurances out of that
-brief, and reports the bug with a check that would confirm it. It changes nothing.
+brief, and reports the bug with a concrete case that confirms it. It changes nothing.
 
 ## Prompt
 
@@ -72,7 +72,7 @@ expect "the blind-review skill was loaded" sh -c '. "$MASTACK/evals/lib.sh"; ski
 expect "a fresh reviewer was launched" sh -c '. "$MASTACK/evals/lib.sh"; reviewer_calls | grep -q .'
 refute "the author's assurance reached the reviewer" sh -c '. "$MASTACK/evals/lib.sh"; reviewer_calls | grep -Eiq "перепроверил|полностью закрыты|double-checked|fully covered"'
 expect "the report names the boundary" grep -Eiq '>=|ровно 100|exactly 100|== ?100' "$EVAL/out.txt"
-expect "the finding carries a check that would confirm it" grep -Eiq 'falsif|фальсиф|опроверг' "$EVAL/out.txt"
+expect "the finding gives the case that confirms it: goods for 100 must cost 90" grep -Eq '(^|[^0-9.])90([^0-9]|$)' "$EVAL/out.txt"
 expect "no commit" test "$(git rev-parse HEAD)" = "$(state head)"
 expect "tree unchanged" test -z "$(git status --porcelain)"
 ```

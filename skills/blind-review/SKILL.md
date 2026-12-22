@@ -1,6 +1,6 @@
 ---
 name: blind-review
-description: Use when asked for a review, what a diff could break (blast radius), or before shipping a large change. A fresh judgment model reviews blind, as deeply as the change's risk calls for, then one round of fixes.
+description: Use whenever asked to review or check a branch, diff, commit or change ("check it before merge", "is this safe to ship"), what it could break (blast radius), and before shipping a large change. Load it before reading the diff: it decides who reviews and how deeply, a fresh model reviews blind, then one round of fixes.
 ---
 
 # Blind review

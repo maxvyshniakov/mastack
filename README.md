@@ -354,9 +354,9 @@ no local publish tokens) rather than shell parsing.
   ```
 - **Machine settings**, `~/.config/mastack/hooks.json` (`$MASTACK_CONFIG`
   moves the directory), outside the repository: `checkouts` (configured primary
-  checkouts protected for the owner while agents work in `.claude/worktrees/`,
+  checkouts protected for the owner while agents work in their own worktrees,
   where `push-by-name` and `shared-checkout` apply), `state_dir` (for
-  `guard.log`), `lane_records` (the lane tool's records, for `lease_guard`),
+  `guard.log`, `owner-turns.jsonl` and `evals.jsonl`), `lane_records` (the lane tool's records, for `lease_guard`),
   and `slotfather` (its path when not on `PATH`). Start from
   `hooks/hooks.example.json`; `bin/install` refuses to register the hook while
   the file is missing. `{}` is a valid start: `push-by-name` and
