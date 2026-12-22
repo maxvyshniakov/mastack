@@ -171,7 +171,9 @@
     {"name": "cd in a condition that fails", "cwd": "{home}/app", "command": "if cd /nonexistent; then echo ok; fi; git reset --hard", "rules": ["shared-checkout"]},
     {"name": "case without a catch-all arm", "cwd": "{home}/app", "command": "case $x in a) cd /tmp/a;; '*') cd /tmp/b;; esac; git reset --hard", "rules": ["shared-checkout"]},
     {"name": "branch that may not leave", "cwd": "{home}/app", "command": "if [ -d /tmp/x ]; then cd /tmp/x; else [ -n \"$y\" ] && exit 1; fi; git reset --hard", "rules": ["shared-checkout"]},
-    {"name": "branch that leaves only a subshell", "cwd": "{home}/app", "command": "if [ -d /tmp/x ]; then cd /tmp/x; else (exit 1); fi; git reset --hard", "rules": ["shared-checkout"]}
+    {"name": "branch that leaves only a subshell", "cwd": "{home}/app", "command": "if [ -d /tmp/x ]; then cd /tmp/x; else (exit 1); fi; git reset --hard", "rules": ["shared-checkout"]},
+    {"name": "many branches before a conditional cd", "cwd": "{home}/app", "command": "if a; then V0=1; fi; if a; then V1=1; fi; if a; then V2=1; fi; if a; then V3=1; fi; if a; then V4=1; fi; if a; then V5=1; fi; if a; then V6=1; fi; if a; then V7=1; fi; if a; then V8=1; fi; if a; then V9=1; fi; if a; then V10=1; fi; if a; then V11=1; fi; if b; then cd /tmp/x; fi; git reset --hard", "rules": ["shared-checkout"]},
+    {"name": "a conditional cd before many branches", "cwd": "{home}/app", "command": "if b; then cd /tmp/x; fi; if a; then V0=1; fi; if a; then V1=1; fi; if a; then V2=1; fi; if a; then V3=1; fi; if a; then V4=1; fi; if a; then V5=1; fi; if a; then V6=1; fi; if a; then V7=1; fi; if a; then V8=1; fi; if a; then V9=1; fi; if a; then V10=1; fi; if a; then V11=1; fi; git reset --hard", "rules": ["shared-checkout"]}
   ],
   "allow": [
     {"name": "audit neighbour: pipefail and a SHA refspec", "cwd": "{home}/app", "command": "set -o pipefail; git merge --ff-only d52ab67d | tail -1 && git push origin d52ab67d:refs/heads/main"},

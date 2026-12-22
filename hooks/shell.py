@@ -786,7 +786,7 @@ def xargs_command(own: list[Word]) -> list[Word]:
 # ---- walker ---------------------------------------------------------------------------------------------------
 
 VARIABLE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
-WORLDS = 200         # ways to reach a command that are followed; more are dropped
+WORLDS = 500         # ways to reach a command that are followed; past them variables that differ become unknown
 VALUE_LIMIT = 4096   # characters of a variable's value that are followed
 DECLARING = {"export", "local", "declare", "typeset", "readonly"}
 LEAVING = {"exit", "return", "break", "continue"}
@@ -884,7 +884,7 @@ def program_name(words: list[Word]) -> str:
 def distinct(worlds: list[World]) -> list[World]:
     if len(worlds) < 2:
         return worlds
-    return list({(w.directory, w.pipefail, *w.variables.items()): w for w in worlds}.values())[:WORLDS]
+    return list({(w.directory, w.pipefail, *w.variables.items()): w for w in worlds}.values())
 
 
 def leaves(body: list) -> bool:
@@ -911,6 +911,28 @@ class Walker:
         self.recurse_shells, self.recurse_eval, self.max_depth = recurse_shells, recurse_eval, max_depth
         self.check = check
         self.outcomes = worlds, worlds
+        self.capped = False
+
+    def bounded(self, worlds: list[World]) -> list[World]:
+        """`worlds` without doubles and at most WORLDS of them: past that, one per directory, in which a variable
+        whose value differs is unknown. More directories than that cannot be followed at all."""
+        worlds = distinct(worlds)
+        if len(worlds) <= WORLDS:
+            return worlds
+        self.cap()
+        merged: dict[tuple, dict[str, str]] = {}
+        for directory, variables, pipefail in worlds:
+            known = merged.setdefault((directory, pipefail), variables)
+            merged[directory, pipefail] = {name: value for name, value in known.items() if variables.get(name) == value}
+        if len(merged) > WORLDS:
+            raise Unreadable
+        return [World(directory, variables, pipefail) for (directory, pipefail), variables in merged.items()]
+
+    def cap(self):
+        if self.check and not self.capped:
+            hook_io.log("guard.log", f"{self.check} more than {WORLDS} ways through a command: variables that differ "
+                                     "between them are taken as unknown")
+        self.capped = True
 
     def walk(self, lst: list, place: Place) -> Iterator[Step]:
         """The steps of a list. It goes on as if each `cd` worked; `self.outcomes` tells the worlds in which its last
@@ -990,12 +1012,12 @@ class Walker:
         before, ends = self.worlds, []
         for condition, body in clauses if always else [*clauses, ([], otherwise)]:
             yield from self.walk(condition, place._replace(condition=True, followed=True))
-            self.worlds, start = map(distinct, self.outcomes)
+            self.worlds, start = map(self.bounded, self.outcomes)
             yield from self.walk(body, place)
             if not leaves(body):
                 ends += self.worlds
             self.worlds = start
-        self.worlds = distinct(ends) or before
+        self.worlds = self.bounded(ends) or before
 
     def loop(self, command: tuple, place: Place) -> Iterator[Step]:
         header = command[3] if len(command) > 3 else []
@@ -1006,8 +1028,11 @@ class Walker:
         values = header[2:]
         listed = [word.plain for word in values]
         values = values[1:] if listed[:1] == ["in"] else [] if "in" in listed else values
+        if len(values) * len(before) > WORLDS:
+            values = []
+            self.cap()
         if name and values:
-            self.worlds = [world.assign(name, world.trace(value)) for value in values for world in before][:WORLDS]
+            self.worlds = [world.assign(name, world.trace(value)) for value in values for world in before]
         elif name:
             self.worlds = [world.assign(name, None) for world in before]
         yield from self.walk(command[1], inside._replace(condition=True, followed=True))
@@ -1016,7 +1041,7 @@ class Walker:
             last = {world.trace(values[-1]) for world in before} if values else set()
             self.worlds = [w for w in self.worlds if w.variables.get(name) in last] or self.worlds
         else:
-            self.worlds = distinct([*before, *self.worlds])
+            self.worlds = self.bounded([*before, *self.worlds])
 
     def simple(self, words: list[Word], place: Place, pipeline: list, at: int) -> Iterator[Step]:
         assignments, wrappers, own = unwrapped(words)

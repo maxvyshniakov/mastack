@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import shutil
 import sys
+import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "hooks"))
@@ -157,7 +161,26 @@ class ShellWalkerTests(unittest.TestCase):
 
     def test_many_loop_values_stay_bounded(self):
         nested = "for a in {0}; do for b in {0}; do for c in {0}; do x; done; done; done".format(" ".join("abcdefghijkl"))
-        self.assertEqual(len(self.steps(nested)["x"].worlds), shell.WORLDS)
+        worlds = self.steps(nested)["x"].worlds
+        self.assertLessEqual(len(worlds), shell.WORLDS)
+        self.assertEqual({world.expand("$c") for world in worlds}, {"$c"})  # unknown, not some of its values
+
+    def test_past_the_cap_directories_stay_and_variables_that_differ_become_unknown(self):
+        branches = "; ".join(f"if y; then V{i}={i}; fi" for i in range(12))
+        command = f"A=a; {branches}; if y; then cd /b; fi; x"
+        state = tempfile.mkdtemp(prefix="mastack-hooks-")
+        self.addCleanup(shutil.rmtree, state)
+        with mock.patch.dict(os.environ, {"MASTACK_HOOK_STATE": state}):
+            worlds = [step for step in shell.walk(command, "/w", check="some-check")][-1].worlds
+        self.assertEqual({world.directory for world in worlds}, {"/b", "/w"})
+        self.assertEqual({world.expand("$A") for world in worlds}, {"a"})
+        logged = (pathlib.Path(state) / "guard.log").read_text().splitlines()
+        self.assertEqual(1, len(logged))
+        self.assertIn("some-check", logged[0])
+
+    def test_a_command_with_too_many_directories_is_not_read(self):
+        with self.assertRaises(shell.Unreadable):
+            list(shell.walk("; ".join(f"if y; then cd d{i}; fi" for i in range(12)), "/w"))
 
     def test_double_quotes_keep_backslashes_that_escape_nothing(self):
         word = shell.tokens(r'''"a\.b \$c \\ \"d"''')[0]
