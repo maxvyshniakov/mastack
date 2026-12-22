@@ -37,27 +37,32 @@ SHELL = "/bin/zsh -c "
 def parse(words) -> tuple[str, list[str], str | None]:
     """The option letters, the literal patterns, and the first option written after a pattern."""
     args, letters, found, seen, index = words[1:], "", [], False, 0
+    unsure, after_unsure = False, None  # an unquoted $name or a "${name[@]}" holds options or the pattern
     if args and shell.program_name(words) == "pkill" and SIGNAL.fullmatch(args[0].literal or ""):
         args = args[1:]
     while index < len(args):
-        word, value = args[index], args[index].literal
+        word, value = args[index], args[index].plain
         index += 1
         if value == "--" and not seen:
             return letters, [w.literal for w in args[index:] if w.literal is not None], None
-        if value is not None and len(value) > 1 and value.startswith("-"):
+        if len(value) > 1 and value.startswith("-"):
             if seen:
                 return letters, found, value
+            if unsure:
+                after_unsure = after_unsure or value
             option = re.match(r"-([A-Za-z]*?)([FGgPtUusJdMNOr])(.*)", value)  # a cluster up to the option with a value
             if value == "--signal" or option and not option[3]:
                 index += 1
             if not value.startswith("--"):
-                letters += option[1] if option else value[1:]
-        elif value is not None:
+                letters += option[1] + option[2] if option else value[1:]
+        elif word.param or value.endswith("[@]}"):
+            unsure = True
+        else:
             seen = True
-            found.append(value)
-        elif not word.param:  # an unquoted $name may hold options
-            seen = True
-    return letters, found, None
+            if word.literal is not None:
+                found.append(value)
+    # With no other pattern, and none needed with -F, the unsure word was the pattern.
+    return letters, found, None if seen or "F" in letters else after_unsure
 
 
 def matches(pattern: str, text: str) -> bool:

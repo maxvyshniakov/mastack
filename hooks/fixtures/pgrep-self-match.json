@@ -18,6 +18,8 @@
     {"name": "a signal after the pattern", "command": "pkill vite -9", "misplaced": "-9"},
     {"name": "an option after the pattern in a cluster with a value", "command": "pkill -fu root node -x", "misplaced": "-x"},
     {"name": "an option after a pattern in a variable", "command": "pkill -f \"$pattern\" -P $$", "misplaced": "-P"},
+    {"name": "an option after an unquoted pattern", "command": "pkill -f $pattern -P 1", "misplaced": "-P"},
+    {"name": "a signal after an unquoted pattern", "command": "pkill -f $PAT -9", "misplaced": "-9"},
     {"name": "a one-shot pgrep with an option after the pattern", "command": "pgrep -f \"[v]ite\" -l", "misplaced": "-l"},
     {"name": "pids for kill from a pgrep with an option after the pattern", "command": "kill $(pgrep -f \"[v]ite\" -P 1)", "misplaced": "-P"}
   ],
@@ -39,6 +41,9 @@
     {"name": "options before the pattern", "command": "pkill -P 1 -f \"^sleep 300$\""},
     {"name": "a signal, a cluster with a value and a value of its own", "command": "pkill -TERM -fu root -P1 \"[v]ite\""},
     {"name": "Linux and older macOS options with a value", "command": "pkill -O 10 -f \"[v]ite\"; pgrep -N /dev/null -f \"[v]ite\""},
+    {"name": "a value from a variable in the option's own word", "command": "pkill -P$$ -f \"[s]leep 300\"; pkill -u\"$USER\" -f \"[n]ode server\""},
+    {"name": "a value from a variable after its option", "command": "pkill -P $PID -f \"[n]ode server\""},
+    {"name": "options in an array", "command": "pkill \"${OPTS[@]}\" -f \"[n]ode server\""},
     {"name": "options in a variable", "command": "pkill $OPTIONS -f \"[v]ite\""},
     {"name": "patterns after --", "command": "pkill -- \"[v]ite\" -P"},
     {"name": "a redirect after the pattern", "command": "pkill -f \"[v]ite\" 2>/dev/null || true"}

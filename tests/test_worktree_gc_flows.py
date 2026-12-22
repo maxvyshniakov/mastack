@@ -59,6 +59,29 @@ class FlowTests(test_worktree_gc.AnswerCase):
         self.edited_rebase(wt, "2d", "dev")
         self.land(repo)
 
+    def flow_dropped_beside_a_cherry_picked_twin_of_the_same_second_and_subject(self, repo, wt):
+        same = {"GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z"}
+        twins = []
+        with mock.patch.dict(os.environ, same):
+            for name in ("a", "b"):
+                (wt / f"{name}.txt").write_text(name)
+                git(wt, "add", ".")
+                git(wt, "commit", "-m", "wip")
+                twins.append(git(wt, "rev-parse", "HEAD"))
+                git(wt, "reset", "--hard", "dev")
+        commit(repo, "meanwhile")
+        git(wt, "reset", "--hard", "dev")
+        git(wt, "cherry-pick", twins[0])
+        self.land(repo)
+
+    def flow_amended_then_rebased(self, repo, wt):
+        commit(wt, "a")
+        (wt / "a.txt").write_text("more\n")
+        git(wt, "commit", "-a", "--amend", "--no-edit")
+        commit(repo, "meanwhile")
+        git(wt, "rebase", "dev")
+        self.land(repo)
+
     def flow_dropped_when_detached(self, repo, wt):
         git(wt, "checkout", "--detach")
         commit(wt, "a")
@@ -178,14 +201,15 @@ class FlowTests(test_worktree_gc.AnswerCase):
         self.assertFlows("unknown", "neither in a base nor", "dropped_by_reset", "dropped_by_reset_after_the_merge",
                          "dropped_in_an_interactive_rebase", "dropped_when_detached",
                          "dropped_on_a_detour_from_the_branch",
-                         "dropped_in_a_rebase_beside_a_commit_of_the_same_second_and_subject")
+                         "dropped_in_a_rebase_beside_a_commit_of_the_same_second_and_subject",
+                         "dropped_beside_a_cherry_picked_twin_of_the_same_second_and_subject")
 
     def test_what_the_reflog_cannot_tell_from_a_drop_is_unknown(self):
         self.assertFlows("unknown", "neither in a base nor", "squashed_in_an_interactive_rebase",
                          "squashed_by_a_soft_reset", "a_merge_with_edits_of_its_own_and_the_rest_cherry_picked")
 
     def test_a_rewritten_commit_that_is_merged_is_removable(self):
-        self.assertFlows("remove", "", "amended", "rebased", "rebased_with_a_conflict",
+        self.assertFlows("remove", "", "amended", "amended_then_rebased", "rebased", "rebased_with_a_conflict",
                          "rebased_with_a_conflict_when_detached", "pulled_with_a_rebase")
 
     def test_merge_commits_other_bases_and_detours_are_removable(self):

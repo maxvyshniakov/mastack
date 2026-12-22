@@ -311,9 +311,12 @@ def successors(wt: pathlib.Path, logs: list[list[tuple[str, str]]]) -> dict[str,
         if sha in facts:
             same.setdefault(tuple(facts[sha][2:]), []).append(sha)
     replays = {sha for log in logs for sha, message in log if REPLAYED.match(message)}
+    amended = set(replaced)
     for group in same.values():
-        # Two of them in one history are two commits, and a replay does not say which of them it was made from.
-        if any(is_ancestor(wt, a, b) is not False for a in group for b in group if a != b):
+        # Two of them written here, or in one history, are two commits, and a replay does not say which of them it was
+        # made from.
+        if sum(sha not in replays and sha not in amended for sha in group) > 1 or any(
+                is_ancestor(wt, a, b) is not False for a in group for b in group if a != b):
             continue
         for old in group:
             replaced.setdefault(old, set()).update(
