@@ -5,17 +5,19 @@ Apart from tests/test_worktree_gc.py because bin/check runs files, not tests, si
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import test_worktree_gc  # noqa: E402
-from test_worktree_gc import commit, run_gc  # noqa: E402
+from test_worktree_gc import commit, git, run_gc  # noqa: E402
 
 SECRET = "TOKEN=s3cret-value\n"
-IGNORED = ".env*\n*.local\n*.key\n*.pem\n*.PEM\n*.log\nreal.txt\nnode_modules\n.venv\ndist\n"
+IGNORED = ".env*\n*.local\n*.key\n*.pem\n*.PEM\n*.log\nreal.txt\nnested/\nprivate/\nnode_modules\n.venv\ndist\n"
 
 
 class SettingsTests(test_worktree_gc.AnswerCase):
@@ -81,6 +83,41 @@ class SettingsTests(test_worktree_gc.AnswerCase):
         (wt / ".env").write_text("A=1\n")
         (repo / ".env").symlink_to(wt / ".env")
         self.assertAnswer(wt, "unknown", "(.env)")  # the main checkout only links to the file here
+
+    def test_an_ignored_repository_inside_is_unknown(self):
+        """Git does not list what an embedded repository holds: neither its settings nor commits nobody else has."""
+        repo, wt = self.merged()
+        git(repo, "worktree", "add", "--detach", str(wt / "nested/worktree"))
+        self.assertAnswer(wt, "unknown", "1 ignored repository inside (nested/worktree)")
+        git(repo, "worktree", "remove", str(wt / "nested/worktree"))
+        subprocess.run(["git", "init", "-q", str(wt / "nested/clone")], check=True)
+        self.assertAnswer(wt, "unknown", "(nested/clone)")
+        (wt / "node_modules").mkdir()
+        shutil.move(wt / "nested/clone", wt / "node_modules/clone")
+        self.assertAnswer(wt, "remove")
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads every folder")
+    def test_an_ignored_folder_that_cannot_be_read_is_unknown(self):
+        _, wt = self.merged()
+        private = wt / "private"
+        private.mkdir()
+        (private / ".env").write_text("A=1\n")
+        private.chmod(0)
+        self.addCleanup(private.chmod, 0o700)
+        self.assertAnswer(wt, "unknown", "git could not list every ignored file")
+
+    def test_a_link_into_another_worktree_of_the_bundle_keeps_nothing(self):
+        bundle = self.tmp / "bundle"
+        bundle.mkdir()
+        app, wt = self.merged("app", bundle / "app")
+        self.merged("lib", bundle / "lib")
+        (bundle / "lib/real.txt").write_text("A=1\n")
+        (wt / ".env").symlink_to("../lib/real.txt")
+        self.assertAnswer(bundle, "unknown", "app: 1 ignored settings file(s)")
+        (wt / ".env").unlink()
+        (wt / ".env").write_text("A=1\n")
+        (app / ".env").symlink_to(bundle / "lib/real.txt")
+        self.assertAnswer(bundle, "unknown", "app: 1 ignored settings file(s)")
 
     def test_settings_in_an_unchanged_sibling_repository_make_the_bundle_unknown(self):
         bundle = self.tmp / "bundle"

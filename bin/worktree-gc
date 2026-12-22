@@ -33,8 +33,9 @@ be proven. Remove needs all of:
     A squash of several commits does not name them, so it is unknown.
   - No ignored file that looks like settings or secrets (SETTINGS below) is
     missing from the main checkout or differs from it there: `git worktree
-    remove` deletes ignored files too. Folders that are made again
-    (REGENERATED) do not count. Paths are named, contents never.
+    remove` deletes ignored files too. An ignored repository inside is
+    unknown as well, since Git does not look into it. Folders that are made
+    again (REGENERATED) do not count. Paths are named, contents never.
 Besides:
   - Never uses `rm -rf`; removes worktrees via `git worktree remove`, deletes
     merged non-protected branches with `git branch -d` (`-D` only for
@@ -355,7 +356,7 @@ def lost_commits(
     return [sha for sha in left if not settled(sha) and (sha in made or not on_another_ref(sha))]
 
 
-def inspect_worktree(wt: pathlib.Path) -> WorktreeCheck:
+def inspect_worktree(wt: pathlib.Path, removed: list[pathlib.Path]) -> WorktreeCheck:
     check = WorktreeCheck(path=wt)
     common = run_git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir")
     if common.returncode != 0 or not common.stdout.strip():
@@ -405,7 +406,7 @@ def inspect_worktree(wt: pathlib.Path) -> WorktreeCheck:
     find_merge(check, repo_root, bases)
     if check.merged_by:
         find_own_commits(check, bases)
-        find_only_settings(check)
+        find_ignored_losses(check, removed)
     return check
 
 
@@ -452,39 +453,50 @@ def find_own_commits(check: WorktreeCheck, bases: list[str]) -> None:
         check.no_commits = f"{wt.name}: {label} has no commits of its own made in this worktree"
 
 
-def find_only_settings(check: WorktreeCheck) -> None:
-    """Add to what is unknown the ignored settings files that would be gone with this worktree."""
+def find_ignored_losses(check: WorktreeCheck, removed: list[pathlib.Path]) -> None:
+    """Add to what is unknown the ignored settings files and repositories that would be gone with the worktrees
+    `removed`, of which this is one."""
     wt, main = check.path, check.repo_root
     assert main is not None
     listed = subprocess.run(["git", "-C", str(wt), "ls-files", "-z", "--others", "--ignored", "--exclude-standard"],
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    if listed.returncode != 0:
-        found = "git could not list ignored files"
-    else:
-        paths = [path for path in os.fsdecode(listed.stdout).split("\0") if path and holds_settings(path)]
-        only = sorted(path for path in paths if only_copy(wt, main, path))
-        if not only:
-            return
-        names = os.fsencode(", ".join(only[:3])).decode("utf-8", "replace")
-        more = f" and {len(only) - 3} more" if len(only) > 3 else ""
-        found = f"{len(only)} ignored settings file(s) not in the main checkout or different there ({names}{more})"
-    check.unknown = f"{check.unknown}; {found}" if check.unknown else f"{wt.name}: {found}"
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    found = []
+    if listed.returncode != 0 or listed.stderr.strip():  # a folder it cannot open is only a warning
+        found.append("git could not list every ignored file")
+    paths = [path for path in os.fsdecode(listed.stdout).split("\0")
+             if path and not REGENERATED.intersection(path.split("/")[:-1])]
+    # A trailing slash is a repository of its own, which git does not look into: a clone or a nested worktree.
+    if inside := [path.rstrip("/") for path in paths if path.endswith("/")]:
+        found.append(f"{len(inside)} ignored {'repository' if len(inside) == 1 else 'repositories'} inside "
+                     f"({some(inside)})")
+    if only := [path for path in paths if holds_settings(path) and only_copy(wt / path, main / path, removed)]:
+        found.append(f"{len(only)} ignored settings file(s) not in the main checkout or different there ({some(only)})")
+    if found:
+        text = "; ".join(found)
+        check.unknown = f"{check.unknown}; {text}" if check.unknown else f"{wt.name}: {text}"
+
+
+def some(paths: list[str]) -> str:
+    names = os.fsencode(", ".join(sorted(paths)[:3])).decode("utf-8", "replace")
+    return names + (f" and {len(paths) - 3} more" if len(paths) > 3 else "")
 
 
 def holds_settings(path: str) -> bool:
-    *folders, name = path.split("/")
-    return not REGENERATED.intersection(folders) and any(fnmatch.fnmatchcase(name.lower(), s) for s in SETTINGS)
+    name = path.rsplit("/", 1)[-1].lower()
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in SETTINGS)
 
 
-def only_copy(wt: pathlib.Path, main: pathlib.Path, path: str) -> bool:
-    """Whether removing `wt` loses what this file holds. A link's own target decides; a copy that is really a link
-    back into `wt` is none."""
-    here, there = wt / path, main / path
-    if here.is_symlink() and not (here.exists() and here.resolve().is_relative_to(wt)):
-        return False
+def only_copy(here: pathlib.Path, there: pathlib.Path, removed: list[pathlib.Path]) -> bool:
+    """Whether removing the worktrees `removed` loses what the file `here` holds, given its place in the main
+    checkout. A link's own target decides, and a link in the main checkout back into one of them is no copy."""
+    def goes(path: pathlib.Path) -> bool:
+        return any(path.resolve().is_relative_to(wt) for wt in removed)
+
     try:
-        return there.resolve().is_relative_to(wt) or not filecmp.cmp(here, there, shallow=False)
-    except OSError:
+        if here.is_symlink() and not (here.exists() and goes(here)):
+            return False
+        return goes(there) or not filecmp.cmp(here, there, shallow=False)
+    except (OSError, RuntimeError):  # RuntimeError: a loop of links, before Python 3.13
         return True
 
 
@@ -498,7 +510,7 @@ def decide(target: pathlib.Path, processes: ProcessCheck, caller_cwd: pathlib.Pa
     if active_reason:
         return Decision("keep", is_bundle, [active_reason], worktrees=paths)
 
-    checks = [inspect_worktree(wt) for wt in worktrees]
+    checks = [inspect_worktree(wt, worktrees) for wt in worktrees]
     keep = [c.keep for c in checks if c.keep]
     if keep:
         return Decision("keep", is_bundle, keep, checks, paths)
