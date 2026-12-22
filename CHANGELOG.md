@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `hooks/git_guard.py`: new rule `bundle-worktree` refuses `git worktree remove`
+  of one repository inside a T3 bundle, which left the sibling repositories on
+  disk, and names `worktree-gc` for the whole bundle. `bin/install` now also
+  registers it for Antigravity (`hooks/antigravity_guard.py`,
+  `hooks/register_antigravity.py`), whose sessions ran without any guard. The
+  implementer's hand-back names the bundle as `Worktree`, so the right path
+  survives a context compaction.
+
 - `bin/worktree-gc`, `hooks/git_guard.py`, `skills/orchestrate`,
   `skills/cleanup`: switched the default manual worktree path from
   `<repo>/.claude/worktrees/<name>` to vendor-neutral

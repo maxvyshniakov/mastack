@@ -8,6 +8,7 @@ scratch=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$scratch"' EXIT
 export MASTACK_CONFIG=$scratch/config MASTACK_SCAN_ROOT=$scratch/home XDG_DATA_HOME=$scratch/data
 export MASTACK_CLAUDE_SETTINGS=$scratch/settings.json  # never the real settings
+export MASTACK_ANTIGRAVITY_CONFIGS=$scratch/ag-config  # never the real Antigravity hooks
 export MASTACK_HOOKS_FROM_WORKTREE=1  # the tests may run in a worktree
 mkdir -p "$MASTACK_CONFIG" "$MASTACK_SCAN_ROOT" "$XDG_DATA_HOME"
 echo '{}' > "$MASTACK_CONFIG/hooks.json"
@@ -295,6 +296,30 @@ rm -rf "$ag_home/.gemini/config/skills"
 ln -s "$ag_home/.agents/skills" "$ag_home/.gemini/config/skills"
 HOME="$ag_home" MASTACK_SCAN_ROOT="$ag_home/empty" "$root/bin/install" --only rate >/dev/null 2>&1
 check "symlinked ~/.gemini/config/skills is preserved without duplicating target" test -L "$ag_home/.gemini/config/skills"
+
+# The Antigravity hook: added beside other hooks, once; removed alone; a broken file is left as it is.
+ag=$scratch/ag-config
+mkdir -p "$ag"
+echo '{"cmux": {"Stop": [{"command": "true"}]}}' > "$ag/hooks.json"
+ag_is() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(not eval(sys.argv[2]))' "$ag/hooks.json" "$1"; }
+install --only hooks --dry-run
+check "--dry-run leaves Antigravity's hooks alone" ag_is 'list(d) == ["cmux"]'
+install --only hooks
+check "install adds the Antigravity hook beside others" ag_is 'list(d) == ["cmux", "mastack"]'
+check "the Antigravity hook matches run_command" ag_is 'd["mastack"]["PreToolUse"][0]["matcher"] == "run_command"'
+ag_command=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["mastack"]["PreToolUse"][0]["hooks"][0]["command"])' "$ag/hooks.json")
+ag_deny=$(echo '{"toolCall": {"args": {"CommandLine": "git worktree remove ~/.t3/worktrees/w/t3-a/app"}}, "cwd": "/tmp"}' | sh -c "$ag_command")
+check "the registered command denies a bundle removal" grep -q '"decision": "deny"' <<< "$ag_deny"
+check "a missing guard file leaves the call alone" test "$(sh -c "${ag_command/antigravity_guard.py/gone.py}" < /dev/null)" = '{}'
+backups=$(find "$ag" -name '*backup*' | wc -l)
+install --only hooks
+check "a second install writes nothing" test "$(find "$ag" -name '*backup*' | wc -l)" = "$backups"
+install --uninstall --only hooks
+check "uninstall removes only the Antigravity hook of mastack" ag_is 'list(d) == ["cmux"]'
+echo 'not json' > "$ag/hooks.json"
+install --only hooks || true
+check "a broken Antigravity hooks file is left alone" grep -qx 'not json' "$ag/hooks.json"
+rm -rf "$ag"
 
 # Legacy PATH shims cleanup: bin/install removes mastack-owned shims (# mastack-shim)
 # under ${XDG_DATA_HOME:-$HOME/.local/share}/mastack/shims and rmdir's the dir if empty,

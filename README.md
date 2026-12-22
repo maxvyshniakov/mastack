@@ -308,7 +308,7 @@ and runs alone as a hook too; its docstring defines exactly what it denies.
 
 | Check | Denies |
 |---|---|
-| `git_guard` | a mutating git step piped into a filter mid-chain; pushing `main`, `dev` or `HEAD` by name in a configured primary checkout's repository (`push-by-name`); force pushes and `--no-verify`; discarding uncommitted work in a configured primary checkout (`shared-checkout`); untagged or implicit stash use |
+| `git_guard` | a mutating git step piped into a filter mid-chain; pushing `main`, `dev` or `HEAD` by name in a configured primary checkout's repository (`push-by-name`); force pushes and `--no-verify`; discarding uncommitted work in a configured primary checkout (`shared-checkout`); untagged or implicit stash use; `git worktree remove` of one repository inside a T3 bundle (`bundle-worktree`), naming `worktree-gc` instead |
 | `pgrep_self_match` | a `pgrep -f` that waits (an if, while or until condition, a loop body) or a `pkill -f` anywhere, whose literal pattern matches its own command, so it finds every agent shell running that text (a wait loop never ends) |
 | `docker_desktop` | quitting, killing or restarting Docker Desktop (`killall`/`pkill` of its processes, `kill` of a pid found by name, `docker desktop stop`/`restart`, plus on macOS `osascript` quit and `open` without `-g` and `-j`); the message names `docker compose restart`, `docker compose up -d --force-recreate`, `docker info` and `open -gja Docker`. Other docker CLI use and OrbStack's `orb`/`orbctl` pass |
 | `simctl_boot` | `xcrun simctl boot` (or `bootstatus -b`) not run under `spawnfather own --kind simulator` (or legacy `junkfather own --kind simulator`), which shuts the simulator down at session end or its TTL; the message shows the wrapped command. Passes when neither is installed |
@@ -392,8 +392,13 @@ no local publish tokens) rather than shell parsing.
   run in **Claude-backed sessions** (standalone Claude Code and
   Claude-backed T3 Code threads). Non-Claude harnesses (Antigravity `agy` and
   Antigravity-backed T3 Code threads) do not run Claude Code hooks and instead
-  rely on isolated worktrees and repository Git hooks (such as `lanefather` /
+  rely on one hook of their own (below), isolated worktrees and repository Git hooks (such as `lanefather` /
   `package-kit` `reference-transaction`).
+- **Antigravity** has `PreToolUse` hooks in its own format. `bin/install`
+  registers `hooks/antigravity_guard.py` as the hook `mastack` in
+  `~/.gemini/config/hooks.json` and in the config directory T3 Code keeps per
+  Antigravity account; it runs only `git_guard`'s `bundle-worktree` rule. Run
+  `bin/install --only hooks` again after adding an account in T3 Code.
 - **Codex** (0.165) has `PreToolUse` hooks with the same JSON contract
   (`hooks` feature, `hooks.json` or `[hooks]` in `config.toml`), but each hook
   must be trusted in `/hooks` before it runs and its shell tool's matcher name

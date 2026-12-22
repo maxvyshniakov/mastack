@@ -85,7 +85,9 @@ and default-branch closing).
 
 Return a concise hand-back summary to the orchestrator containing:
 
-- `Branch`, `SHA`, `Worktree`, and `Checks` (commands run and results)
+- `Branch`, `SHA`, `Worktree`, and `Checks` (commands run and results). In a T3
+  bundle (`~/.t3/worktrees/<workspace>/<id>/<repo>`), `Worktree` is the bundle,
+  `<workspace>/<id>` in full, because cleanup removes it whole
 - Any out-of-scope files touched, and any new tests added (file, layer, run time)
 - `Screenshots:` light/dark paths when touching UI, layout, or styles
 - `Oracle gaps:` before → after gaps when altering oracle-owned code or suites

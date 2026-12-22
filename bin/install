@@ -16,7 +16,9 @@
 # install replaces the hooks it supersedes and backs the file up first,
 # --dry-run prints the diff, --uninstall removes only mastack's entries. It
 # needs ~/.config/mastack/hooks.json (hooks/hooks.example.json) and the main
-# checkout, not a worktree (MASTACK_HOOKS_FROM_WORKTREE=1 for tests).
+# checkout, not a worktree (MASTACK_HOOKS_FROM_WORKTREE=1 for tests). It also
+# registers hooks/antigravity_guard.py in Antigravity's hooks.json files
+# (hooks/register_antigravity.py; MASTACK_ANTIGRAVITY_CONFIGS replaces the list).
 # A user-level skill wins over a project skill of the same name, so a picked
 # skill that a project also has (.claude/skills or .agents/skills) is reported
 # as a shadow and held back. Projects are every Git repository directly under
@@ -48,7 +50,7 @@ while (($#)); do
     --target) targets+=("${2:?--target needs a directory}"); shift ;;
     --project) projects+=("${2:?--project needs a directory}"); shift ;;
     --settings) settings=${2:?--settings needs a file}; shift ;;
-    -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "install: unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -226,6 +228,7 @@ if ((hooks)); then
   ((uninstall)) && flags+=(--uninstall)
   [[ -n ${MASTACK_HOOKS_FROM_WORKTREE:-} ]] && flags+=(--from-worktree)
   python3 "$root/hooks/register.py" --settings "$settings" --config "$config" ${flags[@]+"${flags[@]}"} || status=1
+  python3 "$root/hooks/register_antigravity.py" ${flags[@]+"${flags[@]}"} || status=1
   if ((!uninstall && !dry)) && [[ ! -f $config/friction.json ]]; then
     MASTACK_CONFIG="$config" python3 "$root/bin/friction" init --if-found --quiet || true
   fi

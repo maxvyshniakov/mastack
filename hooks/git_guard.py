@@ -15,10 +15,15 @@ Denies the git shapes behind incidents of parallel agents on one machine (audit 
   stash            bare stash, a stash without -m <tag>, implicit pop/apply/drop, clear
   worktree-location git worktree add whose target path is outside
                    state_dir/worktrees, <repo>/.worktrees/, <repo>/.claude/worktrees/, and the session scratchpad (/tmp, $TMPDIR)
+  bundle-worktree  git worktree remove of one repository inside a T3 bundle (~/.t3/worktrees/<workspace>/<id>/<repo>,
+                   or $MASTACK_T3_WORKTREES), which leaves its sibling repositories on disk. Loop variables and
+                   assignments are followed; a target that stays unknown is denied only when the command names the
+                   T3 worktree directory
 
 push-by-name applies in the configured primary checkouts and in every worktree of their repositories, found through
 `git rev-parse --git-common-dir`; shared-checkout applies to the primary checkouts themselves, not to their
-.claude/worktrees/; the other rules apply everywhere.
+.claude/worktrees/; the other rules apply everywhere. Antigravity sessions run bundle-worktree alone
+(hooks/antigravity_guard.py).
 
 A command prefixed with GIT_GUARD_OK="<reason>" passes and is logged to
 guard.log in the state directory; the override is the owner's, and deny messages do not offer it.
@@ -47,6 +52,9 @@ BRANCH_OPTIONS_WITH_VALUE = {"-u", "--set-upstream-to", "--sort", "--points-at",
                              "--contains", "--no-contains", "--forked", "--delete-merged"}
 PROTECTED_BRANCHES = frozenset({"main", "dev"})
 SHA = re.compile(r"^[0-9a-f]{7,40}$")
+KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{"}
+VARIABLE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
+WORKTREE_GC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "worktree-gc")
 
 SAFE = {
     "pipe-mask": "begin the command with `set -o pipefail;`, or run the git step alone and check its exit status "
@@ -61,6 +69,9 @@ SAFE = {
     "worktree-location": "put the worktree under ~/.local/state/mastack/worktrees/<repo>/<name> (or {repo}/.worktrees/<name>, "
                          "{repo}/.claude/worktrees/<name>, or $TMPDIR), and wrap it with `spawnfather own --kind "
                          "worktree -- git worktree add ...` so it has an owner.",
+    "bundle-worktree": "remove whole bundles with `{gc} {bundles}`: it checks that every repository is clean, merged "
+                       "and idle, then removes them and their merged branches. If it refuses, leave the bundle and "
+                       "report its reason.",
 }
 
 
@@ -177,6 +188,32 @@ def allowed_worktree_target(target: str, repo: str | None) -> bool:
     return any(target.startswith(root + "/") for root in scratch_roots())
 
 
+def t3_worktrees() -> str:
+    return os.path.realpath(os.path.expanduser(os.environ.get("MASTACK_T3_WORKTREES") or "~/.t3/worktrees")).rstrip("/")
+
+
+def t3_bundle(target: str) -> str | None:
+    """The T3 bundle (<root>/<workspace>/<id>) whose repository `target` is, or None."""
+    root = t3_worktrees()
+    parts = target[len(root) + 1:].split("/") if target.startswith(root + "/") else []
+    return os.path.join(root, *parts[:2]) if len(parts) >= 3 else None
+
+
+def git_verb(args, directory):
+    """Skip git's own options; return (verb, its arguments, the directory git runs in), verb None without one."""
+    position = 0
+    while position < len(args) and args[position].startswith("-"):
+        option = args[position]
+        if option == "-C" and position + 1 < len(args):
+            directory = resolve(directory, args[position + 1])
+        elif option.startswith("--work-tree="):
+            directory = resolve(directory, option.split("=", 1)[1])
+        position += 2 if option in GIT_OPTIONS_WITH_VALUE else 1
+    if position >= len(args):
+        return None, [], directory
+    return args[position], args[position + 1:], directory
+
+
 def shared_checkout(directory: str | None) -> str | None:
     if directory is None:
         return None
@@ -219,6 +256,7 @@ def protected_branch_name(name: str) -> bool:
 class Guard:
     def __init__(self):
         self.violations: list[tuple[str, str]] = []
+        self.variables: dict[str, list[str]] = {}  # name: the values a loop or an assignment gives it
 
     def deny(self, rule, what, **values):
         entry = (rule, f"[{rule}] {what} Safe: {SAFE[rule].format(**values)}")
@@ -242,9 +280,12 @@ class Guard:
                                 self.check(sub, current)
                 except (shell.Unreadable, ValueError, RecursionError):
                     pass
-            _, words = unwrap(raw)
+            assignments, words = unwrap(raw)
             if not words:
+                for variable, value in assignments.items():
+                    self.variables[variable] = self.expand(value)
                 continue
+            self.bundle_removal(words, current, command)
             name = os.path.basename(words[0])
             if name == "set" and "pipefail" in words and not any(w.startswith("+") for w in words[1:]):
                 pipefail = True
@@ -262,18 +303,40 @@ class Guard:
             elif name == "git":
                 self.git(words[1:], current, parts, index, separator, pipefail)
 
-    def git(self, args, directory, parts, index, separator, pipefail):
-        position = 0
-        while position < len(args) and args[position].startswith("-"):
-            option = args[position]
-            if option == "-C" and position + 1 < len(args):
-                directory = resolve(directory, args[position + 1])
-            elif option.startswith("--work-tree="):
-                directory = resolve(directory, option.split("=", 1)[1])
-            position += 2 if option in GIT_OPTIONS_WITH_VALUE else 1
-        if position >= len(args):
+    def expand(self, word: str) -> list[str]:
+        """`word` with every variable this command sets replaced, once per value; unknown ones stay as written."""
+        results = [word]
+        for match in VARIABLE.finditer(word):
+            values = self.variables.get(match.group(1) or match.group(2))
+            if values and len(results) * len(values) <= 500:
+                results = [result.replace(match.group(0), value) for result in results for value in values]
+        return results
+
+    def bundle_removal(self, words, directory, command):
+        while words and words[0] in KEYWORDS:
+            words = unwrap(words[1:])[1]
+        if len(words) > 2 and words[0] == "for" and words[2] == "in":
+            self.variables[words[1]] = [value for word in words[3:] for value in self.expand(word)]
+        if not words or os.path.basename(words[0]) != "git":
             return
-        verb, rest = args[position], args[position + 1:]
+        verb, rest, directory = git_verb(words[1:], directory)
+        if verb != "worktree" or rest[:1] != ["remove"]:
+            return
+        targets = [target for word in rest[1:] if not word.startswith("-") for target in self.expand(word)]
+        resolved = [resolve(directory, target) for target in targets]
+        bundles = list(dict.fromkeys(filter(None, (t3_bundle(target) for target in resolved if target))))
+        if bundles:
+            self.deny("bundle-worktree", "`git worktree remove` here takes one repository out of a T3 bundle and leaves "
+                                         "its sibling repositories on disk.", gc=WORKTREE_GC, bundles=" ".join(bundles))
+        elif None in resolved and (".t3/worktrees" in command or t3_worktrees() in command):
+            self.deny("bundle-worktree", "`git worktree remove` gets its path from a variable in a command about T3 "
+                                         "worktrees; on one repository of a bundle it leaves the siblings on disk. (For "
+                                         "any other worktree, write its path out.)", gc=WORKTREE_GC, bundles="<bundle>...")
+
+    def git(self, args, directory, parts, index, separator, pipefail):
+        verb, rest, directory = git_verb(args, directory)
+        if verb is None:
+            return
         if verb in MUTATING and separator == "pipe" and not pipefail:
             follower = unwrap(parts[index + 1][0])[1] if index + 1 < len(parts) else []
             later = any(kind == "chain" and position_ + 1 < len(parts) and parts[position_ + 1][0]
@@ -446,7 +509,8 @@ class Guard:
                       f"`git branch {' '.join(rest)}` would rename protected branch `{source}` to `{target}`.")
 
 
-def check(data: dict):
+def check(data: dict, only: str | None = None):
+    """The deny for the command, or None; `only` keeps the violations of one rule."""
     command = hook_io.command_of(data)
     if command is None or "git" not in command:
         return None
@@ -461,8 +525,9 @@ def check(data: dict):
         return None
     guard = Guard()
     guard.check(command, os.path.realpath(cwd) if isinstance(cwd, str) and cwd else None)
-    if guard.violations:
-        return hook_io.deny("git-guard denied this command.\n" + "\n".join(f"- {text}" for _, text in guard.violations))
+    found = [text for rule, text in guard.violations if only in (None, rule)]
+    if found:
+        return hook_io.deny("git-guard denied this command.\n" + "\n".join(f"- {text}" for text in found))
     return None
 
 

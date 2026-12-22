@@ -58,7 +58,43 @@
     {"name": "branch -C lane DEV case-insensitive target", "cwd": "{home}/app", "command": "git branch -C lane DEV", "rules": ["protected-branch"]},
     {"name": "branch --force --copy lane Main", "cwd": "{home}/app", "command": "git branch --force --copy lane Main", "rules": ["protected-branch"]},
     {"name": "branch -cm lane dev combined short flags", "cwd": "{home}/app", "command": "git branch -cm lane dev", "rules": ["protected-branch"]},
-    {"name": "branch -M -- lane dev with double-dash", "cwd": "{home}/app", "command": "git branch -M -- lane dev", "rules": ["protected-branch"]}
+    {"name": "branch -M -- lane dev with double-dash", "cwd": "{home}/app", "command": "git branch -M -- lane dev", "rules": ["protected-branch"]},
+    {
+      "name": "bundle-worktree replay, Nomlex orchestrator 2026-12-21 first hand-written cleanup",
+      "cwd": "{home}/app",
+      "command": "cd {home}/app && lanefather sync && \\\nfor wt in \\\n  {home}/.t3/worktrees/work/t3-d867a7fe-973c/app \\\n  {home}/.t3/worktrees/work/t3-e6784dd0-19df/app; do\n  if [ -d \"$wt\" ]; then git worktree remove \"$wt\"; fi\ndone",
+      "rules": ["bundle-worktree"]
+    },
+    {
+      "name": "bundle-worktree replay, forced loop with branch -D",
+      "cwd": "{home}/app",
+      "command": "git status --short && for wt in {home}/.t3/worktrees/work/t3-80d924eb-92b3/app {home}/.t3/worktrees/work/t3-969a9744-6223/app; do [ -d \"$wt\" ] && git worktree remove --force \"$wt\" || true; done && git branch -D feat/a feat/b 2>/dev/null || true",
+      "rules": ["bundle-worktree"]
+    },
+    {
+      "name": "bundle-worktree replay, one forced path",
+      "cwd": "{home}/app",
+      "command": "git worktree remove --force {home}/.t3/worktrees/work/t3-44ff204f-f7c1/app && \\\ngit branch -d fix/x && git worktree list",
+      "rules": ["bundle-worktree"]
+    },
+    {
+      "name": "repository of a bundle named from inside it",
+      "cwd": "/tmp",
+      "command": "cd ~/.t3/worktrees/work/t3-a/ && git -C app worktree remove ../app",
+      "rules": ["bundle-worktree"]
+    },
+    {
+      "name": "bundle in a variable, repository appended",
+      "cwd": "{home}/app",
+      "command": "ROOT=$HOME/.t3/worktrees/work; for b in t3-a t3-b; do git worktree remove \"$ROOT/${b}/app\"; done",
+      "rules": ["bundle-worktree"]
+    },
+    {
+      "name": "loop over a listing of bundles",
+      "cwd": "{home}/app",
+      "command": "for wt in $(ls -d ~/.t3/worktrees/work/*/app); do git worktree remove \"$wt\"; done",
+      "rules": ["bundle-worktree"]
+    }
   ],
   "allow": [
     {"name": "audit neighbour: pipefail and a SHA refspec", "cwd": "{home}/app", "command": "set -o pipefail; git merge --ff-only d52ab67d | tail -1 && git push origin d52ab67d:refs/heads/main"},
@@ -94,6 +130,11 @@
     {"name": "branch -m old-lane new-lane renames non-protected branches", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "git branch -m old-lane new-lane"},
     {"name": "branch -m new-lane renames current branch to non-protected", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "git branch -m new-lane"},
     {"name": "branch -u origin/main sets upstream without move/copy", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "git branch -u origin/main"},
-    {"name": "branch -umain attached upstream value does not trigger -m", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "git branch -umain"}
+    {"name": "branch -umain attached upstream value does not trigger -m", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "git branch -umain"},
+    {"name": "a single T3 worktree is no bundle", "cwd": "{home}/app", "command": "git worktree remove {home}/.t3/worktrees/work/fix-ui-216c"},
+    {"name": "worktree-gc on a bundle", "cwd": "{home}/app", "command": "for b in {home}/.t3/worktrees/work/t3-a {home}/.t3/worktrees/work/t3-b; do ~/mastack/bin/worktree-gc \"$b\"; done"},
+    {"name": "loop over other worktrees beside a bundle path", "cwd": "{home}/app", "command": "ls {home}/.t3/worktrees/work/t3-a/app; for wt in ../lane-a ../lane-b; do git worktree remove \"$wt\"; done"},
+    {"name": "unknown variable and no bundle in sight", "cwd": "{home}/app", "command": "git worktree remove \"$wt\""},
+    {"name": "bundle removal only mentioned", "cwd": "{home}/app", "command": "echo 'git worktree remove {home}/.t3/worktrees/work/t3-a/app'"}
   ]
 }
