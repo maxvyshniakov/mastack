@@ -40,7 +40,9 @@ Safe without asking:
 - branches whose every commit is in `origin/<base>`, and their clean, idle
   worktrees (including merged T3 Code worktree bundles via
   `<this skill's directory>/scripts/worktree-gc --prune`, which leaves T3
-  threads untouched);
+  threads untouched). It lists as `unknown` what it cannot prove, such as an
+  ignored `.env` that exists only there: show the owner the path, never the
+  content, and copy the file out or delete it as they say;
 - processes and temporary files this task started.
 
 Never without the user's yes:

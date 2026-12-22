@@ -31,6 +31,10 @@ be proven. Remove needs all of:
   - Every commit those reflogs name is in a base, or was amended, rebased or
     cherry-picked into one that is. A dropped commit has no other reference.
     A squash of several commits does not name them, so it is unknown.
+  - No ignored file that looks like settings or secrets (SETTINGS below) is
+    missing from the main checkout or differs from it there: `git worktree
+    remove` deletes ignored files too. Folders that are made again
+    (REGENERATED) do not count. Paths are named, contents never.
 Besides:
   - Never uses `rm -rf`; removes worktrees via `git worktree remove`, deletes
     merged non-protected branches with `git branch -d` (`-D` only for
@@ -40,6 +44,8 @@ Besides:
 from __future__ import annotations
 
 import argparse
+import filecmp
+import fnmatch
 import json
 import os
 import pathlib
@@ -50,6 +56,10 @@ from dataclasses import dataclass, field
 
 PROTECTED_BRANCHES = frozenset({"main", "dev", "master"})
 IGNORABLE_LEFTOVERS = frozenset({".DS_Store"})
+# Ignored files that hold settings or secrets, by lower-case name, and the folders whose content is made again.
+SETTINGS = (".env*", "*.local", "*.pem", "*.key")
+REGENERATED = frozenset({"node_modules", ".venv", "venv", "site-packages", "__pycache__", ".tox", ".build", "build",
+                         "dist", "target", "out", ".next", ".turbo", ".cache", "coverage", "DerivedData", "Pods"})
 
 # Reflog messages of a step that made a commit, as opposed to moving to an existing one. A step of a rebase is
 # `rebase (pick): ` or, inside a pull, `pull --rebase origin dev (pick): `.
@@ -395,6 +405,7 @@ def inspect_worktree(wt: pathlib.Path) -> WorktreeCheck:
     find_merge(check, repo_root, bases)
     if check.merged_by:
         find_own_commits(check, bases)
+        find_only_settings(check)
     return check
 
 
@@ -439,6 +450,42 @@ def find_own_commits(check: WorktreeCheck, bases: list[str]) -> None:
         check.unknown = f"{wt.name}: no reflog that shows whether {label} had commits of its own"
     elif not made:
         check.no_commits = f"{wt.name}: {label} has no commits of its own made in this worktree"
+
+
+def find_only_settings(check: WorktreeCheck) -> None:
+    """Add to what is unknown the ignored settings files that would be gone with this worktree."""
+    wt, main = check.path, check.repo_root
+    assert main is not None
+    listed = subprocess.run(["git", "-C", str(wt), "ls-files", "-z", "--others", "--ignored", "--exclude-standard"],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if listed.returncode != 0:
+        found = "git could not list ignored files"
+    else:
+        paths = [path for path in os.fsdecode(listed.stdout).split("\0") if path and holds_settings(path)]
+        only = sorted(path for path in paths if only_copy(wt, main, path))
+        if not only:
+            return
+        names = os.fsencode(", ".join(only[:3])).decode("utf-8", "replace")
+        more = f" and {len(only) - 3} more" if len(only) > 3 else ""
+        found = f"{len(only)} ignored settings file(s) not in the main checkout or different there ({names}{more})"
+    check.unknown = f"{check.unknown}; {found}" if check.unknown else f"{wt.name}: {found}"
+
+
+def holds_settings(path: str) -> bool:
+    *folders, name = path.split("/")
+    return not REGENERATED.intersection(folders) and any(fnmatch.fnmatchcase(name.lower(), s) for s in SETTINGS)
+
+
+def only_copy(wt: pathlib.Path, main: pathlib.Path, path: str) -> bool:
+    """Whether removing `wt` loses what this file holds. A link's own target decides; a copy that is really a link
+    back into `wt` is none."""
+    here, there = wt / path, main / path
+    if here.is_symlink() and not (here.exists() and here.resolve().is_relative_to(wt)):
+        return False
+    try:
+        return there.resolve().is_relative_to(wt) or not filecmp.cmp(here, there, shallow=False)
+    except OSError:
+        return True
 
 
 def decide(target: pathlib.Path, processes: ProcessCheck, caller_cwd: pathlib.Path) -> Decision:

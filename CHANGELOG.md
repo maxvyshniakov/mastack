@@ -28,7 +28,9 @@
   unknown. It removes only what had commits of its own that are merged, with
   proof that no process works there; a new worktree or a failed process check is
   unknown and kept, and so is a branch whose commits were squashed together or
-  dropped, since the reflog cannot tell those apart. `lease_guard` reads the owner from `agent_session`, the tag
+  dropped, since the reflog cannot tell those apart. An ignored
+  `.env*`, `*.local`, `*.pem` or `*.key` that the main checkout lacks or holds
+  differently is unknown too, named by its path. `lease_guard` reads the owner from `agent_session`, the tag
   slotfather writes; a lease with no owner is put to the owner.
   `MASTACK_WORKTREE_GC_SKIP_LSOF` is gone.
 - **Role state is locked**. Parallel `bin/role --pin` and `--cooldown` no
