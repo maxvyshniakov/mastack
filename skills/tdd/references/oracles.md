@@ -16,6 +16,10 @@ its gap command, and any installed oracle review guide. Without that, look for
   (state machine, transaction, sync, retry), adds the law with the fix or files a
   ticket naming the law and the functions it must own.
 - UI and plain code keep ordinary tests.
+- Every reach witness (`observe("reach", ...)`) must assert a post-state effect
+  (rows actually inserted, state mutated, or output observed), never only input
+  flags or sent counts, so a behavior change cannot silently keep a witness green
+  while skipping the path it was meant to cover.
 
 ## Implementing
 

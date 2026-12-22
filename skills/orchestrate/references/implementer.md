@@ -47,7 +47,10 @@ comments first.
   command output compact (`<orchestrate skill dir>/scripts/quiet-cap -- <cmd>`
   is available as an optional helper for noisy commands).
 - Use the brief's focused checks for your edit-check loop, never the full batch
-  gate; run heavy focused checks through the project's slot wrapper.
+  gate; run heavy focused checks through the project's slot wrapper. Running the
+  project's scoped diff check (for example `lanefather verify --changed --base <integration>`)
+  once after merging the integration tip is allowed when `docs/agents/orchestration.md`
+  calls for it.
 
 ## Before reporting
 
@@ -73,9 +76,10 @@ check on risky surfaces the orchestrator runs.
 
 ## Report
 
-Comment on each ticket with what changed, RED and GREEN evidence, check totals,
-and any deviations. Leave the ticket open (the orchestrator handles integration
-and default-branch closing).
+Do not post your verification report as a comment on the GitHub ticket before
+blind review finishes — reviewers read the ticket and must not see your
+self-assessment. Leave the ticket open; the orchestrator posts the reconciled
+verification comment and merge SHA after merge.
 
 Return a concise hand-back summary to the orchestrator containing:
 
