@@ -164,6 +164,21 @@ def git_verb(args):
     return (args[position] if position < len(args) else None), args[position + 1:], chdirs
 
 
+def resolved_commit(source: str, world: shell.World) -> bool:
+    """Whether `source` is a variable that the command set to a commit id: `sha=$(git rev-parse HEAD)`."""
+    traced = world.trace(source)
+    if not shell.VARIABLE.fullmatch(source) or not traced.startswith("$("):
+        return False
+    try:
+        words = shell.only_command(traced[2:-1])
+    except shell.Unreadable:
+        return False
+    if shell.program_name(words or []) != "git":
+        return False
+    verb, rest, _ = git_verb([word.plain for word in words[1:]])
+    return verb == "rev-parse" and not any(word.startswith(("--abbrev-ref", "--symbolic")) for word in rest)
+
+
 def shared_checkout(directory: str | None) -> str | None:
     if directory is None:
         return None
@@ -249,7 +264,7 @@ class Guard:
             self.deny("pipe-mask", f"`git {verb}` is piped into `{reader}` and the chain continues, so the "
                                    f"chain sees {reader}'s exit status and runs on after a failed git step "
                                    "(once a failed fast-forward was followed by a push).")
-        getattr(self, "verb_" + verb.replace("-", "_"), lambda *_: None)(rest, directory)
+        getattr(self, "verb_" + verb.replace("-", "_"), lambda *_: None)(rest, directory, world)
 
     def worktree_remove(self, rest, directory, world):
         for word in rest:
@@ -271,7 +286,7 @@ class Guard:
                                    "worktrees; on one repository of a bundle it leaves the siblings on disk. (For any "
                                    "other worktree, write its path out.)", gc=WORKTREE_GC, bundles="<bundle>...")
 
-    def verb_push(self, rest, directory):
+    def verb_push(self, rest, directory, world):
         for option in rest:
             if option in ("-f", "--force", "--force-if-includes", "--no-verify") or option.startswith("--force-with-lease") \
                     or (re.match(r"^-[a-zA-Z]+$", option) and "f" in option):
@@ -297,7 +312,8 @@ class Guard:
             if not _:
                 destination = source
             branch = destination.removeprefix("refs/heads/")
-            by_name = refspec == "HEAD" or (branch in ("main", "dev") and (delete or not SHA.match(source)))
+            by_name = refspec == "HEAD" or (branch in ("main", "dev") and (
+                delete or not (SHA.match(source) or resolved_commit(source, world))))
             if by_name and self.protected_repo(directory):
                 self.deny("push-by-name", f"`git push {remote} {refspec}` pushes whatever the local ref points at, "
                                           "not the commit you verified.", remote=remote)
@@ -308,24 +324,24 @@ class Guard:
             self.deny("shared-checkout", f"`git {verb} {' '.join(rest)}` discards uncommitted work in the primary "
                                          f"checkout {repo}, where the owner may have local edits.", repo=repo)
 
-    def verb_reset(self, rest, directory):
+    def verb_reset(self, rest, directory, _):
         if "--hard" in rest:
             self.destructive("reset", rest, directory)
 
-    def verb_checkout(self, rest, directory):
+    def verb_checkout(self, rest, directory, _):
         if "--" in rest or "." in rest or "-f" in rest or "--force" in rest:
             self.destructive("checkout", rest, directory)
 
-    def verb_restore(self, rest, directory):
+    def verb_restore(self, rest, directory, _):
         staged_only = ("--staged" in rest or short_flag(rest, "S")) and not ("--worktree" in rest or short_flag(rest, "W"))
         if not staged_only:
             self.destructive("restore", rest, directory)
 
-    def verb_clean(self, rest, directory):
+    def verb_clean(self, rest, directory, _):
         if "--force" in rest or short_flag(rest, "f"):
             self.destructive("clean", rest, directory)
 
-    def verb_stash(self, rest, directory):
+    def verb_stash(self, rest, directory, _):
         if rest[:1] == [shell.STDIN]:  # `xargs git stash`: whatever the input adds, the stash is untagged
             rest = rest[1:]
         explicit = bool(rest) and not rest[0].startswith("-")
@@ -345,7 +361,7 @@ class Guard:
         elif sub == "clear":
             self.deny("stash", f"`{shown}` deletes every session's stash entries.")
 
-    def verb_worktree(self, rest, directory):
+    def verb_worktree(self, rest, directory, _):
         if not rest or rest[0] != "add":
             return
         args = rest[1:]
@@ -378,7 +394,7 @@ class Guard:
                       f"`{repo or '<repo>'}/.claude/worktrees/` and the session scratchpad.",
                       repo=repo or "<repo>")
 
-    def verb_branch(self, rest, directory):
+    def verb_branch(self, rest, directory, _):
         move, copy = False, False
         positionals, position = [], 0
         while position < len(rest):
