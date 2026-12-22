@@ -542,9 +542,10 @@ class RolePinTests(RoleCase):
         holder = subprocess.Popen([sys.executable, "-c", "import fcntl, sys, time; f = open(sys.argv[1], 'w'); "
                                    "fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True); time.sleep(300)",
                                    str(lock)], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: (holder.kill(), holder.communicate()))
         self.assertEqual(holder.stdout.readline(), "held\n")
         holder.kill()
-        holder.communicate()
+        holder.wait()
         self.assertTrue(lock.exists())
         self.assertEqual(self.role("--pin", "implement", "opus").returncode, 0)
 

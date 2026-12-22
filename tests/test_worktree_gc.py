@@ -429,6 +429,7 @@ class AnswerTests(AnswerCase):
     def test_the_installed_lsof_answers(self):
         installed = shutil.which("lsof")
         if not installed:
+            self.assertNotEqual(sys.platform, "darwin", "lsof is part of macOS")
             self.skipTest("lsof is not installed on this machine")
         wt = self.merged()
         lsof = f'exec "{installed}" "$@"\n'

@@ -325,18 +325,17 @@ class InstalledLeaseGuardTests(HookCase):
         (self.tmp / "memory").write_text("8000 1\n")
         self.env.update(SLOTFATHER_DIR=str(self.tmp / "queue"), SLOTFATHER_LEGACY_DIRS="", SLOTFATHER_CORES="12",
                         SLOTFATHER_LOADAVG="0", SLOTFATHER_MEMORY_FILE=str(self.tmp / "memory"),
-                        SLOTFATHER_POLL="0.05", MASTACK_LANE_RECORDS=str(lanes),
-                        CLAUDE_CODE_SESSION_ID="s")  # slotfather tags each lease with it
+                        SLOTFATHER_POLL="0.05", MASTACK_LANE_RECORDS=str(lanes))
         for key in [k for k in self.env if k in ("SLOTFATHER_LEASE", "SLOTFATHER_COUNT", "SLOTFATHER_YIELD")]:
             del self.env[key]
 
-    def lease(self, lane):
-        """A `slotfather run` whose child is a shell that records its own pid, then sleeps."""
-        out = self.tmp / f"{lane}.pid"
-        holder = subprocess.Popen([INSTALLED_SLOTFATHER, "run", "-n", "1", "--label", f"lane-{lane}", "--meta",
-                                   f"lane={lane}", "--", "/bin/sh", "-c", f'echo $$ > "{out}"; exec sleep 300'],
-                                  env=self.env, start_new_session=True, stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL)
+    def lease(self, label, *options, session="s"):
+        """A `slotfather run` in the worktree whose child is a shell that records its own pid, then sleeps."""
+        out = self.tmp / f"{label}.pid"
+        holder = subprocess.Popen([INSTALLED_SLOTFATHER, "run", "-n", "1", "--label", label, *options, "--",
+                                   "/bin/sh", "-c", f'echo $$ > "{out}"; exec sleep 300'], cwd=self.worktree,
+                                  env={**self.env, "CLAUDE_CODE_SESSION_ID": session}, start_new_session=True,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: (os.killpg(holder.pid, 9), holder.wait()))
         deadline = time.monotonic() + 30
         while not (out.exists() and out.read_text().strip()):
@@ -350,12 +349,20 @@ class InstalledLeaseGuardTests(HookCase):
                                                 "tool_input": {"command": command}})
 
     def test_the_real_queue_answer_denies_another_lane_and_passes_the_callers(self):
-        other, mine = self.lease("641-other"), self.lease("650-test")
+        other = self.lease("lane-641-other", "--meta", "lane=641-other")
+        mine = self.lease("lane-650-test", "--meta", "lane=650-test")
         output = self.decide(f"kill -9 {other}")
         self.assertIsNotNone(output, "allowed")
         self.assertIn("lease lane-641-other ", output["hookSpecificOutput"]["permissionDecisionReason"])
         self.assertIn("lane 641-other", output["hookSpecificOutput"]["permissionDecisionReason"])
         self.assertIsNone(self.decide(f"kill -9 {mine}"))
+
+    def test_the_session_tag_slotfather_writes_by_itself_decides_in_one_checkout(self):
+        """No lane and no --meta: only the `agent_session` slotfather adds tells the two leases apart."""
+        mine, other = self.lease("mine"), self.lease("other", session="another")
+        self.assertIsNone(self.decide(f"kill -9 {mine}"))
+        reason = self.decide(f"kill -9 {other}")["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("agent_session another", reason)
 
 
 if __name__ == "__main__":
