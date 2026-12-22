@@ -198,6 +198,8 @@ def inner_subs(body: str, subs: list[str], apostrophes: bool) -> None:
             i += 2
         elif body[i] == "'" and not apostrophes:
             i = single(body, i)
+        elif body[i] == '"':
+            i = double(body, i, [], subs)
         elif body[i] == "`":
             i = backtick(body, i, subs)
         elif body[i] == "$":
@@ -998,12 +1000,15 @@ class Walker:
         self.capped = True
 
     def walk(self, lst: list, place: Place) -> Iterator[Step]:
-        """The steps of a list. It goes on as if each `cd` worked; `self.outcomes` tells the worlds in which its last
-        and-or list succeeds from those in which it fails, for a condition."""
+        """The steps of a list. It goes on as if each `cd` worked, except where a `||` handles its failure;
+        `self.outcomes` tells the worlds in which its last and-or list succeeds from those in which it fails, for a
+        condition."""
         outcomes = self.worlds, self.worlds
         for at, (and_or, _) in enumerate(lst):
             before_op = None
             for pipeline, op in and_or:
+                if before_op == "||":  # runs only where what comes before it failed
+                    self.worlds = self.bounded(outcomes[1])
                 start = self.worlds
                 last = op is None and at + 1 == len(lst)
                 here = place if last else place._replace(followed=True, into=None)
@@ -1024,6 +1029,8 @@ class Walker:
                     fails = [*outcomes[1], *fails]
                 elif before_op == "||":
                     succeeds = [*outcomes[0], *succeeds]
+                    left = leaves([([(pipeline, None)], None)])  # `cd x || exit`: what follows had the cd work
+                    self.worlds = self.bounded(outcomes[0] if left else [*outcomes[0], *self.worlds])
                 outcomes, before_op = (succeeds, fails), op
         self.outcomes = outcomes
 

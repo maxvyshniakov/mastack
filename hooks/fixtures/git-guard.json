@@ -26,6 +26,10 @@
     {"name": "plus refspec forces", "cwd": "{home}/app", "command": "git push origin +d52ab67d:refs/heads/dev", "rules": ["push-force"]},
     {"name": "no-verify push", "cwd": "{home}/app", "command": "git push --no-verify origin d52ab67d:refs/heads/dev", "rules": ["push-force"]},
     {"name": "shared-checkout replay: reset --hard in the shared App checkout", "cwd": "{home}/app", "command": "git reset --hard a780eb7b", "rules": ["shared-checkout"]},
+    {"name": "a reset where the cd before || failed", "cwd": "{home}/app", "command": "cd /nonexistent || git reset --hard", "rules": ["shared-checkout"]},
+    {"name": "a reset after a cd whose failure || swallows", "cwd": "{home}/app", "command": "cd /nonexistent || true; git reset --hard", "rules": ["shared-checkout"]},
+    {"name": "a reset after a condition of two cds that may both fail", "cwd": "{home}/app", "command": "if cd /nonexistent || cd /also; then echo ok; fi; git reset --hard", "rules": ["shared-checkout"]},
+    {"name": "stash after an apostrophe in a quoted default", "cwd": "{home}/app", "command": "echo ${x:-\"it's ok\"}; git stash", "rules": ["stash"]},
     {"name": "cd into the shared Kit checkout, then checkout -- .", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "cd {home}/kit && git checkout -- .", "rules": ["shared-checkout"]},
     {"name": "review: a quoted \"<<EOF\" does not hide the next line", "cwd": "{home}/app", "command": "echo \"<<EOF\"\ngit reset --hard a780eb7b", "rules": ["shared-checkout"]},
     {"name": "review: a commented <<EOF does not hide the next line", "cwd": "{home}/app", "command": "ls # see <<EOF\ngit reset --hard a780eb7b", "rules": ["shared-checkout"]},
@@ -193,6 +197,9 @@
     {"name": "negated subshell without a space", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "if !(git stash) then ls; fi", "rules": ["stash"]}
   ],
   "allow": [
+    {"name": "a reset after a cd whose failure || leaves on", "cwd": "{home}/app", "command": "cd /tmp/x || exit 1; git reset --hard", "rules": []},
+    {"name": "a reset after a cd whose failure || leaves on in braces", "cwd": "{home}/app", "command": "cd /tmp/x || { echo missing; exit 1; }; git reset --hard", "rules": []},
+    {"name": "a reset after either of two cds", "cwd": "{home}/app", "command": "cd /tmp/x || cd /tmp/y && git reset --hard", "rules": []},
     {"name": "audit neighbour: pipefail and a SHA refspec", "cwd": "{home}/app", "command": "set -o pipefail; git merge --ff-only d52ab67d | tail -1 && git push origin d52ab67d:refs/heads/main"},
     {"name": "audit neighbour: read-only git piped into head", "cwd": "{home}/app", "command": "git log --oneline | head -5 && git status"},
     {"name": "set -euo pipefail on its own line", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "set -euo pipefail\ngit merge --no-ff lane/x 2>&1 | tail -3 && echo merged"},

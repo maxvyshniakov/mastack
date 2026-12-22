@@ -47,7 +47,7 @@ def parse(words) -> tuple[str, list[str], str | None]:
         if value is not None and len(value) > 1 and value.startswith("-"):
             if seen:
                 return letters, found, value
-            option = re.match(r"-([A-Za-z]*?)([FGgPtUusJd])(.*)", value)  # a cluster up to the option with a value
+            option = re.match(r"-([A-Za-z]*?)([FGgPtUusJdMNOr])(.*)", value)  # a cluster up to the option with a value
             if value == "--signal" or option and not option[3]:
                 index += 1
             if not value.startswith("--"):

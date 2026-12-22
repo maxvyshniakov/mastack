@@ -38,6 +38,7 @@
     {"name": "one look for a loop's list", "command": "for p in $(pgrep -f 'lane check X'); do echo $p; done"},
     {"name": "options before the pattern", "command": "pkill -P 1 -f \"^sleep 300$\""},
     {"name": "a signal, a cluster with a value and a value of its own", "command": "pkill -TERM -fu root -P1 \"[v]ite\""},
+    {"name": "Linux and older macOS options with a value", "command": "pkill -O 10 -f \"[v]ite\"; pgrep -N /dev/null -f \"[v]ite\""},
     {"name": "options in a variable", "command": "pkill $OPTIONS -f \"[v]ite\""},
     {"name": "patterns after --", "command": "pkill -- \"[v]ite\" -P"},
     {"name": "a redirect after the pattern", "command": "pkill -f \"[v]ite\" 2>/dev/null || true"}
