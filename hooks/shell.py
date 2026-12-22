@@ -845,14 +845,11 @@ class Place(NamedTuple):
     into: tuple | None = None   # the command that reads its output through a pipe
     condition: bool = False     # in the condition of an if, while or until
     loop: bool = False          # in a loop's condition or body
-    branch: bool = False        # in a branch of an if or case
-    subshell: bool = False      # in ( ... ), $(...) or `sh -c`: its cd and assignments end there
 
 
 class Step(NamedTuple):
     """A simple command and its context."""
     words: list[Word]        # all of it
-    assignments: list[Word]  # NAME=value before it, also those of `env NAME=value`
     wrappers: list[str]      # env, nohup, ... around it
     own: list[Word]          # the command itself, never empty
     worlds: list[World]      # never empty
@@ -920,7 +917,7 @@ class Walker:
         before = self.worlds
         if script:  # a new shell, unlike the subshell of a $(...), starts with its own options
             self.worlds = [world._replace(pipefail=False) for world in before]
-        yield from self.walk(parsed, place._replace(depth=place.depth + 1, followed=False, into=None, subshell=True))
+        yield from self.walk(parsed, place._replace(depth=place.depth + 1, followed=False, into=None))
         self.worlds = before
 
     def substitutions(self, words: list[Word], place: Place) -> Iterator[Step]:
@@ -937,7 +934,7 @@ class Walker:
             yield from self.walk(command[1], place)
         elif kind == "subshell":
             before = self.worlds
-            yield from self.walk(command[1], place._replace(subshell=True))
+            yield from self.walk(command[1], place)
             self.worlds = before
         elif kind == "if":
             yield from self.branches(command[1], command[2] or [], place)
@@ -952,7 +949,7 @@ class Walker:
         for condition, body in [*clauses, ([], otherwise)]:
             yield from self.walk(condition, place._replace(condition=True, followed=True))
             start = self.worlds
-            yield from self.walk(body, place._replace(branch=True))
+            yield from self.walk(body, place)
             if not leaves(body):
                 ends += self.worlds
             self.worlds = start
@@ -1003,7 +1000,7 @@ class Walker:
             wrappers = [*wrappers, *inner]
             source = " | ".join(" ".join(w.raw for w in c[1]) if c[0] == "simple" else "..." for c in pipeline[:at])
             self.worlds = [world.assign(STDIN[1:], f"$({world.trace(source)})") for world in worlds]
-        step = Step(words, assignments, wrappers, own, self.worlds, place, pipeline, at, argv)
+        step = Step(words, wrappers, own, self.worlds, place, pipeline, at, argv)
         yield step
         if name == "xargs":
             script = shell_script(step.argv) if self.recurse_shells and place.depth < self.max_depth else None

@@ -129,22 +129,22 @@ class ShellWalkerTests(unittest.TestCase):
 
     def test_a_step_knows_its_place(self):
         place = lambda command: self.steps(command)["x"].place
-        flags = ("followed", "condition", "loop", "branch", "subshell")
+        flags = ("followed", "condition", "loop")
         for command, expected in {
             "x": set(), "y; x": set(), "x; y": {"followed"}, "x || y": {"followed"},
-            "if x; then y; fi": {"followed", "condition"}, "if y; then x; fi": {"branch"},
-            "if y; then x; fi; z": {"branch", "followed"}, "(x)": {"subshell"}, "{ x; }": set(),
+            "if x; then y; fi": {"followed", "condition"}, "if y; then x; fi": set(),
+            "if y; then x; fi; z": {"followed"}, "(x)": set(), "{ x; }": set(),
             "while x; do y; done": {"followed", "condition", "loop"}, "for a in b; do x; done": {"followed", "loop"},
-            "y $(x); z": {"subshell"}, "until bash -c x; do y; done": {"condition", "loop", "subshell"},
+            "y $(x); z": set(), "until bash -c x; do y; done": {"condition", "loop"},
         }.items():
             with self.subTest(command):
                 self.assertEqual({flag for flag in flags if getattr(place(command), flag)}, expected)
 
-    def test_a_step_knows_its_pipeline_wrappers_and_assignments(self):
+    def test_a_step_knows_its_pipeline_and_wrappers(self):
         step = self.steps("w a | A=1 env -u B C=2 nohup x | r b")["x"]
         text = lambda words: [w.plain for w in words]
-        self.assertEqual((text(step.writer), text(step.reader), step.wrappers, text(step.assignments)),
-                         (["w", "a"], ["r", "b"], ["env", "nohup"], ["A=1", "C=2"]))
+        self.assertEqual((text(step.writer), text(step.reader), step.wrappers),
+                         (["w", "a"], ["r", "b"], ["env", "nohup"]))
         self.assertEqual(text(self.steps("(y; x) | r")["x"].reader), ["r"])
         self.assertEqual(text(self.steps("(x; y) | r")["x"].reader), [])
 
