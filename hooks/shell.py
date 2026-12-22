@@ -90,7 +90,7 @@ def strip_heredocs(command: str) -> str:
         elif c == "\\":
             out.append(command[i:i + 2])
             i += 2
-        elif context != "'" and command.startswith(("$((", "(("), i) and (end := arithmetic_end(command, i)):
+        elif command.startswith("$((" if context == '"' else ("$((", "(("), i) and (end := arithmetic_end(command, i)):
             out.append(command[i:end])  # its << is a shift
             i = end
         elif command.startswith("$(", i) and context in ('"', "", "$(", "("):
@@ -907,7 +907,7 @@ class Walker:
                     if len(pipeline) > 1:  # each stage is a subshell
                         self.worlds = before
 
-    def nested(self, text: str, place: Place) -> Iterator[Step]:
+    def nested(self, text: str, place: Place, script: bool = False) -> Iterator[Step]:
         """The commands of a $(...) or a script: a shell of its own, whose exit status is judged by itself."""
         try:
             parsed = read(text)
@@ -916,6 +916,8 @@ class Walker:
                 self.skipped.append(text)
             return
         before = self.worlds
+        if script:  # a new shell, unlike the subshell of a $(...), starts with its own options
+            self.worlds = [world._replace(pipefail=False) for world in before]
         yield from self.walk(parsed, place._replace(depth=place.depth + 1, followed=False, into=None, subshell=True))
         self.worlds = before
 
@@ -985,7 +987,7 @@ class Walker:
         if place.depth < self.max_depth:
             script = shell_script(own) if self.recurse_shells and name in SHELLS else None
             if script is not None:
-                yield from self.nested(script, place)
+                yield from self.nested(script, place, script=True)
                 return
             if self.recurse_eval and name == "eval":
                 text = " ".join(w.literal for w in own[1:] if w.literal is not None)
@@ -1001,7 +1003,7 @@ class Walker:
         if name == "xargs":
             script = shell_script(step.argv) if self.recurse_shells and place.depth < self.max_depth else None
             if script is not None:
-                yield from self.nested(script, place)
+                yield from self.nested(script, place, script=True)
             self.worlds = worlds
         elif name == "cd":
             self.cd(next((w.plain for w in own[1:] if w.plain == "-" or not w.plain.startswith("-")), "~"))

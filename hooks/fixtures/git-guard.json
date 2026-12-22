@@ -158,7 +158,8 @@
     {"name": "in the default of a variable", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "echo ${x:-$(git stash)}", "rules": ["stash"]},
     {"name": "in a quoted default of a variable", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "echo \"${x:-$(git stash)}\"", "rules": ["stash"]},
     {"name": "in arithmetic", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "echo $(( $(git stash) + 1 ))", "rules": ["stash"]},
-    {"name": "after an apostrophe in a quoted default", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "echo \"${x:-it's}\"; git stash", "rules": ["stash"]}
+    {"name": "after an apostrophe in a quoted default", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "echo \"${x:-it's}\"; git stash", "rules": ["stash"]},
+    {"name": "bash -c does not inherit pipefail", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "set -o pipefail; bash -c 'git merge x | tail -1 && echo ok'", "rules": ["pipe-mask"]}
   ],
   "allow": [
     {"name": "audit neighbour: pipefail and a SHA refspec", "cwd": "{home}/app", "command": "set -o pipefail; git merge --ff-only d52ab67d | tail -1 && git push origin d52ab67d:refs/heads/main"},
@@ -223,6 +224,7 @@
     {"name": "listing worktrees in a substitution", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "wt=$(git worktree list | awk '/x/{print $1}'); echo $wt"},
     {"name": "unbalanced quote", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "git stash 'x"},
     {"name": "here-document with a delimiter that is no name", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "cat > n.md <<'END-NOTES'\ngit stash\nEND-NOTES\ncat <<\\EOF\ngit stash\nEOF\ncat <<\"a b\"\ngit stash\na b"},
-    {"name": "single-quoted text in a default", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "echo ${x:-'$(git stash)'}"}
+    {"name": "single-quoted text in a default", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "echo ${x:-'$(git stash)'}"},
+    {"name": "pipefail set in bash -c", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "bash -c 'set -o pipefail; git merge x | tail -1 && echo ok'"}
   ]
 }
