@@ -58,8 +58,8 @@ when an incident proves it wrong. Take what fits, adapt the rest.
   (`docs/agents/*.md`), so one skill pack works across repositories without
   guessing. Deterministic CLIs (`bin/role`, `bin/quiet-cap`, `bin/friction`,
   `bin/check`, `bin/sync-docs`) and safety hooks (`git_guard`,
-  `lease_guard`, `docker_desktop`, `simctl_boot`, `pgrep_self_match`) enforce
-  hard invariants mechanically instead of relying on prose.
+  `lease_guard`, `docker_desktop`, `docker_data`, `simctl_boot`,
+  `pgrep_self_match`) enforce hard invariants mechanically instead of relying on prose.
 
 ## Companion suite: `fathers`
 
@@ -310,6 +310,7 @@ and runs alone as a hook too; its docstring defines exactly what it denies.
 | `git_guard` | a mutating git step piped into a filter mid-chain; pushing `main`, `dev` or `HEAD` by name in a configured primary checkout's repository (`push-by-name`); force pushes and `--no-verify`; discarding uncommitted work in a configured primary checkout (`shared-checkout`); untagged or implicit stash use; `git worktree remove` of one repository inside a T3 bundle (`bundle-worktree`), naming `worktree-gc` instead |
 | `pgrep_self_match` | a `pgrep -f` that waits (an if, while or until condition, a loop body) or a `pkill -f` anywhere, whose literal pattern matches its own command, so it finds every agent shell running that text (a wait loop never ends); an option after the pattern (`pkill -f X -P 1`), which macOS reads as one more pattern |
 | `docker_desktop` | quitting, killing or restarting Docker Desktop (`killall`/`pkill` of its processes, `kill` of a pid found by name, `docker desktop stop`/`restart`, plus on macOS `osascript` quit and `open` without `-g` and `-j`); the message names `docker compose restart`, `docker compose up -d --force-recreate`, `docker info` and `open -gja Docker`. Other docker CLI use and OrbStack's `orb`/`orbctl` pass |
+| `docker_data` | erasing Docker volumes: `docker compose down -v`, `docker compose rm -v`, `docker volume rm`/`prune`, `docker system prune --volumes`, also with `podman` and `nerdctl`. A throwaway project (`-p`) or volume passes: its name holds `tmp`, `temp`, `test`, `scratch`, `rehearsal` or `throwaway`, or a random id made in the same command. `docker rm -v`, which removes only anonymous volumes, passes |
 | `simctl_boot` | `xcrun simctl boot` (or `bootstatus -b`) not run under `spawnfather own --kind simulator` (or legacy `junkfather own --kind simulator`), which shuts the simulator down at session end or its TTL; the message shows the wrapped command. Passes when neither is installed |
 | `lease_guard` | a `kill`, `pkill` or `killall` that reaches a process inside another holder's `slotfather` lease; passes when slotfather is absent |
 
@@ -367,8 +368,9 @@ no local publish tokens) rather than shell parsing.
   { "checkouts": ["~/code/app"] }
   ```
 - **Overrides** are the owner's: a command starting `GIT_GUARD_OK="<reason>"`
-  passes `git_guard`; `LEASE_GUARD_OK="<reason>"` turns a lease deny into a
-  permission prompt. Both are logged.
+  passes `git_guard`; `LEASE_GUARD_OK="<reason>"` and `DOCKER_DATA_OK="<reason>"`
+  turn a `lease_guard` or `docker_data` deny into a permission prompt, where one
+  reaches the owner. All are logged.
 - **Install** from the main checkout (a worktree's path disappears with it, so
   it is refused): `bin/install --only hooks` registers just the hook,
   `--skip hooks` leaves settings alone, `--dry-run` prints the diff, and
@@ -398,7 +400,8 @@ no local publish tokens) rather than shell parsing.
   registers `hooks/antigravity_guard.py` as the hook `mastack` in
   `~/.gemini/config/hooks.json` and in the config directory T3 Code keeps per
   Antigravity account; it runs every `git_guard` rule with the same settings and
-  override; the other guards are Claude Code only. Run
+  override, and `docker_data`, which has no override there; the other guards are
+  Claude Code only. Run
   `bin/install --only hooks` again after adding an account in T3 Code.
 - **Codex** (0.165) has `PreToolUse` hooks with the same JSON contract
   (`hooks` feature, `hooks.json` or `[hooks]` in `config.toml`), but each hook

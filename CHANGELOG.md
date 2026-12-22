@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **No command erases Docker data unasked.** New Bash check `docker_data`, in
+  Claude Code and Antigravity sessions: `docker compose down -v`,
+  `docker volume rm`, `docker volume prune` and the like are refused, unless the
+  command itself names a throwaway project or volume. An agent upgrading a
+  database image had erased the owner's development database that way.
+  `DOCKER_DATA_OK="<reason>"` asks the owner on a permission card. `cleanup`
+  gains the matching rule.
 - **Friction cut to what is used.** `bin/friction` keeps `scan`, `report`,
   `init` and `plist`, and gains `turns`, which searches the owner's own messages.
   Only TypeScript errors and lint findings about configured packages are

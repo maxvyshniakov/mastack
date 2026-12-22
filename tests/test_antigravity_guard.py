@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for hooks/antigravity_guard.py: Antigravity's input and output around git_guard's rules."""
+"""Tests for hooks/antigravity_guard.py: Antigravity's input and output around git_guard's and docker_data's rules."""
 from __future__ import annotations
 
 import io
@@ -44,6 +44,30 @@ class AntigravityGuardTests(HookCase):
             with self.subTest(case["name"]):
                 self.assertEqual({}, self.answer(case["command"], case["cwd"]))
 
+    def test_every_docker_data_decision_is_the_same_here(self):
+        cases = fixture("docker-data.json")
+        for case in cases["deny"]:
+            with self.subTest(case["name"]):
+                output = self.answer(case["command"], "{home}/app")
+                self.assertEqual("deny", output.get("decision"))
+                self.assertIn("docker-data denied", output["reason"])
+                self.assertIn(case["says"], output["reason"])
+        for case in cases["allow"]:
+            with self.subTest(case["name"]):
+                self.assertEqual({}, self.answer(case["command"], "{home}/app"))
+
+    def test_erasing_data_has_no_override_here_and_a_failing_git_guard_does_not_hide_it(self):
+        import git_guard
+        self.env["CLAUDE_CODE_ENTRYPOINT"] = "t3-code"  # inherited, and not a card this harness shows
+        with mock.patch.object(git_guard, "check", side_effect=RuntimeError("boom")):
+            output = self.answer("git status; docker compose down -v", "{home}/app")
+        self.assertIn("own terminal", output["reason"])
+        self.assertEqual("deny", self.call("DOCKER_DATA_OK='owner asked' docker compose down -v")["decision"])
+
+    def test_the_other_checks_of_claude_code_do_not_run_here(self):
+        for command in ("pkill -f docker", "kill 1", "xcrun simctl boot X"):
+            self.assertEqual({}, self.answer(command, "{home}/app"))
+
     def test_the_hook_denies_with_the_owners_checkouts_and_honours_the_override(self):
         reset = "git reset --hard origin/main"
         self.assertIn("[shared-checkout]", self.call(reset)["reason"])
@@ -84,7 +108,7 @@ class AntigravityGuardTests(HookCase):
             self.assertEqual(0, antigravity_guard.main())
             hook_io_reset()
         self.assertEqual("{}", out.getvalue())
-        self.assertIn("antigravity-guard error", (self.tmp / "state" / "guard.log").read_text())
+        self.assertIn("git-guard error RuntimeError('boom')", (self.tmp / "state" / "guard.log").read_text())
 
     def test_unreadable_input_passes(self):
         for payload in ("not json", {}, {"toolCall": None}, {"toolCall": {"args": {"CommandLine": 3}}}):

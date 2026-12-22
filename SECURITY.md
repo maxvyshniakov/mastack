@@ -49,7 +49,7 @@ Read these before installing; they are short.
   run in **Claude-backed sessions** (standalone Claude Code and Claude-backed T3
   Code threads). Non-Claude harnesses (Antigravity `agy` and Antigravity-backed
   T3 Code threads) do not run Claude Code hooks and instead rely on
-  `hooks/antigravity_guard.py` (the `git_guard` rules, which `bin/install`
+  `hooks/antigravity_guard.py` (the `git_guard` and `docker_data` rules, which `bin/install`
   registers in Antigravity's own `hooks.json` files), isolated worktrees and
   repository Git hooks (such as `lanefather` / `package-kit`
   `reference-transaction`).

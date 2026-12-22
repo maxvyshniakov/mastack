@@ -51,7 +51,9 @@ Never without the user's yes:
 - anything another session or agent may own: a worktree with a running process,
   a branch you did not create, a process you did not start;
 - machine-wide locks and leases (for example `slotfather` leases) held by someone
-  else, even if they look stale; the tool reaps dead holders itself.
+  else, even if they look stale; the tool reaps dead holders itself;
+- a database, volume or user data: dump it before you ask, and list every erasure
+  in the final message.
 
 Always ask about plain folders and clones next to the repository. Remove
 worktrees with `git worktree remove`, never `rm -rf`. If git unregisters a

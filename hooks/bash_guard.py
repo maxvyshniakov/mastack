@@ -3,9 +3,8 @@
 
 One process instead of one per check saves the interpreter start of each. A check is imported only when the
 command holds the text it looks for, so `ls` pays for none of the parsers (neither `shell` nor a check's own). A deny
-from any check wins and names
-every check that denied; otherwise an ask (the lease guard's owner override) is passed on. A check that fails is
-logged to guard.log and skipped, so one broken check never blocks a command or silences the others.
+from any check wins and names every check that denied; otherwise an ask (an owner override of the lease or docker-data
+guard) is passed on. A check that fails is logged to guard.log and skipped, so one broken check never blocks a command or silences the others.
 
 The checks that only parse run first. The lease guard, which asks slotfather and ps about each pid, runs last and
 only when nothing is denied yet (a deny already wins). All of it shares a BUDGET shorter than the hook's timeout:
@@ -33,6 +32,7 @@ CHECKS = (
     ("git_guard", "git-guard", ("git",)),
     ("pgrep_self_match", "pgrep-self-match", ("pgrep", "pkill")),
     ("docker_desktop", "docker-desktop", ("docker", "Dock")),
+    ("docker_data", "docker-data", ("docker", "podman", "nerdctl")),
     ("simctl_boot", "simctl-boot", ("simctl",)),
     ("lease_guard", "lease-guard", ("kill",)),
 )
@@ -47,13 +47,13 @@ def triggered(command: str, needles: tuple[str, ...]) -> bool:
     return any(needle in command or needle.lower() in folded for needle in needles)
 
 
-def decide(data: dict, budget: float = BUDGET):
+def decide(data: dict, budget: float = BUDGET, checks=CHECKS):
     command = hook_io.command_of(data)
     if command is None:
         return None
     hook_io.set_budget(budget)
     denies, asks = [], []
-    for module, name, needles in CHECKS:
+    for module, name, needles in checks:
         if not triggered(command, needles) or (denies and module in ONLY_WITHOUT_DENY):
             continue
         if (hook_io.remaining() or 0) <= 0:

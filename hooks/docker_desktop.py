@@ -29,7 +29,7 @@ import sys
 
 import hook_io
 import shell
-from vocabulary import SIGNAL
+from vocabulary import DOCKER_OPTIONS_WITH_VALUE, SIGNAL
 
 # Docker Desktop's process names, and the command lines `pgrep -f` and `ps ax` see for them.
 NAMES = ("Docker", "Docker Desktop", "com.docker.backend", "com.docker.build", "com.docker.virtualization",
@@ -45,8 +45,6 @@ PGREP_VALUE = {"-F", "-G", "-g", "-P", "-t", "-U", "-u", "-s", "-J", "-d", "-M",
 KILLALL_VALUE = {"-u", "-t", "-c"}
 GREP_VALUE = {"-A", "-B", "-C", "-m", "-f", "--context", "--max-count", "--file", "--label", "--color",
               "--colour", "-d", "-D", "--include", "--exclude"}
-DOCKER_VALUE = {"--context", "-c", "--config", "-H", "--host", "-l", "--log-level", "--tlscacert", "--tlscert",
-                "--tlskey"}
 OPEN_VALUE = {"-a", "-b", "-u", "--env", "--stdin", "--stdout", "--stderr", "--arch", "-s"}
 
 QUIT = re.compile(r"\bquit\b", re.I)
@@ -189,7 +187,7 @@ def docker_desktop_stops(own) -> str | None:
         value = args[index].literal
         if value is None:
             return None
-        if value in DOCKER_VALUE:
+        if value in DOCKER_OPTIONS_WITH_VALUE:
             index += 2
             continue
         if not value.startswith("-"):

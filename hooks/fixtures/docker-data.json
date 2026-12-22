@@ -1,0 +1,421 @@
+{
+  "deny": [
+    {
+      "name": "the incident: a chain in a project folder",
+      "command": "docker compose -f compose.yml down -v && docker compose up -d && npm test",
+      "says": "every named volume"
+    },
+    {
+      "name": "long option",
+      "command": "docker compose down --volumes",
+      "says": "every named volume"
+    },
+    {
+      "name": "combined short flags",
+      "command": "docker compose down -vt 5",
+      "says": "every named volume"
+    },
+    {
+      "name": "option with a value before it",
+      "command": "docker compose down --rmi local -t 5 -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "option set to true",
+      "command": "docker compose down --volumes=true",
+      "says": "every named volume"
+    },
+    {
+      "name": "v1 program",
+      "command": "/usr/local/bin/docker-compose down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "global options",
+      "command": "docker --context desktop-linux compose --profile db --env-file .env down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "project not marked",
+      "command": "docker compose -p shop down -v",
+      "says": "`shop`"
+    },
+    {
+      "name": "a mark inside another word",
+      "command": "docker compose -p latest down -v",
+      "says": "`latest`"
+    },
+    {
+      "name": "the last -p counts",
+      "command": "docker compose -p tmp -p shop down -v",
+      "says": "`shop`"
+    },
+    {
+      "name": "empty project name",
+      "command": "docker compose -p '' down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "project in an unknown variable",
+      "command": "docker compose -p \"$TEST_PROJECT\" down -v",
+      "says": "`$TEST_PROJECT`"
+    },
+    {
+      "name": "project from a command that makes no id",
+      "command": "docker compose -p \"$(cat tmp/test)\" down -v",
+      "says": "does not mark as throwaway"
+    },
+    {
+      "name": "a file name is not a mark",
+      "command": "docker compose -f test.yml down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "a leading variable is not -p",
+      "command": "COMPOSE_PROJECT_NAME=tmp docker compose down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "compose rm -v",
+      "command": "docker compose rm -v",
+      "says": "anonymous volumes"
+    },
+    {
+      "name": "compose rm combined",
+      "command": "docker compose rm -fsv db",
+      "says": "anonymous volumes"
+    },
+    {
+      "name": "volume rm",
+      "command": "docker volume rm shop_pgdata",
+      "says": "`shop_pgdata`"
+    },
+    {
+      "name": "volume remove with force",
+      "command": "docker volume remove -f shop_pgdata",
+      "says": "`shop_pgdata`"
+    },
+    {
+      "name": "one of the volumes is real",
+      "command": "docker volume rm shop_test shop_pgdata",
+      "says": "`shop_pgdata`"
+    },
+    {
+      "name": "volumes in braces",
+      "command": "docker volume rm {tmp,shop}_pgdata",
+      "says": "does not mark as throwaway"
+    },
+    {
+      "name": "volumes from a list",
+      "command": "docker volume rm $(docker volume ls -q)",
+      "says": "does not mark as throwaway"
+    },
+    {
+      "name": "volumes through xargs",
+      "command": "docker volume ls -q | xargs docker volume rm",
+      "says": "does not mark as throwaway"
+    },
+    {
+      "name": "volumes from a variable, split",
+      "command": "V='shop_test shop_pgdata'; docker volume rm $V",
+      "says": "`shop_pgdata`"
+    },
+    {
+      "name": "a loop with one real volume",
+      "command": "for v in a_test shop_pgdata; do docker volume rm \"$v\"; done",
+      "says": "`shop_pgdata`"
+    },
+    {
+      "name": "volume prune",
+      "command": "docker volume prune -f",
+      "says": "unused volume"
+    },
+    {
+      "name": "volume prune of all",
+      "command": "docker volume prune -af",
+      "says": "unused volume"
+    },
+    {
+      "name": "system prune",
+      "command": "docker system prune -af --volumes",
+      "says": "unused volume"
+    },
+    {
+      "name": "subshell",
+      "command": "(cd deploy && docker compose down -v)",
+      "says": "every named volume"
+    },
+    {
+      "name": "command substitution",
+      "command": "echo \"$(docker compose down -v)\"",
+      "says": "every named volume"
+    },
+    {
+      "name": "sh -c",
+      "command": "sh -c 'cd app && docker compose down -v'",
+      "says": "every named volume"
+    },
+    {
+      "name": "nested shells",
+      "command": "bash -lc \"zsh -c 'docker compose down -v'\"",
+      "says": "every named volume"
+    },
+    {
+      "name": "eval",
+      "command": "eval 'docker compose down -v'",
+      "says": "every named volume"
+    },
+    {
+      "name": "env",
+      "command": "env FOO=1 docker compose down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "sudo",
+      "command": "sudo -u root docker volume rm shop_pgdata",
+      "says": "`shop_pgdata`"
+    },
+    {
+      "name": "timeout",
+      "command": "timeout 60 docker compose down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "under a lease tool",
+      "command": "slotfather run -n 2 --label docker -- docker compose down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "under a lease tool in a shell",
+      "command": "slotfather run -n 2 --label x -- sh -c 'docker compose down -v'",
+      "says": "every named volume"
+    },
+    {
+      "name": "trap",
+      "command": "trap 'docker compose down -v' EXIT; docker compose up -d",
+      "says": "every named volume"
+    },
+    {
+      "name": "options in a variable",
+      "command": "F=-v; docker compose down $F",
+      "says": "every named volume"
+    },
+    {
+      "name": "the program in a variable",
+      "command": "DC='docker compose -f compose.yml'; $DC down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "quoted words",
+      "command": "'docker' \"compose\" down \"-v\"",
+      "says": "every named volume"
+    },
+    {
+      "name": "line continuation",
+      "command": "docker compose \\\n  down \\\n  -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "in a condition",
+      "command": "if docker compose down -v; then docker compose up -d; fi",
+      "says": "every named volume"
+    },
+    {
+      "name": "in a function",
+      "command": "reset() { docker compose down -v; }; reset",
+      "says": "every named volume"
+    },
+    {
+      "name": "after a heredoc",
+      "command": "cat > note <<'EOF'\nhello\nEOF\ndocker compose down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "throwaway and real in one chain",
+      "command": "docker compose -p tmp down -v; docker compose down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "podman",
+      "command": "podman volume rm shop_pgdata",
+      "says": "`shop_pgdata`"
+    },
+    {
+      "name": "podman, all volumes",
+      "command": "podman volume rm --all",
+      "says": "unused volume"
+    },
+    {
+      "name": "podman-compose",
+      "command": "podman-compose down -v",
+      "says": "every named volume"
+    },
+    {
+      "name": "nerdctl",
+      "command": "nerdctl compose down -v",
+      "says": "every named volume"
+    }
+  ],
+  "allow": [
+    {
+      "name": "down keeps volumes",
+      "command": "docker compose down --remove-orphans"
+    },
+    {
+      "name": "down with a timeout",
+      "command": "docker compose down -t 5"
+    },
+    {
+      "name": "volumes set to false",
+      "command": "docker compose down --volumes=false"
+    },
+    {
+      "name": "dry run",
+      "command": "docker compose down -v --dry-run"
+    },
+    {
+      "name": "global dry run",
+      "command": "docker compose --dry-run down -v"
+    },
+    {
+      "name": "help",
+      "command": "docker compose down -v --help"
+    },
+    {
+      "name": "up and restart",
+      "command": "docker compose up -d --force-recreate && docker compose restart db"
+    },
+    {
+      "name": "compose rm without volumes",
+      "command": "docker compose rm -fs db"
+    },
+    {
+      "name": "run mounts a volume with -v",
+      "command": "docker run --rm -v shop_pgdata:/data alpine ls /data"
+    },
+    {
+      "name": "compose run with -v",
+      "command": "docker compose run -v ./x:/x app ls"
+    },
+    {
+      "name": "exec whose command has these words",
+      "command": "docker compose exec app tool down -v"
+    },
+    {
+      "name": "container rm removes only anonymous volumes",
+      "command": "docker rm -fv shop-db-1"
+    },
+    {
+      "name": "system prune keeps volumes",
+      "command": "docker system prune -af"
+    },
+    {
+      "name": "volume list and inspect",
+      "command": "docker volume ls -q; docker volume inspect shop_pgdata"
+    },
+    {
+      "name": "volume create",
+      "command": "docker volume create shop_pgdata"
+    },
+    {
+      "name": "throwaway project",
+      "command": "docker compose -p rehearsal-pg18 up -d && docker compose -p rehearsal-pg18 down -v"
+    },
+    {
+      "name": "throwaway, long option",
+      "command": "docker compose --project-name=shop_test down --volumes"
+    },
+    {
+      "name": "throwaway, joined short option",
+      "command": "docker compose -ptmp down -v"
+    },
+    {
+      "name": "throwaway, upper case and digits",
+      "command": "docker compose -p Scratch2 down -v"
+    },
+    {
+      "name": "throwaway name in a variable",
+      "command": "P=rehearsal-pg; docker compose -p \"$P\" up -d; docker compose -p \"$P\" down -v"
+    },
+    {
+      "name": "random id",
+      "command": "P=\"pg-$RANDOM\"; docker compose -p $P up -d; docker compose -p $P down -v"
+    },
+    {
+      "name": "process id",
+      "command": "docker compose -p \"pg$$\" down -v"
+    },
+    {
+      "name": "uuid",
+      "command": "P=pg-$(uuidgen | tr A-Z a-z); docker compose -p $P down -v"
+    },
+    {
+      "name": "volume made in the same command",
+      "command": "V=$(docker volume create); docker run --rm -v $V:/x alpine true; docker volume rm $V"
+    },
+    {
+      "name": "throwaway in a trap",
+      "command": "P=pg-$$; trap 'docker compose -p $P down -v' EXIT; docker compose -p $P up -d"
+    },
+    {
+      "name": "throwaway in sh -c",
+      "command": "sh -c 'docker compose -p tmp-pg down -v'"
+    },
+    {
+      "name": "throwaway volumes",
+      "command": "docker volume rm shop_test tmp_{a,b}"
+    },
+    {
+      "name": "a loop over throwaway volumes",
+      "command": "for v in a_test b_test; do docker volume rm $v; done"
+    },
+    {
+      "name": "compose rm of a throwaway project",
+      "command": "docker compose -p tmp rm -fsv"
+    },
+    {
+      "name": "echo",
+      "command": "echo 'docker compose down -v'"
+    },
+    {
+      "name": "echo without quotes",
+      "command": "echo docker compose down -v"
+    },
+    {
+      "name": "grep",
+      "command": "grep -rn 'docker compose down -v' ."
+    },
+    {
+      "name": "commit message",
+      "command": "git commit -m 'fix: never run docker compose down -v'"
+    },
+    {
+      "name": "commit message from a heredoc",
+      "command": "git commit -F - <<'EOF'\nfix: the guard\n\ndocker compose down -v erased it\nEOF"
+    },
+    {
+      "name": "a comment",
+      "command": "docker compose down # docker compose down -v erases"
+    },
+    {
+      "name": "a file written by a heredoc",
+      "command": "cat > notes.md <<EOF\ndocker volume rm shop_pgdata\nEOF"
+    },
+    {
+      "name": "a label",
+      "command": "slotfather run -n 2 --label 'docker compose down -v' -- npm test"
+    },
+    {
+      "name": "looking for the program",
+      "command": "command -v docker"
+    },
+    {
+      "name": "other program",
+      "command": "mydocker compose down -v"
+    },
+    {
+      "name": "unparseable",
+      "command": "docker compose down -v \"unterminated"
+    }
+  ]
+}

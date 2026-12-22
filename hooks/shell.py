@@ -1201,6 +1201,15 @@ def first_command(parsed: list) -> list[Word]:
     return []
 
 
+def override(parsed: list, variable: str) -> str:
+    """The reason in an assignment to `variable`, such as GIT_GUARD_OK, before the first command; "" without one."""
+    for word in unwrapped(first_command(parsed))[0]:
+        name, _, value = word.plain.partition("=")
+        if name == variable:
+            return value.strip()
+    return ""
+
+
 def only_command(text: str) -> list[Word] | None:
     """The words of `text` when it is one simple command, else None."""
     parsed = read(text)

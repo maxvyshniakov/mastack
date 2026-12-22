@@ -451,15 +451,6 @@ class Guard:
                       f"`git branch {' '.join(rest)}` would rename protected branch `{source}` to `{target}`.")
 
 
-def override(parsed) -> str:
-    """The reason in a GIT_GUARD_OK assignment before the first command."""
-    for word in shell.unwrapped(shell.first_command(parsed))[0]:
-        name, _, value = word.plain.partition("=")
-        if name == "GIT_GUARD_OK":
-            return value.strip()
-    return ""
-
-
 def check(data: dict):
     """The deny for the command, or None."""
     command = hook_io.command_of(data)
@@ -468,7 +459,7 @@ def check(data: dict):
     cwd = data.get("cwd")
     try:
         parsed = shell.read(command)
-        reason = override(parsed)
+        reason = shell.override(parsed, "GIT_GUARD_OK")
         if reason:
             hook_io.log("guard.log", f"git-guard override reason={reason!r} cwd={cwd} command={command!r}")
             return None

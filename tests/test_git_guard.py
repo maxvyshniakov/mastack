@@ -150,6 +150,7 @@ class GitGuardTests(HookCase):
         self.env["MASTACK_SPAWNFATHER"] = str(tool)
         for script, command in (("git_guard.py", "git stash 'x"), ("pgrep_self_match.py", "pkill -f 'x"),
                                 ("lease_guard.py", "kill 1 'x"), ("docker_desktop.py", "docker ps 'x"),
+                                ("docker_data.py", "docker ps 'x"),
                                 ("simctl_boot.py", "xcrun simctl boot 'x")):
             with self.subTest(script):
                 self.assertIsNone(self.bash(script, command, "{home}/app"))

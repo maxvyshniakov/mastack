@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import test_docker_data  # noqa: E402
 import test_docker_desktop  # noqa: E402
 import test_git_guard  # noqa: E402
 import test_pgrep_self_match  # noqa: E402
@@ -31,6 +32,9 @@ class BashGuardTests(HookCase):
                  lambda t, c: t.decide(c["command"], "bash_guard.py")),
                 (test_docker_desktop.DockerDesktopTests, test_docker_desktop.DockerDesktopTests.cases,
                  test_docker_desktop.DockerDesktopTests.expect, ("docker-desktop denied",),
+                 lambda t, c: t.decide(c["command"], "bash_guard.py")),
+                (test_docker_data.DockerDataTests, test_docker_data.DockerDataTests.cases,
+                 test_docker_data.DockerDataTests.expect, ("docker-data denied",),
                  lambda t, c: t.decide(c["command"], "bash_guard.py")),
                 (test_simctl_boot.SimctlBootTests, test_simctl_boot.SimctlBootTests.cases,
                  test_simctl_boot.SimctlBootTests.expect, ("simctl-boot denied",),
@@ -58,7 +62,7 @@ class BashGuardTests(HookCase):
         probe = ("import json, sys; sys.path.insert(0, sys.argv[1]); import bash_guard; "
                  "bash_guard.decide({'tool_input': {'command': sys.argv[2]}}); "
                  "print(json.dumps(sorted(m for m in sys.modules if m == 'shell' or m.endswith(('_guard', "
-                 "'_match', '_desktop', '_boot')))))")
+                 "'_match', '_desktop', '_data', '_boot')))))")
         loaded = lambda command: json.loads(subprocess.run([sys.executable, "-c", probe, str(HOOKS), command],
                                                            capture_output=True, text=True, env=self.env).stdout)
         self.assertEqual(loaded("ls -la"), ["bash_guard"])
