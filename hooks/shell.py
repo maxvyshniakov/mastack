@@ -841,7 +841,7 @@ class World(NamedTuple):
 class Place(NamedTuple):
     """Where a command stands in the command line."""
     depth: int = 0
-    followed: bool = False      # another command runs after it: next in its list or around it, or the loop's next turn
+    followed: bool = False      # another command runs after it: next in its list or around it
     into: tuple | None = None   # the command that reads its output through a pipe
     condition: bool = False     # in the condition of an if, while or until
     loop: bool = False          # in a loop's condition or body
@@ -964,7 +964,7 @@ class Walker:
         header = command[3] if len(command) > 3 else []
         yield from self.substitutions(header, place)
         before = self.worlds
-        inside = place._replace(loop=True, followed=True, into=None)
+        inside = place._replace(loop=True, into=None)
         name = header[1].plain if len(header) > 1 and IDENTIFIER.match(header[1].plain) else None
         values = header[2:]
         listed = [word.plain for word in values]
@@ -973,7 +973,7 @@ class Walker:
             self.worlds = [world.assign(name, world.trace(value)) for value in values for world in before][:WORLDS]
         elif name:
             self.worlds = [world.assign(name, None) for world in before]
-        yield from self.walk(command[1], inside._replace(condition=True))
+        yield from self.walk(command[1], inside._replace(condition=True, followed=True))
         yield from self.walk(command[2], inside)
         if name:  # the last turn is what the rest of the command sees
             last = {world.trace(values[-1]) for world in before} if values else set()

@@ -134,7 +134,7 @@ class ShellWalkerTests(unittest.TestCase):
             "x": set(), "y; x": set(), "x; y": {"followed"}, "x || y": {"followed"},
             "if x; then y; fi": {"followed", "condition"}, "if y; then x; fi": set(),
             "if y; then x; fi; z": {"followed"}, "(x)": set(), "{ x; }": set(),
-            "while x; do y; done": {"followed", "condition", "loop"}, "for a in b; do x; done": {"followed", "loop"},
+            "while x; do y; done": {"followed", "condition", "loop"}, "for a in b; do x; done": {"loop"},
             "y $(x); z": set(), "until bash -c x; do y; done": {"condition", "loop"},
         }.items():
             with self.subTest(command):

@@ -166,7 +166,8 @@
     {"name": "a branch name resolved into a variable", "cwd": "{home}/app", "command": "b=$(git rev-parse --abbrev-ref HEAD); git push origin $b:main", "rules": ["push-by-name"]},
     {"name": "an unknown source in a variable", "cwd": "{home}/app", "command": "git push origin $b:refs/heads/main", "rules": ["push-by-name"]},
     {"name": "masked in an assignment whose status decides", "cwd": "{home}/app", "command": "out=$(git merge --ff-only x 2>&1 | tail -1) && git push origin 0123456789:refs/heads/main", "rules": ["pipe-mask"]},
-    {"name": "masked in an assignment before the next step", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "out=$(git merge x | tail -1); echo $out", "rules": ["pipe-mask"]}
+    {"name": "masked in an assignment before the next step", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "out=$(git merge x | tail -1); echo $out", "rules": ["pipe-mask"]},
+    {"name": "a dependent step after it in the loop's body", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "for r in a b c; do git -C $r pull 2>&1 | tail -1; git -C $r push origin x; done", "rules": ["pipe-mask"]}
   ],
   "allow": [
     {"name": "audit neighbour: pipefail and a SHA refspec", "cwd": "{home}/app", "command": "set -o pipefail; git merge --ff-only d52ab67d | tail -1 && git push origin d52ab67d:refs/heads/main"},
@@ -239,6 +240,7 @@
     {"name": "a commit of another checkout resolved into a variable", "cwd": "{home}/app", "command": "SHA=$(git -C ~/kit rev-parse --verify -q main 2>/dev/null) && git push origin ${SHA}:refs/heads/main"},
     {"name": "masked in an assignment nothing follows", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "git fetch; out=$(git merge x | tail -1)"},
     {"name": "masked in an argument, whose status the command replaces", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "echo \"$(git merge x | tail -1)\" && git log -1"},
-    {"name": "listing in an assignment", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "out=$(git worktree list | tail -1) && echo $out"}
+    {"name": "listing in an assignment", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "out=$(git worktree list | tail -1) && echo $out"},
+    {"name": "the last step of each loop turn", "cwd": "{home}/app/.claude/worktrees/lane-a", "command": "for r in a b c; do git -C $r pull 2>&1 | tail -1; done"}
   ]
 }
