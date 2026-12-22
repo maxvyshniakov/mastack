@@ -906,8 +906,10 @@ class Walker:
                     if len(pipeline) > 1:  # each stage is a subshell
                         self.worlds = before
 
-    def nested(self, text: str, place: Place, script: bool = False) -> Iterator[Step]:
-        """The commands of a $(...) or a script: a shell of its own, whose exit status is judged by itself."""
+    def nested(self, text: str, place: Place, script: bool = False,
+               decides: bool = False) -> Iterator[Step]:
+        """The commands of a $(...) or a script: a shell of its own, whose exit status is judged by itself, unless it
+        `decides` that of the command it is in."""
         try:
             parsed = read(text)
         except Unreadable:
@@ -917,14 +919,17 @@ class Walker:
         before = self.worlds
         if script:  # a new shell, unlike the subshell of a $(...), starts with its own options
             self.worlds = [world._replace(pipefail=False) for world in before]
-        yield from self.walk(parsed, place._replace(depth=place.depth + 1, followed=False, into=None))
+        yield from self.walk(parsed, place._replace(depth=place.depth + 1, followed=decides and place.followed,
+                                                    into=None))
         self.worlds = before
 
-    def substitutions(self, words: list[Word], place: Place) -> Iterator[Step]:
+    def substitutions(self, words: list[Word], place: Place, assigning: bool = False) -> Iterator[Step]:
+        """The commands in the substitutions of `words`; the last one's status is that of a command that only
+        assigns."""
         if place.depth < self.max_depth:
-            for word in words:
-                for sub in word.subs:
-                    yield from self.nested(sub, place)
+            subs = [sub for word in words for sub in word.subs]
+            for at, sub in enumerate(subs, 1):
+                yield from self.nested(sub, place, decides=assigning and at == len(subs))
 
     def command(self, command: tuple, place: Place, pipeline: list, at: int) -> Iterator[Step]:
         kind = command[0]
@@ -977,8 +982,8 @@ class Walker:
             self.worlds = distinct([*before, *self.worlds])
 
     def simple(self, words: list[Word], place: Place, pipeline: list, at: int) -> Iterator[Step]:
-        yield from self.substitutions(words, place)
         assignments, wrappers, own = unwrapped(words)
+        yield from self.substitutions(words, place, assigning=not own and not wrappers)
         if not own:
             if not wrappers:
                 self.assign(assignments)
