@@ -14,6 +14,7 @@ import os
 import re
 from typing import NamedTuple
 
+import hook_io
 from vocabulary import SHELLS, WRAPPERS
 
 # A heredoc operator and its delimiter: <<EOF, <<-'END-X', <<\EOF; the caller rules out the here-string <<<.
@@ -886,10 +887,10 @@ def leaves(body: list) -> bool:
 
 class Walker:
     def __init__(self, worlds: list[World], recurse_shells: bool, recurse_eval: bool, max_depth: int,
-                 skipped: list[str] | None):
+                 check: str | None):
         self.worlds = worlds
         self.recurse_shells, self.recurse_eval, self.max_depth = recurse_shells, recurse_eval, max_depth
-        self.skipped = skipped
+        self.check = check
 
     def walk(self, lst: list, place: Place) -> Iterator[Step]:
         for at, (and_or, _) in enumerate(lst):
@@ -908,8 +909,8 @@ class Walker:
         try:
             parsed = read(text)
         except Unreadable:
-            if self.skipped is not None:
-                self.skipped.append(text)
+            if self.check:
+                hook_io.log_unreadable(self.check, text)
             return
         before = self.worlds
         if script:  # a new shell, unlike the subshell of a $(...), starts with its own options
@@ -1037,13 +1038,13 @@ def walk(
     recurse_shells: bool = True,
     recurse_eval: bool = False,
     max_depth: int = 8,
-    skipped: list[str] | None = None,
+    check: str | None = None,
 ) -> Iterator[Step]:
     """Every simple command of `command` (its text, or what `read` made of it) run in `directory`, in the order the
     shell reaches them and each once, up to `max_depth` nested layers: in compound commands, $(...), `sh|bash|zsh -c`
     scripts (`recurse_shells`) and `eval` (`recurse_eval`). Raises Unreadable when the command cannot be read; nested
-    text that cannot be read is left out and added to `skipped`."""
-    walker = Walker([World(directory, {})], recurse_shells, recurse_eval, max_depth, skipped)
+    text that cannot be read is left out, and logged under the name `check`."""
+    walker = Walker([World(directory, {})], recurse_shells, recurse_eval, max_depth, check)
     yield from walker.walk(read(command) if isinstance(command, str) else command, Place())
 
 

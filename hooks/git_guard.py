@@ -457,16 +457,13 @@ def check(data: dict):
             hook_io.log("guard.log", f"git-guard override reason={reason!r} cwd={cwd} command={command!r}")
             return None
         guard = Guard(command)
-        skipped: list[str] = []
         for step in shell.walk(parsed, os.path.realpath(cwd) if isinstance(cwd, str) and cwd else None,
-                               skipped=skipped):
+                               check="git-guard"):
             guard.check(step)
         guard.finish()
     except (shell.Unreadable, RecursionError):
         hook_io.log_unreadable("git-guard", command)
         return None
-    for text in skipped:
-        hook_io.log_unreadable("git-guard", text)
     found = [text for _, text in guard.violations]
     if found:
         return hook_io.deny("git-guard denied this command.\n" + "\n".join(f"- {text}" for text in found))

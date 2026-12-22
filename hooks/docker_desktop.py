@@ -237,7 +237,7 @@ def opens_in_front(own) -> bool:
 
 def findings(shell, command: str):
     darwin = hook_io.target_platform() == "darwin"
-    for raw_stages in shell.walk_pipelines(command):
+    for raw_stages in shell.walk_pipelines(command, check="docker-desktop"):
         stages = [own for _, own in raw_stages]
         for at, own in enumerate(stages):
             name = name_of(own)
@@ -270,7 +270,8 @@ def check(data: dict):
         return None
     try:
         found = list(dict.fromkeys(findings(shell, command)))
-    except (shell.Unreadable, ValueError, IndexError, StopIteration, RecursionError):
+    except (shell.Unreadable, RecursionError):
+        hook_io.log_unreadable("docker-desktop", command)
         return None
     if not found:
         return None

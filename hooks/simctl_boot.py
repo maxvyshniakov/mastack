@@ -128,7 +128,7 @@ def own_parts(words):
 
 
 def simple_commands(command: str):
-    for _, own in shell.walk_commands(command):
+    for _, own in shell.walk_commands(command, check="simctl-boot"):
         yield own
 
 
@@ -166,7 +166,8 @@ def check(data: dict):
     tool, _ = resolved
     try:
         found = list(findings(command))
-    except (shell.Unreadable, ValueError, IndexError, StopIteration, RecursionError):
+    except (shell.Unreadable, RecursionError):
+        hook_io.log_unreadable("simctl-boot", command)
         return None
     if not found:
         return None
