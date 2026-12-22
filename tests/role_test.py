@@ -512,6 +512,42 @@ class RolePinTests(RoleCase):
         self.assertEqual(self.role("--unpin-all").returncode, 0)
         self.assertEqual(json.loads(self.role("--pins", "--json").stdout)["pins"], [])
 
+    def both(self, *commands: tuple[str, ...]) -> None:
+        """Run `bin/role` once per command, all at the same time."""
+        running = [subprocess.Popen([sys.executable, str(ROLE), *args], env=self.env, text=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE) for args in commands]
+        for child in running:
+            out, err = child.communicate(timeout=60)
+            self.assertEqual(child.returncode, 0, out + err)
+
+    def test_two_writers_at_once_lose_no_pin(self):
+        for number in range(25):
+            self.both(("--pin", "implement", "opus", "high"), ("--pin", "review", "fable", "medium"))
+            pins = json.loads((self.config_dir / "role-pins.json").read_text())["pins"]
+            self.assertEqual(set(pins), {"implement", "review"}, f"round {number}")
+            self.both(("--unpin", "implement"), ("--unpin", "review"))
+            self.assertEqual(json.loads((self.config_dir / "role-pins.json").read_text())["pins"], {}, f"round {number}")
+        self.assertEqual({p.name for p in self.config_dir.iterdir()}, {"role-pins.json", "role-pins.json.lock"},
+                         "no temporary file is left")
+
+    def test_two_writers_at_once_lose_no_cooldown(self):
+        health = self.tmp / "state" / "provider-health.json"
+        for number in range(25):
+            self.both(("--cooldown", "anthropic", "2h"), ("--cooldown", "google", "2h"))
+            self.assertEqual(set(json.loads(health.read_text())["cooldowns"]), {"anthropic", "google"}, f"round {number}")
+            health.unlink()
+
+    def test_a_lock_left_by_a_dead_process_does_not_block(self):
+        lock = self.config_dir / "role-pins.json.lock"
+        holder = subprocess.Popen([sys.executable, "-c", "import fcntl, sys, time; f = open(sys.argv[1], 'w'); "
+                                   "fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True); time.sleep(300)",
+                                   str(lock)], stdout=subprocess.PIPE, text=True)
+        self.assertEqual(holder.stdout.readline(), "held\n")
+        holder.kill()
+        holder.communicate()
+        self.assertTrue(lock.exists())
+        self.assertEqual(self.role("--pin", "implement", "opus").returncode, 0)
+
     def test_forbid_models_blocks_a_pin_unless_forced(self):
         path = self.table(
             'schema = 1\n'

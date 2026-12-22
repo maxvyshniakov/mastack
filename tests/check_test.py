@@ -19,6 +19,35 @@ class CheckTests(unittest.TestCase):
             with self.subTest(with_index=with_index):
                 self.check_hook_context(with_index)
 
+    def test_each_test_has_its_own_home_and_fails_when_it_writes_to_the_default_state(self):
+        """The runner gives each test an empty home, so one that forgets to isolate its state is caught there and
+        other sessions writing to the real state directory are not."""
+        with tempfile.TemporaryDirectory(prefix="mastack-check-") as temporary:
+            root = Path(temporary) / "repo"
+            for directory in ("bin", "tests", "hooks"):
+                (root / directory).mkdir(parents=True)
+            shutil.copyfile(ROOT / "bin/check", root / "bin/check")
+            shutil.copyfile(ROOT / "hooks/hook_io.py", root / "hooks/hook_io.py")
+            (root / "patterns").write_text("")
+            log = "import sys; sys.path.insert(0, 'hooks'); import hook_io; "
+            (root / "tests/leaks_test.py").write_text(log + "hook_io.log('guard.log', 'a leak')\n")
+            (root / "tests/isolated_test.py").write_text(
+                "import os, tempfile\nos.environ['MASTACK_HOOK_STATE'] = tempfile.mkdtemp()\n"
+                + log + "hook_io.log('guard.log', 'kept to itself')\n")
+            real = Path(temporary) / "real-home"
+            real.mkdir()
+            env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "MASTACK_"))}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null", HOME=str(real),
+                       XDG_STATE_HOME=str(real / "xdg-state"))
+            for args in (("init", "-q"), ("add", ".")):
+                subprocess.run(["git", "-C", str(root), *args], env=env, check=True)
+            result = subprocess.run([sys.executable, str(root / "bin/check"), "--patterns", str(root / "patterns")],
+                                    cwd=root, env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+            self.assertIn("tests failed: tests/leaks_test.py\n", result.stderr, "only the one that leaks")
+            self.assertIn(".local/state/mastack/guard.log", result.stdout)
+            self.assertEqual([], list(real.iterdir()), "the real home is untouched")
+
     def check_hook_context(self, with_index):
         with tempfile.TemporaryDirectory(prefix="mastack-check-") as temporary:
             root = Path(temporary)

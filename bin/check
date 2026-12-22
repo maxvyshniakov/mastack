@@ -18,7 +18,9 @@ closing or reference keyword (`Closes #N`, `(Fixes #N)`) in a commit message
 Without --history it also scans the messages of commits not yet on origin/main.
 
 Without --history it then runs the tests: tracked files named `*_test.sh`,
-`*_test.py` or `test_*.py`. Exit status 1 when anything is found or a test fails.
+`*_test.py` or `test_*.py`, each with an empty home directory of its own. A test
+that writes to the default state or settings directory in it fails. Exit status 1
+when anything is found or a test fails.
 """
 
 import argparse
@@ -27,6 +29,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -112,19 +115,30 @@ def run_tests():
     # Git exports repository bindings into hooks. Fixture Git commands must
     # initialize their own repositories, not mutate the pushed checkout.
     local_names = set(git("rev-parse", "--local-env-vars").decode().splitlines())
-    test_env = {key: value for key, value in os.environ.items() if key not in local_names}
+    # Without these, a test that sets no state directory of its own writes under its HOME, where run_one sees it.
+    state_names = {"MASTACK_CONFIG", "MASTACK_HOOK_STATE", "MASTACK_ROLE_PINS", "XDG_CONFIG_HOME", "XDG_STATE_HOME"}
+    test_env = {key: value for key, value in os.environ.items() if key not in local_names | state_names}
+    test_env.setdefault("REPO_KIT_DIR", str(Path.home() / "repo-kit"))  # a sibling checkout one test only reads
     paths = sorted(
         path for path in git("ls-files", "-z", "*_test.sh", "*_test.py", "test_*.py", "*/test_*.py").decode().split("\0")
         if path)
 
     def run_one(path):
         command = ["bash", path] if path.endswith(".sh") else [sys.executable, path]
-        try:
-            proc = subprocess.run(command, cwd=ROOT, env=test_env, capture_output=True, text=True, timeout=60)
+        with tempfile.TemporaryDirectory(prefix="mastack-check-home-", ignore_cleanup_errors=True) as home:
+            try:
+                proc = subprocess.run(command, cwd=ROOT, env={**test_env, "HOME": home}, capture_output=True, text=True,
+                                      timeout=60)
+            except subprocess.TimeoutExpired as error:
+                out = "".join(part.decode("utf-8", "replace") if isinstance(part, bytes) else part or ""
+                              for part in (error.stdout, error.stderr))
+                return path, 124, f"{out}check: {path} timed out after 60s\n"
+            leaks = sorted(str(file.relative_to(home)) for directory in (".local/state", ".config/mastack")
+                           for file in Path(home, directory).rglob("*") if file.is_file())
+            if leaks:
+                return path, proc.returncode or 1, (f"{proc.stdout}{proc.stderr}check: {path} wrote to the default state "
+                                                    f"or settings directory: {', '.join(leaks)}\n")
             return path, proc.returncode, proc.stdout + proc.stderr
-        except subprocess.TimeoutExpired as error:
-            out = (error.stdout or "") + (error.stderr or "")
-            return path, 124, f"{out}check: {path} timed out after 60s\n"
 
     workers = min(len(paths), 8, max(1, os.cpu_count() or 4)) if paths else 1
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:

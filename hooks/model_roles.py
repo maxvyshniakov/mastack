@@ -193,8 +193,10 @@ def pins_path() -> Path:
 
 def load_pins(path: Path | None = None) -> dict[str, dict]:
     """Read local machine role pins (outside git, never touched by `mastack` updates)."""
-    target = path or pins_path()
-    data = hook_io.read_json(str(target))
+    return _pins_in(hook_io.read_json(str(path or pins_path())))
+
+
+def _pins_in(data: dict) -> dict[str, dict]:
     raw_pins = data.get("pins") if isinstance(data.get("pins"), dict) else {}
     found: dict[str, dict] = {}
     for role, entry in raw_pins.items():
@@ -214,14 +216,6 @@ def load_pins(path: Path | None = None) -> dict[str, dict]:
             pin_entry["forced"] = True
         found[role.strip()] = pin_entry
     return found
-
-
-def _write_pins(pins: dict[str, dict], path: Path | None = None) -> None:
-    target = path or pins_path()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"v": 1, "pins": pins}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, target)
 
 
 def _default_pin_effort(entry: dict, model_name: str) -> str:
@@ -263,28 +257,25 @@ def set_pin(role: str, model: str, effort: str | None = None, *, table: dict,
     else:
         cleaned_effort = _default_pin_effort(entry, model)
     set_at = today or date.today().isoformat()
-    pins = load_pins(path)
     record: dict = {"model": model, "effort": cleaned_effort, "set_at": set_at}
     if force:
         record["forced"] = True
-    pins[role] = record
-    _write_pins(pins, path)
+    hook_io.update_json(path or pins_path(), lambda data: {"v": 1, "pins": {**_pins_in(data), role: record}})
     return record
 
 
 def clear_pin(role: str | None = None, *, path: Path | None = None) -> list[str]:
     """Remove one pinned role (or all pins when `role is None`). Returns removed role names."""
-    pins = load_pins(path)
-    if role is None:
-        removed = sorted(pins)
-        if removed:
-            _write_pins({}, path)
-        return removed
-    if role in pins:
-        pins.pop(role)
-        _write_pins(pins, path)
-        return [role]
-    return []
+    removed: list[str] = []
+
+    def drop(data: dict) -> dict | None:
+        pins = _pins_in(data)
+        removed.extend(name for name in sorted(pins) if role is None or name == role)
+        kept = {name: pin for name, pin in pins.items() if name not in removed}
+        return {"v": 1, "pins": kept} if removed else None
+
+    hook_io.update_json(path or pins_path(), drop)
+    return removed
 
 
 def pin_age_days(set_at: str, today: date | None = None) -> int | None:
@@ -384,19 +375,16 @@ def set_cooldown(family: str, duration: str, now: float | None = None, table: di
         if family not in known:
             raise ValueError(f"unknown family {family!r} (known: {', '.join(sorted(k for k in known if k))})")
     seconds = parse_duration(duration)
-    path = hook_io.state_dir() / HEALTH_FILE
-    data = hook_io.read_json(str(path))
-    cooldowns = dict(data.get("cooldowns") if isinstance(data.get("cooldowns"), dict) else {})
-    if seconds <= 0:
+    until = now + seconds if seconds > 0 else None
+
+    def change(data: dict) -> dict:
+        cooldowns = dict(data.get("cooldowns") if isinstance(data.get("cooldowns"), dict) else {})
         cooldowns.pop(family, None)
-        until = None
-    else:
-        until = now + seconds
-        cooldowns[family] = until
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"cooldowns": cooldowns}, indent=2) + "\n")
-    os.replace(tmp, path)
+        if until is not None:
+            cooldowns[family] = until
+        return {"cooldowns": cooldowns}
+
+    hook_io.update_json(hook_io.state_dir() / HEALTH_FILE, change)
     return until
 
 
@@ -416,8 +404,10 @@ def resolve(table: dict, role: str,
             family: str | None = None, exclude_families: set[str] | list[str] | tuple[str, ...] | None = None,
             harness: str = "auto", *, ignore_pins: bool = False,
             exclude_models: set[str] | list[str] | tuple[str, ...] | None = None,
-            against: str | None = None):
+            against: str | None = None, cli: str | None = None):
     """(the winning Choice or None, [{model, reason}] for each choice skipped before it, {}).
+
+    `cli` limits the choice to models that run in that CLI (hooks/agent_role.py: an Agent launch takes only Claude).
 
     When `against` names a model (short name or id, e.g. the implementer for a blind review),
     excludes that model and prefers a different vendor family first, falling back to another
@@ -432,7 +422,7 @@ def resolve(table: dict, role: str,
             cross_choice, _, _ = resolve(
                 table, role,
                 family=None, exclude_families=excluded | {against_family}, harness=harness,
-                ignore_pins=ignore_pins, exclude_models=excluded_models,
+                ignore_pins=ignore_pins, exclude_models=excluded_models, cli=cli,
             )
             if cross_choice is not None:
                 return cross_choice, [], {}
@@ -466,6 +456,8 @@ def resolve(table: dict, role: str,
                 elif raw_model["family"] in cooldowns:
                     mins = max(1, int((cooldowns[raw_model["family"]] - time.time()) / 60))
                     pin_reason = f"family {raw_model['family']} in cooldown (~{mins}m left)"
+                elif cli is not None and raw_model["cli"] != cli:
+                    pin_reason = f"runs in {raw_model['cli']}, requested {cli}"
                 elif harness in ("claude", "codex") and raw_model["cli"] == "antigravity":
                     pin_reason = f"requires delegate_task (unavailable in {harness} harness)"
                 if pin_reason:
@@ -505,6 +497,8 @@ def resolve(table: dict, role: str,
         elif model["family"] in cooldowns:
             mins = max(1, int((cooldowns[model["family"]] - time.time()) / 60))
             reason = f"family {model['family']} in cooldown (~{mins}m left)"
+        elif cli is not None and model["cli"] != cli:
+            reason = f"runs in {model['cli']}, requested {cli}"
         elif harness in ("claude", "codex") and model["cli"] == "antigravity":
             reason = f"requires delegate_task (unavailable in {harness} harness)"
         if reason:
