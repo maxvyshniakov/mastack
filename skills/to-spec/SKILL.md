@@ -46,7 +46,12 @@ not. Write the contract instead:
   not lists of places;
 - expected result for every outcome, failures included;
 - independently checkable acceptance criteria;
-- interfaces and behavior, not steps in files.
+- interfaces and behavior, not steps in files;
+- for multi-actor protocols, handover races, or token/lease lifecycles, turn
+  minimal counterexamples (from real-code BFS or a scratch `tla-ts` check per
+  [architecture](../architecture/SKILL.md#protocol-checks-multi-actor--liveness))
+  into named regression or `constructed` oracle acceptance cases without
+  committing throwaway models or model-checker dependencies.
 
 When review findings cluster in one mechanism, revise the contract or design
 instead of patching the third instance. Keep the spec in sync mid-build.

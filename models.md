@@ -14,10 +14,10 @@ process.
 
 | Role | First choice | Fallbacks | Why |
 |---|---|---|---|
-| implement | Neon, medium | Opus, medium | Structural, architectural, UI, and regular code against a spec or ticket contract. |
-| review | Neon, high | Fable, high | Independent blind review of finished work. |
-| ui-review | Fable, medium | Opus, high | Visual, product, and design-system UI critique of assembled screens across themes, widths, and interactive states before promotion. |
-| specify | Fable, high | Neon, high | Specs, interface design, critiques, audits, and mid-flight Advisor calls. |
+| implement | Opus, medium | Neon, medium | Structural, architectural, UI, and regular code against a spec or ticket contract. |
+| review | Opus, high | Fable, high; Neon, high | Independent blind review of finished work. |
+| ui-review | Opus, high | Fable, high | Visual, product, and design-system UI critique of assembled screens across themes, widths, and interactive states before promotion. |
+| specify | Opus, high | Fable, high; Neon, high | Specs, interface design, critiques, audits, and mid-flight Advisor calls. |
 | research | Opus, medium | Carbon, medium | Analytical read-only investigation: primary-source research, root-cause tracing, hypothesis verification against source code, and classification. |
 | scout | Hydrogen, medium | Sonnet, medium | Mechanical read-only search: repository mapping, call-site discovery, log/issue counts, doc verification, and pointer-only manifests. |
 
@@ -27,7 +27,7 @@ process.
   `[roles.*.choices]` must belong to `active_families`; placing an inactive
   family in a role raises `TableError` at load time.
 - **Review picks from its own list, not by vendor family.** `review` takes
-  `neon`, then `fable`, both at `high`. A role may still declare
+  `opus`, then `fable`, then `neon`, all at `high`. A role may still declare
   `forbid_models` to keep models out of its choices and pins (checked at table
   load time; `--force` overrides it for a pin); no role in the table declares
   it now.
@@ -56,8 +56,7 @@ process.
   Give every delegated task the role's model explicitly.
 - **Effort is part of the choice.** Each provider names its reasoning option
   differently (`effort` for Claude, `thought_level` for Antigravity / Google).
-  Judgment roles (`review`, `specify`) run at `high`; `ui-review` starts on
-  `fable` at `medium` and falls back to `opus` at `high`.
+  Judgment roles (`review`, `specify`, `ui-review`) run at `high`.
 - **Cache windows and context budgets live in `[providers.<family>]`.** Skills
   and coordinators read `cache_ttl_minutes`, `subagent_cache_ttl_minutes`,
   `warm_idle_minutes`, `warm_context_tokens`, `reset_context_tokens`, and
@@ -118,11 +117,12 @@ choice was skipped:
 
 ```
 $ bin/role review
-review: neon (gemini-4-neon, google), effort high
-  delegate_task: target.model="gemini-4-neon", target.options.thought_level="high"
+review: opus (claude-opus-5-6, anthropic), effort high
+  run: claude -p --model claude-opus-5-6 --effort high
+  review: claude -p --model claude-opus-5-6 --effort high
 ```
 
-With `--exclude-family google`, it falls back to `fable` (`high`). `bin/role scout`
+With `--exclude-family anthropic`, it falls back to `neon` (`high`). `bin/role scout`
 picks `hydrogen` (`medium`) with `sonnet` (`medium`) as fallback; `bin/role research`
 picks `opus` (`medium`) with `carbon` (`medium`) as fallback. Any role configured
 with `choices = []` is open and answers that the caller picks the model.
@@ -134,8 +134,9 @@ qualifying models):
 ```
 $ bin/role review --pair
 review (pair):
-  primary: neon (gemini-4-neon, google), effort high
-    delegate_task: target.model="gemini-4-neon", target.options.thought_level="high"
+  primary: opus (claude-opus-5-6, anthropic), effort high
+    run: claude -p --model claude-opus-5-6 --effort high
+    review: claude -p --model claude-opus-5-6 --effort high
   partner: fable (claude-fable-5-2, anthropic), effort high
     run: claude -p --model claude-fable-5-2 --effort high
     review: claude -p --model claude-fable-5-2 --effort high
