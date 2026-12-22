@@ -287,10 +287,9 @@ repository's own [docs/agents/](docs/agents/) is a small example.
 
 [models.toml](models.toml) maps six roles (`implement`, `review`, `ui-review`, `specify`,
 `research`, `scout`) to an ordered list of models with effort, and optional `forbid_models`
-guards: `implement` neon then opus, `review` neon then fable, `ui-review` fable
-then opus, `specify` fable then neon, `research` opus then carbon (analytical
-primary-source and code investigations), and `scout` hydrogen then sonnet
-(mechanical pointer-only search).
+guards; the current order is in that file. `research` is for analytical
+primary-source and code investigations, `scout` for mechanical pointer-only
+search.
 `bin/role <role>` evaluates local role pins, `active_families`, and temporary
 cooldowns (`--cooldown`) and prints the model, effort,
 and headless command (from `[cli.*]` or T3 Code `delegate_task`); skills that
