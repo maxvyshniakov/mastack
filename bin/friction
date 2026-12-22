@@ -88,8 +88,10 @@ def write_whole(path: Path, text: str) -> None:
 
 # ---- owner turns --------------------------------------------------------------------------------------------------
 
-# Prompts that T3 Code marks as sent by another agent, its tools or a schedule, and reports from delegated tasks.
-AGENT_MESSAGE = re.compile(r"\s*(?:\[T3 Code: [^\]]*\bnot (?:from )?the user\b|Delegated task node:delegated-task:)")
+# Prompts that T3 Code marks as sent by another agent, its tools or a schedule, reports from delegated tasks, and
+# the texts T3 Code sends by itself after a restart.
+AGENT_MESSAGE = re.compile(r"\s*(?:\[T3 Code: [^\]]*\bnot (?:from )?the user\b|Delegated task node:delegated-task:"
+                           r"|Continue where you left off\. Your last turn was cut short|Note: the T3 server restarted, )")
 
 
 def human_text(text: str) -> str | None:

@@ -649,6 +649,8 @@ class TurnsTests(FrictionCase):
                    ("2026-11-10T10:00:01Z", "app", "s1", "[T3 Code: scheduled task \"b\" sent this prompt, not the user typing in this chat.]\nGo"),
                    ("2026-11-10T10:00:02Z", "app", "s1", "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\nGo"),
                    ("2026-11-10T10:00:03Z", "app", "s1", "Delegated task node:delegated-task:x [completed]: Go"),
+                   ("2026-11-10T10:00:03Z", "app", "s1", "Continue where you left off. Your last turn was cut short, Go"),
+                   ("2026-11-10T10:00:03Z", "app", "s1", "Note: the T3 server restarted, and this background work was cancelled. Go"),
                    ("2026-11-10T10:00:04Z", "app", "s1", "Go: agents wrote \"not the user\" above"))
         result = self.found("--grep", "go")
         self.assertEqual(result["indexed"], 1)
