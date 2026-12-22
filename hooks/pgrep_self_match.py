@@ -34,7 +34,7 @@ SHELL = "/bin/zsh -c "
 def patterns(words) -> list[str]:
     """The literal patterns of a `pgrep -f` or `pkill -f`; [] when it matches names only, exactly or inverted."""
     args = words[1:]
-    if args and words[0].literal.rsplit("/", 1)[-1] == "pkill" and SIGNAL.fullmatch(args[0].literal or ""):
+    if args and shell.program_name(words) == "pkill" and SIGNAL.fullmatch(args[0].literal or ""):
         args = args[1:]
     full, found, index = False, [], 0
     while index < len(args):
