@@ -11,7 +11,9 @@
     {"name": "pkill -f signals its own shell", "command": "pkill -9 -f \"sleep 300\"", "patterns": ["sleep 300"]},
     {"name": "a regular expression that matches its own text", "command": "until ! pgrep -f 'lane.check 5'; do sleep 5; done", "patterns": ["lane.check 5"]},
     {"name": "wait loop in bash -c", "command": "bash -c 'until ! pgrep -f \"lane check X\"; do sleep 15; done'", "patterns": ["lane check X"]},
-    {"name": "pkill in a loop's list", "command": "for p in $(pkill -f 'lane check X'); do echo $p; done", "patterns": ["lane check X"]}
+    {"name": "pkill in a loop's list", "command": "for p in $(pkill -f 'lane check X'); do echo $p; done", "patterns": ["lane check X"]},
+    {"name": "program in a variable directory", "command": "$BIN/pkill -f 'sleep 300'; pkill -f 'other'", "patterns": ["sleep 300", "other"]},
+    {"name": "program in a variable directory in a loop", "command": "while ${DIR}/pgrep -f foo; do sleep 1; done", "patterns": ["foo"]}
   ],
   "allow": [
     {"name": "one character bracketed", "command": "until ! pgrep -f \"[l]ane check X\" >/dev/null; do sleep 15; done"},

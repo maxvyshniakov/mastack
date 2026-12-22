@@ -144,8 +144,13 @@ class GitGuardTests(HookCase):
 
     def test_a_command_or_script_that_cannot_be_read_passes_and_is_logged(self):
         log = self.tmp / "state" / "guard.log"
+        tool = self.tmp / "spawnfather"
+        tool.write_text("#!/bin/sh\n")
+        tool.chmod(0o755)
+        self.env["MASTACK_SPAWNFATHER"] = str(tool)
         for script, command in (("git_guard.py", "git stash 'x"), ("pgrep_self_match.py", "pkill -f 'x"),
-                                ("lease_guard.py", "kill 1 'x")):
+                                ("lease_guard.py", "kill 1 'x"), ("docker_desktop.py", "docker ps 'x"),
+                                ("simctl_boot.py", "xcrun simctl boot 'x")):
             with self.subTest(script):
                 self.assertIsNone(self.bash(script, command, "{home}/app"))
                 self.assertIn(f"unreadable, passed: {command!r}", log.read_text().splitlines()[-1])

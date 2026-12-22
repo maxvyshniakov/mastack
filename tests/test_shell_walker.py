@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import shutil
 import sys
+import tempfile
+import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "hooks"))
@@ -128,22 +133,22 @@ class ShellWalkerTests(unittest.TestCase):
 
     def test_a_step_knows_its_place(self):
         place = lambda command: self.steps(command)["x"].place
-        flags = ("followed", "condition", "loop", "branch", "subshell")
+        flags = ("followed", "condition", "loop")
         for command, expected in {
             "x": set(), "y; x": set(), "x; y": {"followed"}, "x || y": {"followed"},
-            "if x; then y; fi": {"followed", "condition"}, "if y; then x; fi": {"branch"},
-            "if y; then x; fi; z": {"branch", "followed"}, "(x)": {"subshell"}, "{ x; }": set(),
-            "while x; do y; done": {"followed", "condition", "loop"}, "for a in b; do x; done": {"followed", "loop"},
-            "y $(x); z": {"subshell"}, "until bash -c x; do y; done": {"condition", "loop", "subshell"},
+            "if x; then y; fi": {"followed", "condition"}, "if y; then x; fi": set(),
+            "if y; then x; fi; z": {"followed"}, "(x)": set(), "{ x; }": set(),
+            "while x; do y; done": {"followed", "condition", "loop"}, "for a in b; do x; done": {"loop"},
+            "y $(x); z": set(), "until bash -c x; do y; done": {"condition", "loop"},
         }.items():
             with self.subTest(command):
                 self.assertEqual({flag for flag in flags if getattr(place(command), flag)}, expected)
 
-    def test_a_step_knows_its_pipeline_wrappers_and_assignments(self):
+    def test_a_step_knows_its_pipeline_and_wrappers(self):
         step = self.steps("w a | A=1 env -u B C=2 nohup x | r b")["x"]
         text = lambda words: [w.plain for w in words]
-        self.assertEqual((text(step.writer), text(step.reader), step.wrappers, text(step.assignments)),
-                         (["w", "a"], ["r", "b"], ["env", "nohup"], ["A=1", "C=2"]))
+        self.assertEqual((text(step.writer), text(step.reader), step.wrappers),
+                         (["w", "a"], ["r", "b"], ["env", "nohup"]))
         self.assertEqual(text(self.steps("(y; x) | r")["x"].reader), ["r"])
         self.assertEqual(text(self.steps("(x; y) | r")["x"].reader), [])
 
@@ -156,11 +161,66 @@ class ShellWalkerTests(unittest.TestCase):
 
     def test_many_loop_values_stay_bounded(self):
         nested = "for a in {0}; do for b in {0}; do for c in {0}; do x; done; done; done".format(" ".join("abcdefghijkl"))
-        self.assertEqual(len(self.steps(nested)["x"].worlds), shell.WORLDS)
+        worlds = self.steps(nested)["x"].worlds
+        self.assertLessEqual(len(worlds), shell.WORLDS)
+        self.assertEqual({world.expand("$c") for world in worlds}, {"$c"})  # unknown, not some of its values
+
+    def test_past_the_cap_directories_stay_and_variables_that_differ_become_unknown(self):
+        branches = "; ".join(f"if y; then V{i}={i}; fi" for i in range(12))
+        command = f"A=a; {branches}; if y; then cd /b; fi; x"
+        state = tempfile.mkdtemp(prefix="mastack-hooks-")
+        self.addCleanup(shutil.rmtree, state)
+        with mock.patch.dict(os.environ, {"MASTACK_HOOK_STATE": state}):
+            worlds = [step for step in shell.walk(command, "/w", check="some-check")][-1].worlds
+        self.assertEqual({world.directory for world in worlds}, {"/b", "/w"})
+        self.assertEqual({world.expand("$A") for world in worlds}, {"a"})
+        logged = (pathlib.Path(state) / "guard.log").read_text().splitlines()
+        self.assertEqual(1, len(logged))
+        self.assertIn("some-check", logged[0])
+
+    def test_a_command_with_too_many_directories_is_not_read(self):
+        with self.assertRaises(shell.Unreadable):
+            list(shell.walk("; ".join(f"if y; then cd d{i}; fi" for i in range(12)), "/w"))
 
     def test_double_quotes_keep_backslashes_that_escape_nothing(self):
         word = shell.tokens(r'''"a\.b \$c \\ \"d"''')[0]
         self.assertEqual(word.literal, r'''a\.b $c \ "d''')
+
+    def test_many_dollars_read_in_linear_time(self):
+        def seconds(count):
+            started = time.perf_counter()
+            shell.tokens('"' + "$ " * count + '"')
+            return time.perf_counter() - started
+        small, large = (min(seconds(count) for _ in range(3)) for count in (20_000, 160_000))
+        self.assertLess(large, 24 * small)  # 8 times the text; quadratic is 64 times the time
+
+    def test_a_condition_that_fails_leaves_its_directory_behind(self):
+        for command, expected in {
+            "if cd /a; then y; fi; x": ["/a", "/w"],
+            "if cd /a; then y; else x; fi": ["/w"],
+            "if cd /a; then x; fi": ["/a"],
+            "if ! cd /a; then exit 1; fi; x": ["/a"],
+            "if ! cd /a; then x; fi": ["/w"],
+            "if y && cd /a; then exit; fi; x": ["/w"],
+            "if cd /a && y; then exit; fi; x": ["/a", "/w"],
+            "if cd /a || cd /b; then x; fi": ["/a", "/b"],
+            "if (cd /a); then x; fi": ["/w"],
+            "if { cd /a; }; then exit; fi; x": ["/w"],
+            "if cd /a; then exit; elif cd /b; then exit; fi; x": ["/w"],
+        }.items():
+            with self.subTest(command):
+                self.assertEqual(sorted(self.directories(command)), sorted(expected))
+
+    def test_a_parenthesis_groups_commands_or_a_glob(self):
+        for command, expected in {
+            "ls *(/) x": [["ls", "*(/)", "x"]], "ls (a|b)* x": [["ls", "(a|b)*", "x"]],
+            "f() { x; }": [["x"]], "f () { x; }": [["x"]], "function f () { x; }": [["x"]],
+            "if (x) then (y); fi": [["x"], ["y"]], "if(x) then y; fi": [["x"], ["y"]], "a && (x)": [["a"], ["x"]],
+            "case v in (a|b) x;; c(d|e)) y;; esac": [["x"], ["y"]],
+            "for f in (a|b)* c; do x; done": [["x"]],
+        }.items():
+            with self.subTest(command):
+                self.assertEqual(self.walked_programs(command), expected)
 
 
 class CrossHookShellCTests(HookCase):

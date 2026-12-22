@@ -211,12 +211,11 @@ def killall_targets(args) -> Targets | None:
 def kills(command: str | list) -> list[tuple[str, Targets]]:
     """Each kill in the command (text or parsed), as written, with what it signals; unresolvable ones are left out."""
     found = []
-    skipped: list[str] = []
-    for step in shell.walk(command, skipped=skipped):
+    for step in shell.walk(command, check="lease-guard"):
         words, stdin = step.own, None
         program = name(words[0])
         if program == "xargs":
-            words = shell.xargs_command(words)
+            words = step.argv
             if not words or name(words[0]) != "kill" or not step.writer:
                 continue
             try:
@@ -233,8 +232,6 @@ def kills(command: str | list) -> list[tuple[str, Targets]]:
             continue
         if targets is not None:
             found.append((shell.show(words), targets))
-    for text in skipped:
-        hook_io.log_unreadable("lease-guard", text)
     return found
 
 

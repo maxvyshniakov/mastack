@@ -34,7 +34,7 @@ SHELL = "/bin/zsh -c "
 def patterns(words) -> list[str]:
     """The literal patterns of a `pgrep -f` or `pkill -f`; [] when it matches names only, exactly or inverted."""
     args = words[1:]
-    if args and words[0].literal.rsplit("/", 1)[-1] == "pkill" and SIGNAL.fullmatch(args[0].literal or ""):
+    if args and shell.program_name(words) == "pkill" and SIGNAL.fullmatch(args[0].literal or ""):
         args = args[1:]
     full, found, index = False, [], 0
     while index < len(args):
@@ -65,8 +65,7 @@ def check(data: dict):
         return None
     try:
         found = []
-        skipped: list[str] = []
-        for step in shell.walk(command, skipped=skipped):
+        for step in shell.walk(command, check="pgrep-self-match"):
             own, waits = step.own, step.place.condition or step.place.loop
             program = shell.program_name(own)
             if program not in PROGRAMS or (program == "pgrep" and not waits):
@@ -77,8 +76,6 @@ def check(data: dict):
     except (shell.Unreadable, RecursionError):
         hook_io.log_unreadable("pgrep-self-match", command)
         return None
-    for text in skipped:
-        hook_io.log_unreadable("pgrep-self-match", text)
     if not found:
         return None
     lines = [f"- `{shown}`: the pattern {pattern!r} matches this command's own text." for shown, pattern in
