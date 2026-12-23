@@ -26,9 +26,12 @@ parallel implementer agents or a multi-repo sweep.
 
 - Make small, coherent commits as each tweak lands so rollbacks and bisects stay
   cheap. Keep focused tests green as you go ([tdd](../tdd/SKILL.md)).
-- When a UI tweak swaps a component primitive or changes DOM structure, verify
-  focus and layout-shift via the project's focused browser check when wired;
-  otherwise note it for the checkpoint's `ui-review`.
+- Before telling the owner a visible change is ready, capture the changed
+  screens or stories with the project's screenshot command (`docs/agents/checks.md`,
+  Browser and visual), open the pictures, and put their paths in the message:
+  type checks, lint and DOM tests pass on a plainly broken layout. A swapped
+  primitive or changed DOM structure also gets the focus and layout-shift check
+  when wired; otherwise note it for the checkpoint's `ui-review`.
 - **Owned dependencies** (`docs/agents/domain.md` `## Owned dependencies`): fix
   package defects and missing primitives in the owning repository, never via
   consumer workarounds or private selector/CSS overrides.
