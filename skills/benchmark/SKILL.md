@@ -16,8 +16,11 @@ to [debug](../debug/SKILL.md) for the regression test and fix.
 - Write down the exact shippable claim first ("export is 30% faster at p50 on
   the 60k-row dataset") — every check below tests that sentence.
 - Read the measurement script: note what it times, counts, and ignores.
-- Check machine load (`uptime`, core count). If other work is running and
-  cannot stop, interleave sides so both see the same noise and note it.
+- Check machine load (`uptime`, core count). When the repository has a heavy-check
+  slot wrapper (`slotfather` / `run-leased.mjs`), run every timing measurement
+  exclusively (`--slots all` / `run-leased.mjs all`) so other heavy jobs do not
+  contaminate numbers; keep builds on normal slots. Only if external load cannot
+  stop, interleave sides so both see the same noise and note it.
 
 For a quick ballpark the user asked for, one run is allowed — still check
 **Errors** and **Work happened**, and label it one run. A choice between
