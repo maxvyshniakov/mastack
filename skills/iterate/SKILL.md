@@ -70,7 +70,7 @@ unreviewed lines):
 3. **Verify.** Gate once on the final post-fix tip through the project's
    configured slot wrapper (`docs/agents/checks.md`) — or let the promote
    pre-push hook run it when `docs/agents/publishing.md` says not to run the
-   gate by hand first.
+   gate by hand first. A red gate follows [push](../push/SKILL.md#red-check).
 4. **Promote.** Publish via the project's configured promote/push command in
    `docs/agents/publishing.md` ([push](../push/SKILL.md)), then rebase or branch
    the next slice from the updated everyday branch and keep iterating.

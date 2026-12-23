@@ -59,7 +59,7 @@ re-running CI so one push checks both.
 - **Not a bug, or out of scope:** no change; give the reason in the reply.
 - **An optional suggestion:** take it when it simplifies; say why if not.
 - **A failing check:** read the log, name the step, and triage per
-  [push](../push/SKILL.md#ci) (rerun only infra failures; never relax/skip checks).
+  [push](../push/SKILL.md#red-check).
 - **Publish** via [push](../push/SKILL.md) or repo rules: one new commit per
   round. Rewrite history only when the base forces a rebase; threads anchor to
   commits.

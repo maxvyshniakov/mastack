@@ -37,16 +37,36 @@ branch, deploy, unseen CI). Never guess a destination.
 - Chain dependent steps with `&&` and address other checkouts with `git -C`
   (`;` once ran a deploy after a refused push).
 - Rejected: fetch, read what landed, rebase, push again. Never force.
+- Gate red in the hook: [Red check](#red-check).
 - Confirm with `git ls-remote`; if newer commits arrived, check yours are ancestors.
 
 ## CI
 
 Follow every workflow the contract lists to a final result on the pushed SHA.
 A run queued for minutes with no runner means the runner is offline; say so.
-On failure read the log, name the step, and fix it in a new commit. A single-OS
-failure is still a failure — never treat a local macOS gate pass as Linux CI.
-Rerun only infrastructure failures (e.g. download timeout); never skip or relax
-a check.
+A single-OS failure is still a failure — never treat a local macOS gate pass as
+Linux CI. A red run follows [Red check](#red-check).
+
+## Red check
+
+For the pre-push gate and CI alike: read the log and name the failing test or
+step before running anything again, then act by cause.
+
+- **The outgoing range broke it:** fix in a new commit.
+- **Infrastructure** (download timeout, runner offline): rerun.
+- **Flake** (a test the range does not touch, green when run alone): a defect,
+  load-sensitive timing included. Rerun the gate once per push, through the
+  slot wrapper with no other heavy job running, ticketed or not.
+  - First sighting, rerun green: file a ticket with the test, log lines and
+    run conditions, then finish the push.
+  - Already ticketed: start the fix now, beside the one rerun.
+  - Rerun red too, on any test: stop rerunning and wait for the fix.
+
+Fix a flake via [debug](../debug/SKILL.md) on its own branch from the everyday
+branch (an implementer lane under [orchestrate](../orchestrate/SKILL.md)), land
+it through the normal gate, then rebase the outgoing branch onto it; it never
+joins the outgoing range. Never skip or relax a check. Three reruns of a
+four-minute gate once cost more than the fix and proved nothing.
 
 Even on nightly/schedule-only repos (no push-triggered workflow), inspect the
 destination's latest completed runs (`gh run list --branch <dest> --limit 5`)

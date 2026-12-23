@@ -119,8 +119,9 @@ UI packages), run [ui-review](../ui-review/SKILL.md) on the assembled tip before
 the gate and again on screens changed after it. Promote only an `approved` tip
 with every finding and follow-up dispositioned (`fixed:`/`ticket:`/`rejected:`).
 
-8. **Gate once per batch** on the batch tip (not per ticket); bisect red suites
-   across merges. Run the review stamp command on the reviewed tip when
+8. **Gate once per batch** on the batch tip (not per ticket). Triage a red gate
+   per [push](../push/SKILL.md#red-check) before any rerun; bisect a suite the
+   batch broke across merges. Run the review stamp command on the reviewed tip when
    `docs/agents/publishing.md` names one. Move to the everyday branch
    only when green and all reviews are resolved; push small batches (3–5
    tickets) per `docs/agents/publishing.md` ([push](../push/SKILL.md)), report
