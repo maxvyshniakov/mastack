@@ -79,8 +79,8 @@ stamp command, run it on the reviewed tip after dispositioning findings.
 ## One round of fixes
 
 Triage findings as soon as review finishes while the diff is fresh. Disposition
-every finding before promotion or release: `fixed: <commit>` or
-`rejected: <reason>` (wrong premise, out of scope, or falsifier passes).
+every finding before promotion or release: `fixed: <commit>`, `ticket: <link>`,
+or `rejected: <reason>` (wrong premise, out of scope, or falsifier passes).
 
 Take one fix round only. A new reviewer always finds something new, so the fix
 round gets no second review: on a stray one, mark findings `rejected: fix round,
@@ -95,7 +95,11 @@ Nothing else is a finding. Fix what it confirms, run the falsifiers, and stop:
 there is no third look.
 
 Start each fix by running the finding's falsifier as a failing test; if it
-passes, reject with that test. Leads are not findings: route `Follow-ups` per
+passes, reject with that test. A confirmed finding with `missed_by: oracle`
+owes its law per [oracles](../tdd/references/oracles.md). At triage, not
+Finish, apply [retro's escalation threshold](../retro/SKILL.md#classify-each-finding)
+to each confirmed `fix_layer: owned-pkg` finding: file or link one issue in the
+owning repo (`ticket: <link>`). Leads are not findings: route `Follow-ups` per
 [orchestrate Finish](../orchestrate/SKILL.md#finish) and filter unresolved
 choices through [Owner's decisions](#owners-decisions).
 

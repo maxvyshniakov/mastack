@@ -30,14 +30,16 @@ For each finding, include:
   confirms or kills the finding (one-sentence unit test or browser
   measurement); and any unseen assumption (effect order, engine or browser
   behaviour).
-- **Root-cause layer (`missed_by` / `fix_layer`).** In one line, note whether a
-  cheaper static or design layer (`lint`, `types`, `api-design`, `browser`,
-  `docs-spec`, `process`, or `test`) should have caught the defect, and whether
-  the root fix belongs in this repo (`app`), an owned dependency listed in
+- **Root-cause layer (`missed_by` / `fix_layer`).** In one line, note the
+  earliest structural or design layer (`lint`, `types`, `api-design`, `oracle`
+  for code a suite owns, `browser`, `docs-spec`, `process`, or `test`) that
+  should have made the defect impossible or caught it, and whether the root fix
+  belongs in this repo (`app`), an owned dependency listed in
   `docs/agents/domain.md` (`owned-pkg`, naming the package), or `third-party`.
-  State which layer *not* to patch and rough size ("about N lines" or "a
-  branch"), with **no fix code**: reviewers patch symptoms where seen and
-  implementers anchor on the patch.
+  Prefer structural seams (shared predicate, closed type/schema, or lint rule)
+  over one-off caller patches. State which layer *not* to patch and rough size
+  ("about N lines" or "a branch"), with **no fix code**: reviewers patch
+  symptoms where seen and implementers anchor on the patch.
 - **Consumer workarounds and package internals.** In a consumer repository
   (never inside the owning package itself), any diff-introduced workaround for
   an **owned** dependency (even if marked `UPSTREAM(...)`), any diff-introduced
@@ -48,7 +50,9 @@ For each finding, include:
 - **Parameterized browser checks.** A loop over states must assert that each
   requested state took effect in the DOM, not trust the URL or arguments.
 - **Oracle suites.** When the coordinator passed the oracles page, apply its
-  "Reviewing" section.
+  "Reviewing" section. When a finding names `missed_by: oracle`, state its
+  falsifier as the missing oracle law or generator input so the fix starts red
+  on the suite.
 - **Silent skips.** A test the diff adds or edits that skips itself when a
   database, service, or tool is missing, while the full gate stays green without
   it, is a `P2`.
