@@ -46,7 +46,7 @@ temporary script, log, and capture under absolute paths inside the report folder
 1. Verdict. `approved` needs no open `P0`/`P1` and every key state seen on
    screen. A key state that could not be reached is an **evidence gap** and
    means `changes_requested`; reading the code or a test is not seeing it.
-2. Numbered findings: severity, screen and state, element, problem, fix goal.
+2. Numbered findings (`F1`…): severity, screen and state, element, problem, fix goal.
 3. **Evidence gaps**, each with what would make the state reachable.
-4. **Garden**: root causes in the design system or adjacent screens.
+4. **Follow-ups** (`W1`…): root causes in the design system or adjacent screens.
 5. **Questions for the owner**.

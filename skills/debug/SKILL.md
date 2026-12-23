@@ -72,5 +72,7 @@ owe an oracle law ([oracles](../tdd/references/oracles.md)).
 ## 4. Close
 
 Original loop green, regression test passing, tagged logs and throwaway
-harnesses removed, commit message naming the hypothesis that proved true, and
-secrets redacted from all output.
+harnesses removed, every lead outside this bug (another flaky test, a defect
+§3 did not fix) handed on (`Follow-ups:` in a lane report, a ticket
+otherwise), commit message naming the hypothesis that proved true, and secrets
+redacted from all output.

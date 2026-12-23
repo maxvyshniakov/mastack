@@ -50,11 +50,11 @@ Leave out what you expect it to find and which parts you think are fine.
 
 ## After the review
 
-- **One outcome per finding and Garden item**, written into the report file
+- **One outcome per finding and Follow-up**, written into the report file
   before the batch gate: `fixed:<sha>`, `ticket:<link>` or `rejected:<reason>`,
   with `fix_layer` (`app` vs `owned-pkg` per `docs/agents/domain.md`) assigned
   by the coordinator during triage. `P0`/`P1` introduced by the change are
-  fixed, or the owner accepts them by name. A `P2` or Garden item without an
+  fixed, or the owner accepts them by name. A `P2` or Follow-up without an
   outcome is lost work.
 - **Another round** after fixing a `P0`/`P1`, until `approved`. Send it to the same
   critic: it checks its own findings and regressions from the fixes, and raises
