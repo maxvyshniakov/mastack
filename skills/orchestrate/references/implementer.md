@@ -37,9 +37,10 @@ comments first.
 - Never relax a gate, budget, or allowlist or soft-fail a check to get green
   without coordinator sign-off: leave the gate red and hand back under
   `Questions:` with the evidence and proposed change.
-- When you change an oracle suite or a function it owns, follow `tdd`
-  `references/oracles.md`: keep the law, run the project's gap command on the
-  changed file before hand-back, and report it under `Oracle gaps`.
+- When `tdd` sends you to `references/oracles.md` (code a suite owns, or code in
+  any module that decides between orders of events), follow it: keep the law,
+  run the project's gap command on a changed owned file before hand-back, and
+  report under `Oracle gaps`.
 - For repetitive multi-site mechanical edits, prove one unit by hand, then
   write a rerunnable script or codemod and rerun it on that unit so the tool
   itself is reviewable.
@@ -88,7 +89,8 @@ Return a concise hand-back summary to the orchestrator containing:
   without the repository, because cleanup removes the bundle whole
 - Any out-of-scope files touched, and any new tests added (file, layer, run time)
 - `Screenshots:` light/dark paths when touching UI, layout, or styles
-- `Oracle gaps:` before → after gaps when altering oracle-owned code or suites
+- `Oracle gaps:` before → after gaps when altering oracle-owned code or suites;
+  `law <file>` or `ticket <link>` for order-dependent code no suite owns
 - Only when non-empty:
   - `Least sure:` up to 3 judgment calls or unverified paths for the reviewer
   - `Decisions:` choices the ticket left open (mark `[owner-visible]` when

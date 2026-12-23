@@ -32,7 +32,8 @@ For each finding, include:
   behaviour).
 - **Root-cause layer (`missed_by` / `fix_layer`).** In one line, note the
   earliest structural or design layer (`lint`, `types`, `api-design`, `oracle`
-  for code a suite owns, `browser`, `docs-spec`, `process`, or `test`) that
+  for code a suite owns or order-dependent code that owes one, `browser`,
+  `docs-spec`, `process`, or `test`) that
   should have made the defect impossible or caught it, and whether the root fix
   belongs in this repo (`app`), an owned dependency listed in
   `docs/agents/domain.md` (`owned-pkg`, naming the package), or `third-party`.
@@ -50,7 +51,8 @@ For each finding, include:
 - **Parameterized browser checks.** A loop over states must assert that each
   requested state took effect in the DOM, not trust the URL or arguments.
 - **Oracle suites.** When the coordinator passed the oracles page, apply its
-  "Reviewing" section. When a finding names `missed_by: oracle`, state its
+  "Reviewing" section and state `order decision: none | <file:line>` with what
+  you examined. When a finding names `missed_by: oracle`, state its
   falsifier as the missing oracle law or generator input so the fix starts red
   on the suite.
 - **Silent skips.** A test the diff adds or edits that skips itself when a

@@ -25,10 +25,11 @@ description: Use whenever asked to review a branch, diff or change or to check i
    - **Tests:** tautologies (constant asserts, recomputing code), testing
      mocks/fakes over real behavior, wrong layer, fixed sleeps or wall-clock
      asserts outside perf suites, duplicate rule tests.
-   - **Oracles:** when the diff touches an oracle suite or code it owns, or fixes
-     a bug that depends on the order of events in a repository with suites, pass
-     [oracles](../tdd/references/oracles.md) and the project's oracle review
-     guide, when `docs/agents/checks.md` names one.
+   - **Oracles:** in a repository with oracle suites, pass
+     [oracles](../tdd/references/oracles.md) with every non-exempt review, and
+     the project's oracle review guide when `docs/agents/checks.md` names one.
+     Only the reviewer reads the diff closely enough to tell whether it decides
+     between orders of events.
 4. **Reviewer.** Use the Review model in `docs/agents/checks.md`, else run
    `<this skill's directory>/scripts/role review --against <implementer>` for a
    single-pass review (excludes the implementer model and prefers a different

@@ -37,8 +37,9 @@ table), batch related cases or a parameterized table into one RED/GREEN cycle.
    characterization test first (`typecheck` and lint are not a behavior pin).
 
 In a repository with oracle suites, read
-[references/oracles.md](references/oracles.md) before changing code a suite owns
-or fixing a bug that depends on the order of events.
+[references/oracles.md](references/oracles.md) before changing code a suite owns,
+or code in any module that decides what happens when events arrive late, twice
+or interleaved (webhook, retry, concurrent request, second tab).
 
 ## Tests worth keeping
 
