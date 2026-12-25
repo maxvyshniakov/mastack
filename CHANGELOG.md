@@ -13,7 +13,9 @@
   `bin/role <role>` would, pins and cooldowns included (an explicit model with
   its option stays), and denies an implementer that would edit a main
   checkout: no `isolation: "worktree"`, no worktree path in the task, and a
-  session that is not in a worktree itself. `bin/install --only hooks`
+  session that is not in a worktree itself. Only the task's first lines state
+  a role: `[role: implementer]` in a sentence or a quoted diff is what the task
+  is about. `bin/install --only hooks`
   registers it: matcher `mcp__t3-code__delegate_task` in Claude Code, and
   `mcp_t3-code_delegate_task|call_mcp_tool` in Antigravity, the two names it
   gives an MCP tool (tried on agy 1.6.4; `overwrite` replaces `task`, and

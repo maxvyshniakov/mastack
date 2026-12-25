@@ -7,14 +7,17 @@ An orchestrator that loses the skill to a context compaction goes on delegating:
 implementer's rules, on whatever model T3 Code defaults to, into the checkout it works in itself. This hook answers
 each `delegate_task` call from the call alone, in Claude Code and in Antigravity.
 
-The role is the one the brief states (`Role: <role>` or `[role: <role>]`, as hooks/agent_role.py reads them), else
-the typed `role`: implementation -> implement, review -> review, design -> specify, research -> research. A call with
-neither has no role and passes as it is.
+The role is the one the brief's header states, else the typed `role`: implementation -> implement, review -> review,
+design -> specify, research -> research. A call with neither has no role and passes as it is. The header is the
+task's first 5 lines, blank ones aside, up to a code fence or a diff; in it a line `Role: <role>` or a line that starts
+with `[role: <role>]` states the role, with the aliases of hooks/agent_role.py. Further down, or inside a sentence,
+the same words are what the task is about (a review of how `[role: implementer]` is parsed stays a review).
 
   main-checkout  An implementer (typed `implementation`, or `Role: implement`) is denied unless `isolation` is
                  "worktree", the task names a path under a `worktrees/` or `.worktrees/` directory, or the session
                  itself works in a linked worktree or under such a directory and the target names no other project
-                 or machine.
+                 or machine. A path with a `<placeholder>` in it and git's own records under `.git/worktrees/` name
+                 no worktree.
   header         `Role: <role>` is put on top of a `task` that states no role, and, for implement and review, a line
                  pointing at skills/orchestrate/references/implementer.md or
                  skills/blind-review/references/reviewer-brief.md of this checkout when the task names neither file.
@@ -59,7 +62,10 @@ ANTIGRAVITY_MATCHER = f"{ANTIGRAVITY_TOOL}|{ANTIGRAVITY_LAZY}"
 ROLES = {"implementation": "implement", "review": "review", "design": "specify", "research": "research"}
 REFERENCES = {"implement": ROOT / "skills" / "orchestrate" / "references" / "implementer.md",
               "review": ROOT / "skills" / "blind-review" / "references" / "reviewer-brief.md"}
-WORKTREE_PATH_RE = re.compile(r"/\.?worktrees/[^\s/]")
+HEADER_LINES = 5
+BODY_RE = re.compile(r"\s*(?:```|~~~|diff --git |@@ |--- a/|\+\+\+ b/)")
+LEADING_TAG_RE = re.compile(r"(?i)\s*\[role\s*:\s*([a-z][a-z0-9_-]*)\]")
+WORKTREE_PATH_RE = re.compile(r"\S*/\.?worktrees/[^\s/]\S*")
 REASONING = set(model_roles.T3_OPTION.values())
 DRIVER_CLI = {driver: cli for cli, driver in model_roles.T3_DRIVER.items()}
 MAIN_CHECKOUT = (
@@ -73,11 +79,35 @@ def filled(value) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def stated_role(task: str, known: set[str]) -> str | None:
+    """The role the header of `task` states, among `known`; None when it states none."""
+    seen = 0
+    for line in task.splitlines():
+        if not line.strip():
+            continue
+        if seen == HEADER_LINES or BODY_RE.match(line):
+            break
+        seen += 1
+        match = agent_role.LINE_ROLE_RE.match(line) or LEADING_TAG_RE.match(line)
+        word = match.group(1).lower() if match else ""
+        role = agent_role.ROLE_ALIASES.get(word, word)
+        if role in known:
+            return role
+    return None
+
+
+def names_worktree(text: str) -> bool:
+    """Whether `text` holds a path into a worktree: under `worktrees/` or `.worktrees/`, with no <placeholder> in it,
+    and not git's own records of a main checkout's worktrees."""
+    return any("<" not in path and ">" not in path and "/.git/worktrees/" not in path
+               for path in WORKTREE_PATH_RE.findall(text))
+
+
 def in_worktree(cwd) -> bool:
     """Whether the session works in a linked worktree, or under a directory of worktrees (a T3 bundle)."""
     if not filled(cwd):
         return False
-    if WORKTREE_PATH_RE.search(cwd):
+    if names_worktree(cwd):
         return True
     root = hook_io.worktree_root(cwd)
     return root is not None and os.path.isfile(os.path.join(root, ".git"))
@@ -86,7 +116,7 @@ def in_worktree(cwd) -> bool:
 def edits_main_checkout(args: dict, task: str, cwd) -> bool:
     for reference in REFERENCES.values():  # where this checkout is says nothing of where the delegate works
         task = task.replace(str(reference), "")
-    if args.get("isolation") == "worktree" or WORKTREE_PATH_RE.search(task):
+    if args.get("isolation") == "worktree" or names_worktree(task):
         return False
     target = args.get("target")
     elsewhere = isinstance(target, dict) and (target.get("projectId") or target.get("environmentId"))
@@ -139,7 +169,8 @@ def filled_target(table: dict, role: str, target) -> dict | None:
     if choice is None:
         return None
     wanted = model_roles.launch_payload(choice, "t3")["target"]
-    return {**target, **wanted, "options": {**wanted["options"], **options}}
+    stated = {key: value for key, value in options.items() if key not in REASONING or filled(value)}
+    return {**target, **wanted, "options": {**wanted["options"], **stated}}
 
 
 def judge(args: dict, cwd) -> tuple[str | None, dict]:
@@ -153,7 +184,7 @@ def judge(args: dict, cwd) -> tuple[str | None, dict]:
         table = None
     known = set(table["roles"]) if table else set(ROLES.values())
     typed = args.get("role")
-    stated = agent_role.extract_role({"prompt": task}, known)
+    stated = stated_role(task, known)
     role = stated or ROLES.get(typed if isinstance(typed, str) else "")
     if (typed == "implementation" or role == "implement") and edits_main_checkout(args, task, cwd):
         return MAIN_CHECKOUT, {}

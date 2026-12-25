@@ -4,8 +4,8 @@
     bin/ci <repo> <sha>
 
 <repo> is a GitHub repository (`owner/name`), the directory of a checkout, or the name of a checkout directly under
-~ ($MASTACK_SCAN_ROOT). An existing directory wins over a repository of the same spelling. <sha> is a commit SHA,
-short or full.
+~ ($MASTACK_SCAN_ROOT). An existing directory wins over a repository of the same spelling; anything else (an empty
+name, `../missing`) is refused before git or gh runs. <sha> is a commit SHA, short or full.
 
 `gh run list --commit` takes only a full SHA and answers `[]` to a short one, which reads as "nothing failed". So the
 SHA is made full first, by the checkout's git, else by GitHub (`gh api repos/<repo>/commits/<sha>`), and an empty
@@ -30,7 +30,8 @@ from pathlib import Path
 
 PASSED = {"success", "skipped", "neutral"}
 SHA_RE = re.compile(r"[0-9a-fA-F]{4,40}")
-SLUG_RE = re.compile(r"[\w.-]+/[\w.-]+")
+# GitHub's own names: an owner of letters, digits and inner hyphens; a repository that is not `.` or `..`.
+SLUG_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/(?!\.{1,2}$)(?!-)[A-Za-z0-9_.-]+")
 FIELDS = "name,workflowName,status,conclusion,url"
 LIMIT = 100
 
@@ -52,15 +53,16 @@ def output(argv: list[str], cwd: str | None, what: str) -> str:
 
 def locate(repo: str) -> tuple[str | None, str | None]:
     """(the checkout's directory, None) or (None, the owner/name repository) for what <repo> names."""
-    path = Path(repo).expanduser()
-    if path.is_dir():
-        return str(path.resolve()), None
-    if SLUG_RE.fullmatch(repo):
-        return None, repo
-    named = Path(os.environ.get("MASTACK_SCAN_ROOT") or Path.home()) / repo
-    if "/" not in repo and named.is_dir():
-        return str(named), None
-    raise Unreadable(f"{repo} is neither a checkout's directory, a checkout under ~, nor owner/name")
+    if repo.strip():
+        path = Path(repo).expanduser()
+        if path.is_dir():
+            return str(path.resolve()), None
+        if SLUG_RE.fullmatch(repo):
+            return None, repo
+        named = Path(os.environ.get("MASTACK_SCAN_ROOT") or "~").expanduser() / repo
+        if "/" not in repo and named.is_dir():
+            return str(named), None
+    raise Unreadable(f"{repo!r} is neither a checkout's directory, a checkout under ~, nor owner/name")
 
 
 def full_sha(sha: str, directory: str | None, slug: str | None) -> str:

@@ -96,6 +96,24 @@ class CiTests(unittest.TestCase):
         code, _, _, calls = self.ci("kit", "0123456")
         self.assertEqual((0, str(other)), (code, calls[1]["cwd"]))
 
+    def test_a_scan_root_written_with_a_tilde_is_expanded(self):
+        (self.tmp / "home" / "repos" / "kit").mkdir(parents=True)
+        self.env["MASTACK_SCAN_ROOT"] = "~/repos"
+        code, _, err, calls = self.ci("kit", "0123456")
+        self.assertEqual((0, str(self.tmp / "home" / "repos" / "kit")), (code, calls[1]["cwd"] if calls else err))
+
+    def test_a_repo_that_names_nothing_is_refused_before_anything_runs(self):
+        for repo in ("", "   ", "../missing", "./missing", "acme/..", "acme/.", "-acme/app", "acme/-app", "acme-/app",
+                     "ac.me/app", "acme/app/extra", "acme/ap p"):
+            with self.subTest(repo=repo):
+                code, out, err, calls = self.ci("--", repo, "0123456", cwd=self.checkout)
+                self.assertEqual((2, "", []), (code, out, calls), err)
+                self.assertIn(f"{repo!r} is neither", err)
+        for repo in ("acme/app", "a-c-m-e/.github", "Acme1/app_2.js"):
+            with self.subTest(repo=repo):
+                code, _, err, calls = self.ci(repo, "0123456")
+                self.assertEqual((0, f"repos/{repo}/commits/0123456"), (code, calls[0]["argv"][1]), err)
+
     def test_no_runs_is_an_error_not_green(self):
         code, out, err, _ = self.ci("acme/app", "0123456", runs=[])
         self.assertEqual((3, ""), (code, out))
@@ -124,7 +142,7 @@ class CiTests(unittest.TestCase):
         cases = [
             (("acme/app", "main"), {}, "main is not a commit SHA"),
             (("acme/app", "012"), {}, "012 is not a commit SHA"),
-            (("no-such-checkout", FULL), {}, "no-such-checkout is neither"),
+            (("no-such-checkout", FULL), {}, "'no-such-checkout' is neither"),
             (("acme/app", "0123456"), {"api": {"code": 1, "err": "gh: Not Found (HTTP 404)\nmore\n"}},
              "cannot resolve 0123456: gh: Not Found (HTTP 404)"),
             (("acme/app", "0123456"), {"api": {"out": '{"message": "x"}'}}, "cannot resolve 0123456: GitHub answered"),

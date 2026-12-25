@@ -138,6 +138,10 @@ class DelegateBriefTests(HookCase):
         self.assertIn("deny", json.dumps(self.answers(shared, str(self.home / "lanes"))), "no repository at all")
         self.assertIn("deny", json.dumps(self.answers(shared, "")), "an unknown directory is not a worktree")
 
+    def test_the_hooks_own_refusal_pasted_into_a_task_names_no_worktree(self):
+        import delegate_brief
+        self.assertIn("deny", json.dumps(self.answers({"role": "implementation", "task": delegate_brief.MAIN_CHECKOUT})))
+
     def test_a_pin_and_a_cooldown_pick_the_model_as_bin_role_does(self):
         want = {"model": "claude-test-1", "options": {"effort": "medium"}, "driverKind": "claudeAgent"}
         self.assertEqual(want, self.rewritten({**COMPLETE, "target": None})["target"])

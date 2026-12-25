@@ -45,6 +45,30 @@
       "changed": {"task": "Read {implementer}, then:\n\n[role: implementer] Fix the parser."}
     },
     {
+      "name": "a role tag inside the prose is the subject, not the brief's role",
+      "args": {"role": "review", "task": "Review how [role: implementer] is parsed.",
+               "target": {"model": "gemini-test-1", "options": {"thought_level": "high"}}},
+      "changed": {"task": "Role: review\nRead {reviewer}, then:\n\nReview how [role: implementer] is parsed."}
+    },
+    {
+      "name": "a role line inside a quoted diff is not the brief's role",
+      "args": {"role": "review", "task": "Blind review of this diff:\n```diff\n- Role: implement\n+ Role: implementer\n```",
+               "target": {"model": "gemini-test-1", "options": {"thought_level": "high"}}},
+      "changed": {"task": "Role: review\nRead {reviewer}, then:\n\nBlind review of this diff:\n```diff\n- Role: implement\n+ Role: implementer\n```"}
+    },
+    {
+      "name": "a role line far below the header is body text",
+      "args": {"role": "research", "task": "Find why briefs lose their header.\nOne.\nTwo.\nThree.\nFour.\nFive.\n- Role: implement",
+               "target": {"model": "claude-test-1", "options": {"effort": "medium"}}},
+      "changed": {"task": "Role: research\n\nFind why briefs lose their header.\nOne.\nTwo.\nThree.\nFour.\nFive.\n- Role: implement"}
+    },
+    {
+      "name": "a blank reasoning option does not blank the role's effort",
+      "args": {"role": "implementation", "isolation": "worktree", "task": "Role: implement\nRead {implementer}, then: fix it.",
+               "target": {"options": {"effort": "", "thought_level": null, "fastMode": true}}},
+      "changed": {"target": {"model": "claude-test-1", "driverKind": "claudeAgent", "options": {"effort": "medium", "fastMode": true}}}
+    },
+    {
       "name": "no target: the role's first choice, with its driver and reasoning option",
       "args": {"role": "implementation", "isolation": "worktree", "task": "Role: implement\nRead {implementer}, then: fix it."},
       "changed": {"target": {"model": "claude-test-1", "options": {"effort": "medium"}, "driverKind": "claudeAgent"}}
@@ -108,6 +132,12 @@
     {
       "name": "the role under an alias, bold, in a list",
       "args": {"role": "implementation", "isolation": "worktree", "task": "- **Role**: implementer\n- Read IMPLEMENTER.md first.",
+               "target": {"model": "claude-test-1", "options": {"effort": "medium"}}}
+    },
+    {
+      "name": "the role line after a line of introduction",
+      "args": {"role": "implementation", "isolation": "worktree",
+               "task": "Act as the implementation sub-agent for this task.\n\nRole: implement\nRead {implementer}, then: fix it.",
                "target": {"model": "claude-test-1", "options": {"effort": "medium"}}}
     },
     {
@@ -197,6 +227,23 @@
     {
       "name": "a path that only mentions the word worktrees is not a worktree",
       "args": {"role": "implementation", "task": "Fix how `git worktree list` output about worktrees is parsed."}
+    },
+    {
+      "name": "a worktree path with placeholders names no worktree",
+      "args": {"role": "implementation", "task": "Document ~/.local/state/mastack/worktrees/<repo>/<name> in the guide."}
+    },
+    {
+      "name": "a placeholder deeper in the path names no worktree either",
+      "args": {"role": "implementation", "task": "Explain {home}/.t3/worktrees/w/<id>/app in the guide."}
+    },
+    {
+      "name": "git's own worktree records are not a worktree",
+      "args": {"role": "implementation", "task": "Inspect {home}/app/.git/worktrees/lane/HEAD and fix what wrote it."}
+    },
+    {
+      "name": "a session inside git's worktree records is not in a worktree",
+      "cwd": "{home}/app/.git/worktrees/lane",
+      "args": {"role": "implementation", "task": "Fix the parser."}
     },
     {
       "name": "a session in a bundle delegating into another project",
