@@ -132,6 +132,18 @@ class TypeErrorTests(FrictionCase):
         self.assertEqual({e["package"] for e in found}, {"@acme/ui-kit"})
         self.assertEqual(found[0]["project"], "app")
 
+    def test_detectors_read_a_terminals_line_ends_and_colours(self):
+        def rows(found: list[dict]) -> list[tuple]:
+            return [(e["file"], e["rule"], e["detail"], e["fingerprint"]) for e in found]
+
+        lint = "  src/a.tsx:3:7  ui-kit/no-restyle\n    Use its size prop.\n"
+        for detect, text in ((friction_journal.type_errors, TSC_OUTPUT), (friction_journal.lint_findings, lint)):
+            expected = rows(detect(text, self.app, self.config_data(), source="test"))
+            self.assertTrue(expected)
+            for ending in ("\r\n", "\x1b[0m\r\n", "\r\x1b[0m\n"):
+                with self.subTest(detect=detect.__name__, ending=ending):
+                    self.assertEqual(rows(detect(text.replace("\n", ending), self.app, self.config_data(), source="test")), expected)
+
     def test_without_settings_nothing_counts(self):
         self.assertEqual(friction_journal.type_errors(TSC_OUTPUT, self.app, {}, source="test"), [])
 
@@ -337,6 +349,23 @@ class ScanTests(FrictionCase):
         self.assertEqual([t["text"] for t in self.turns() if t["session"] == "s1"], ["Only this line is new"])
         self.assertEqual(self.events(), [], "type errors before the offset are not read again")
         self.assertGreater(json.loads(state.read_text())["last_scan"], "2026-12-02")
+
+    def test_only_a_bash_result_counts_in_a_claude_transcript(self):
+        def error(name: str) -> str:
+            return f"src/a.ts(1,1): error TS2305: Module '\"@acme/ui-kit\"' has no exported member '{name}'."
+
+        path, app = self.claude / "-home-app" / "s3.jsonl", str(self.app)
+        calls = [{"type": "tool_use", "id": "read-1", "name": "Read", "input": {"file_path": f"{app}/notes.md"}},
+                 {"type": "tool_use", "id": "bash-1", "name": "Bash", "input": {"command": "bunx tsc"}}]
+        path.write_text(claude_line("assistant", calls, cwd=app) + "\n")
+        self.run_friction("scan")
+        with open(path, "a") as handle:  # the results come in a later scan
+            handle.write(claude_line("user", [
+                {"type": "tool_result", "tool_use_id": "read-1", "content": error("Quoted")},
+                {"type": "tool_result", "tool_use_id": "bash-1", "content": error("Real")},
+                {"type": "tool_result", "content": error("Nobody")}], cwd=app) + "\n")
+        self.run_friction("scan")
+        self.assertEqual([e["component"] for e in self.events() if e["session"] == "s3"], ["Real"])
 
     def test_agent_messages_are_not_owner_turns_in_any_transcript_format(self):
         marked = "[T3 Code: the agent in T3 thread \"ab-1\" sent this message, not the user.]\n\nReview the diff"
@@ -924,15 +953,7 @@ class LintFindingTests(FrictionCase):
         )
 
     def test_scanner_captures_and_deduplicates_lint_findings(self):
-        claude = self.tmp / "claude"
-        (claude / "app").mkdir(parents=True)
-        cfg = self.config_data()
-        cfg["sources"] = {"claude": str(claude), "codex": str(self.tmp / "codex"), "t3": str(self.tmp / "t3")}
-        (self.config / "friction.json").write_text(json.dumps(cfg))
-        (claude / "app" / "sess-lint.jsonl").write_text(json.dumps({
-            "type": "user", "timestamp": "2026-12-08T10:00:00Z", "cwd": str(self.app),
-            "message": {"role": "user", "content": [{"type": "tool_result", "content": LINT_RATCHET_OUTPUT}]},
-        }) + "\n")
+        self.lint_session("sess-lint", ("2026-12-08T10:00:00Z", self.app, "bun run lint", LINT_RATCHET_OUTPUT))
         self.run_friction("scan", "--quiet")
         first_events = self.events()
         self.assertEqual(len(first_events), 4)
@@ -943,10 +964,7 @@ class LintFindingTests(FrictionCase):
         self.assertEqual(len(self.events()), 4, "rescanning deduplicates lint findings")
 
         # A fresh session's transcript records the lint findings via `mastack-scan`.
-        (claude / "app" / "sess-lint-2.jsonl").write_text(json.dumps({
-            "type": "user", "timestamp": "2026-12-08T10:05:00Z", "cwd": str(self.app),
-            "message": {"role": "user", "content": [{"type": "tool_result", "content": LINT_BASELINE_DIFF_RAISE}]},
-        }) + "\n")
+        self.lint_session("sess-lint-2", ("2026-12-08T10:05:00Z", self.app, "bun run lint", LINT_BASELINE_DIFF_RAISE))
         self.run_friction("scan", "--quiet")
         scan_events = [e for e in self.events() if e["session"] == "sess-lint-2"]
         self.assertEqual(len(scan_events), 2)
@@ -1050,6 +1068,65 @@ class LintFindingTests(FrictionCase):
         self.run_friction("scan", "--quiet")
         self.assertEqual([(e["project"], e["file"]) for e in self.events()],
                          [("app", f"src/{name}.tsx") for name in ("app-odd", "app-back", "app-plain")])
+
+    def test_scan_reads_the_commands_a_codex_script_runs(self):
+        codex = self.tmp / "codex"
+        codex.mkdir()
+        cfg = {**self.config_data(), "sources": {
+            "claude": str(self.tmp / "claude"), "codex": str(codex), "t3": str(self.tmp / "t3")}}
+        (self.config / "friction.json").write_text(json.dumps(cfg))
+        kit, rollout, header = str(self.kit_repo), codex / "rollout-cx-js.jsonl", "Script completed\nWall time 0.1 seconds\nOutput:\n"
+
+        def lint(name: str) -> str:
+            return f"$ lint\n  src/{name}.tsx:3:7  ui-kit/no-restyle\n"
+
+        def ran(name: str, **more) -> str:
+            return json.dumps({"chunk_id": "c", "wall_time_seconds": 0.1, "exit_code": 0, "output": lint(name), **more})
+
+        def script(call: str, code: str) -> dict:
+            return {"type": "custom_tool_call", "name": "exec", "call_id": call, "input": code}
+
+        def output(call: str, *blocks: str, kind="custom_tool_call_output") -> dict:
+            return {"type": kind, "call_id": call, "output": [{"type": "input_text", "text": b} for b in (header, *blocks)]}
+
+        def write(*payloads: dict) -> None:
+            with open(rollout, "a") as handle:
+                for payload in payloads:
+                    kind = "response_item" if "type" in payload else "session_meta"
+                    handle.write(json.dumps({"timestamp": "2026-12-21T10:00:00Z", "type": kind, "payload": payload}) + "\n")
+
+        run = "text(await tools.exec_command({cmd:%s}));\n"
+        write({"id": "cx-js", "cwd": str(self.app)},
+              # Two commands in two repositories; the quoted call in the first is not one.
+              script("two", run % json.dumps(f"cd {kit} && echo 'tools.exec_command({{cmd:1}})' && lint") + run % "'lint'"),
+              script("settled", 'const r=await Promise.allSettled([tools.exec_command({cmd:"lint","workdir":"../ui-kit"}),\n'
+                                "tools.exec_command({cmd:`lint`})]); text(r)"),
+              script("mixed", "text(await tools.web__run({open:[]}));" + run % '"lint"'),
+              script("web", "text(await tools.web__run({open:[]}));"),
+              script("plain", 'const r = await tools.exec_command({cmd:"lint"}); text(r.output)'),
+              script("slow", 'text(await tools.exec_command({cmd:"lint",workdir:"%s"}));' % kit),
+              script("cell", run % json.dumps(f"cd {kit} && lint")))
+        self.run_friction("scan", "--quiet")  # the outputs come in a later scan
+        write(output("two", ran("own-cd"), ran("app-single")),
+              output("settled", json.dumps([{"status": "fulfilled", "value": json.loads(ran(name))}
+                                            for name in ("own-workdir", "app-settled")])),
+              output("mixed", lint("quoted-page"), "Warning: truncated output (original token count: 9)\nTotal output lines: 2\n\n"
+                     + ran("app-mixed")),
+              output("web", lint("quoted-web")),
+              output("plain", lint("app-plain")),
+              output("slow", json.dumps({"wall_time_seconds": 1, "session_id": 77, "output": ""})),
+              {"type": "custom_tool_call_output", "call_id": "cell",
+               "output": "Script running with cell ID 83\nWall time 0.1 seconds\nOutput:\n"},
+              script("poll", 'text(await tools.write_stdin({session_id:77,chars:""}));' + run % '"lint"'),
+              output("poll", ran("own-session"), ran("app-after")),
+              {"type": "function_call", "name": "wait", "call_id": "w", "arguments": json.dumps({"cell_id": "83"})},
+              output("w", ran("own-cell"), kind="function_call_output"),
+              # One output for the whole script, as a string.
+              script("string", run % '"lint"'),
+              {"type": "custom_tool_call_output", "call_id": "string", "output": header + ran("app-string")})
+        self.run_friction("scan", "--quiet")
+        self.assertEqual([(e["project"], e["file"]) for e in self.events()], [("app", f"src/app-{name}.tsx") for name in (
+            "single", "settled", "mixed", "plain", "after", "string")])
 
     def test_a_relative_cd_starts_from_the_session_directory_when_the_call_names_none(self):
         self.lint_session("s-no-cwd", ("2026-12-15T11:00:00Z", self.app, "true", "ok"),

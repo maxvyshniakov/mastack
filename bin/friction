@@ -244,7 +244,6 @@ class Scanner:
 
     def tool_output(self, ctx: dict, text: str, cwd, ts) -> None:
         ctx.pop("repo", None)  # older versions kept one repository for the whole session
-        text = text.replace("\r\n", "\n")  # a terminal's line ends, which the detectors' patterns do not expect
         repo = self.repo_of(ctx, cwd) if cwd else None
         cwd = self.workspace(cwd)
         for detect in (fj.type_errors, fj.lint_findings):
@@ -326,7 +325,8 @@ class Scanner:
 
     def claude(self, path: Path, session: str, subagent: bool) -> None:
         ctx = self.context(path, session)
-        dirs = ctx.setdefault("command_dirs", {})  # {tool call: directory} of the commands still running
+        # {tool call: directory, or None for the session's} of the commands still running
+        dirs = ctx.setdefault("command_dirs", {})
 
         def wanted(line: bytes) -> bool:
             return any(sign in line for sign in (b'"type":"user"', b'"type": "user"', b'"name":"Bash"', b'"name": "Bash"'))
@@ -342,14 +342,16 @@ class Scanner:
                 for block in blocks:
                     if block.get("type") == "tool_use" and block.get("name") == "Bash" and isinstance(block.get("input"), dict):
                         folder = command_dir(block["input"].get("command"), cwd or ctx.get("cwd"))
-                        if folder and folder != cwd:
-                            dirs[str(block.get("id"))] = folder
+                        dirs[str(block.get("id"))] = folder if folder != cwd else None
                 continue
             results = [b for b in blocks if b.get("type") == "tool_result"]
             if cwd:
                 ctx["cwd"] = cwd
             for block in results:
-                folder = dirs.pop(str(block.get("tool_use_id")), None)
+                call = str(block.get("tool_use_id"))
+                if call not in dirs:  # a file being read may quote an error: only a command's output counts
+                    continue
+                folder = dirs.pop(call)
                 self.tool_output(ctx, texts(block.get("content")), folder or cwd or ctx.get("cwd"), ts)
             if not (results or subagent or item.get("isSidechain") or item.get("isMeta")):
                 self.human(ctx, content if isinstance(content, str) else texts(
@@ -359,6 +361,9 @@ class Scanner:
         entry = self.entry(path)
         ctx = self.context(path, entry.get("session") or path.stem)
         dirs = ctx.setdefault("command_dirs", {})  # {call id: directory} of the commands still running
+        scripts = ctx.setdefault("scripts", {})  # {call id: codex_script()} of the scripts still running
+        cells = ctx.setdefault("cells", {})  # {cell id: the same} of those that went on after their call returned
+        shells = ctx.setdefault("shells", {})  # {session id: directory} of the commands a script left running
 
         def wanted(line: bytes) -> bool:
             head = line[:300]
@@ -378,11 +383,24 @@ class Scanner:
             elif payload.get("type") == "message":
                 if payload.get("role") == "user" and not entry.get("child"):
                     self.human(ctx, texts(payload.get("content")), entry.get("cwd"), ts)
+            elif payload.get("type") == "custom_tool_call" and payload.get("name") == "exec":
+                scripts[str(payload.get("call_id"))] = codex_script(str(payload.get("input") or ""), entry.get("cwd"), shells)
+            elif payload.get("type") == "function_call" and payload.get("name") == "wait" \
+                    and (cell := codex_wait_cell(payload)) in cells:
+                scripts[str(payload.get("call_id"))] = cells.pop(cell)
             elif payload.get("type") in ("function_call", "local_shell_call"):
                 folder = codex_command_dir(payload, entry.get("cwd"))
                 if folder and folder != entry.get("cwd"):
                     dirs[str(payload.get("call_id"))] = folder
             elif payload.get("type") in ("function_call_output", "custom_tool_call_output", "local_shell_call_output"):
+                script = scripts.pop(str(payload.get("call_id")), None)
+                if script:
+                    running = CODEX_RUNNING.match(texts(payload.get("output")))
+                    if running:
+                        cells[running[1]] = script
+                    for text, folder in codex_script_outputs(script, payload.get("output"), shells):
+                        self.tool_output(ctx, text, folder or entry.get("cwd"), ts)
+                    continue
                 folder = dirs.pop(str(payload.get("call_id")), None)
                 self.tool_output(ctx, texts(payload.get("output")), folder or entry.get("cwd"), ts)
 
@@ -394,8 +412,8 @@ class Scanner:
         cwd = ctx.get("cwd") or infer_t3_cwd(records)
         if cwd:
             ctx["cwd"] = cwd
-        # The tools called whose outputs are still to come, in order: [name, directory of a command]. Older state files
-        # hold names, or [name, command], under `pending_calls`.
+        # The tools called whose outputs are still to come, in order: [name, directory of a command, step of the output].
+        # Older state files hold no step, or hold names, or [name, command], under `pending_calls`.
         older = [[c[0] if isinstance(c, list) else c, cwd] for c in ctx.pop("pending_calls", [])]
         pending = ctx["pending"] = ctx.get("pending") or older
         tasks = ctx.setdefault("tasks", {})  # {task id: directory} of the commands running in the background
@@ -404,16 +422,22 @@ class Scanner:
             content = item.get("content") if isinstance(item.get("content"), str) else ""
             if self.too_old(ts):
                 continue
+            if kind != "GENERIC" and isinstance(item.get("step_index"), int):
+                for call in pending:  # a message among the outputs takes a step: those after it come one later
+                    if len(call) > 2 and isinstance(call[2], int) and call[2] >= item["step_index"]:
+                        call[2] += 1
             if kind == "USER_INPUT" and item.get("source") == "USER_EXPLICIT":
                 pending.clear()
                 self.human(ctx, unwrap_t3_user(content), cwd, ts)
             elif kind == "PLANNER_RESPONSE":
-                pending[:] = [[str(c.get("name") or ""), command_dir(t3_tool_args(c.get("args")).get("CommandLine"), cwd)]
-                              for c in item.get("tool_calls") or [] if isinstance(c, dict)]
+                calls = [c for c in item.get("tool_calls") or [] if isinstance(c, dict)]
+                step = item.get("step_index")
+                pending[:] = [[str(c.get("name") or ""), command_dir(t3_tool_args(c.get("args")).get("CommandLine"), cwd),
+                               step + number if isinstance(step, int) else None] for number, c in enumerate(calls, 1)]
             elif kind == "GENERIC" and content:
-                folder = cwd
-                if pending:  # a file or thread being read may quote an error: only a command's output counts
-                    name, folder = pending.pop(0)
+                folder, call = cwd, t3_answered(pending, item.get("step_index"))
+                if call:  # a file or thread being read may quote an error: only a command's output counts
+                    name, folder = call[:2]
                     shell = name == "run_command" and not re.search(r"^Showing lines \d+-\d+ of \d+", content, re.M)
                 else:
                     shell = "Command exited with code" in content or "Command output:" in content
@@ -426,6 +450,17 @@ class Scanner:
                 finished = T3_TASK_FINISHED.search(content[:T3_HEADER])
                 if finished and finished[1] in tasks:
                     self.tool_output(ctx, t3_whole_output(path, content), tasks.pop(finished[1]), ts)
+
+
+def t3_answered(pending: list[list], step) -> list | None:
+    """Take from `pending` the call an output answers. Outputs carry no call id, but their steps follow the call's in the
+    order of the calls, whatever order they were written in. Without a step, it is the first call."""
+    if not pending:
+        return None
+    if isinstance(step, int) and all(len(call) > 2 and isinstance(call[2], int) for call in pending):
+        number = next((n for n, call in enumerate(pending) if call[2] == step), None)
+        return None if number is None else pending.pop(number)
+    return pending.pop(0)
 
 
 def codex_command_dir(call: dict, cwd) -> str | None:
@@ -444,6 +479,85 @@ def codex_command_dir(call: dict, cwd) -> str | None:
     if isinstance(command, list):  # ["bash", "-lc", SCRIPT]
         command = command[-1] if command else None
     return command_dir(command, cwd)
+
+
+# Codex's `exec` tool runs JavaScript that calls other tools: `text(await tools.exec_command({cmd: "...", workdir: "..."}))`.
+# Strings and comments match whole, so that what is inside them is not taken for a call or an argument.
+JS_STRING = r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)"""
+JS_TOKEN = re.compile(rf"""//[^\n]*|/\*.*?\*/|\btools\.(?P<tool>\w+)
+                       |(?<![\w$.])(?P<quote>["']?)(?P<key>cmd|workdir|session_id)(?P=quote)\s*:\s*(?P<value>{JS_STRING}|\d+)
+                       |{JS_STRING}""", re.S | re.X)
+JS_ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(.))", re.S)
+CODEX_SHELL = ("exec_command", "write_stdin")
+CODEX_HEADER = re.compile(r"Script [^\n]*\n(?:Wall time[^\n]*\n)?Output:\n?")
+CODEX_RUNNING = re.compile(r"Script running with cell ID (\S+)")
+CODEX_TRUNCATED = re.compile(r"Warning: truncated output[^\n]*\n(?:Total output lines:[^\n]*\n)?\s*")
+
+
+def js_string(literal: str) -> str:
+    """The value of a JavaScript string literal."""
+    named = {"n": "\n", "t": "\t", "r": "\r", "\n": ""}
+    return JS_ESCAPE.sub(lambda m: chr(int(m[1] or m[2], 16)) if m[1] or m[2] else named.get(m[3], m[3]), literal[1:-1])
+
+
+def codex_script(code: str, cwd, shells: dict) -> dict:
+    """What an `exec` script runs: {"dirs": the directory of each command, "only": it calls no other tool}."""
+    calls: list[tuple[str, dict]] = []
+    for token in JS_TOKEN.finditer(code):
+        if token["tool"]:
+            calls.append((token["tool"], {}))
+        elif token["key"] and calls:
+            value = token["value"]
+            calls[-1][1].setdefault(token["key"], value if value.isdigit() else js_string(value))
+    commands = [(tool, args) for tool, args in calls if tool in CODEX_SHELL]
+    return {"dirs": [shells.get(args.get("session_id"), cwd) if tool == "write_stdin"
+                     else codex_command_dir({"arguments": args}, cwd) for tool, args in commands],
+            "only": len(commands) == len(calls)}
+
+
+def codex_wait_cell(call: dict) -> str | None:
+    """The cell a `wait` call waits for: a script that went on after its own call returned."""
+    try:
+        args = json.loads(call.get("arguments") or "")
+    except (TypeError, ValueError):
+        return None
+    return str(args.get("cell_id")) if isinstance(args, dict) else None
+
+
+def codex_command_results(value) -> list[dict]:
+    """The command results in a decoded value: {"output": TEXT, "exit_code" or "session_id", "wall_time_seconds"}."""
+    if isinstance(value, dict) and isinstance(value.get("output"), str) and value.keys() & {"wall_time_seconds", "exit_code"}:
+        return [value]
+    inner = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+    return [result for item in inner for result in codex_command_results(item)]
+
+
+def codex_script_outputs(script: dict, output, shells: dict) -> list[tuple[str, str | None]]:
+    """(text, directory) of what a script's commands printed. Results come in the order of the commands; when their
+    numbers differ (a loop, a result not shown), the directory is known only if all commands share it."""
+    results, rest = [], []
+    for block in [output] if isinstance(output, str) else [texts([b]) for b in output or []]:
+        block = CODEX_TRUNCATED.sub("", CODEX_HEADER.sub("", block, count=1), count=1)
+        while block := block.lstrip("\r\n"):
+            try:
+                value, end = json.JSONDecoder(strict=False).raw_decode(block) if block[0] in "{[" else (None, 0)
+            except ValueError:
+                end = 0
+            found = codex_command_results(value) if end else []
+            if not found:
+                rest.append(block)  # not a command's result as the tool returns it, but maybe its text alone
+                break
+            results += found
+            block = block[end:]
+    dirs = script["dirs"]
+    shared = dirs[0] if len(set(dirs)) == 1 else None
+    placed = []
+    for number, result in enumerate(results):
+        folder = dirs[number] if len(dirs) == len(results) else shared
+        if result.get("exit_code") is None and result.get("session_id") is not None:
+            shells[str(result["session_id"])] = folder
+        placed.append((result["output"], folder))
+    return placed + [(text, shared) for text in rest if script["only"] and dirs]
 
 
 # What Antigravity writes about a command it moved to the background, and about an output too long for the transcript.

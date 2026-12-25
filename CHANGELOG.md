@@ -15,6 +15,14 @@
   report. Run `bin/friction scan --all` once to pick up what was missed;
   events journaled under a wrong project stay, and a consumer's finding among
   them is journaled again under the right one.
+- **`bin/friction scan` pairs outputs with commands more strictly.** In a
+  Claude Code transcript only a `Bash` result counts, so a file read that
+  quotes `TS2305` is no longer friction. Antigravity outputs are matched to
+  their calls by step, not by the order they were written in. Codex's `exec`
+  scripts (`tools.exec_command({cmd: ...})`) are read: each command's output
+  counts in the directory that command ran in, also when it finishes in a
+  later call. The detectors in `hooks/friction_journal.py` now drop a
+  terminal's colours and `\r\n` themselves, before they look for a finding.
 - **`hooks/delegate_brief.py` intercepts T3's deferred `tool_call` router and
   `**Role:**` syntax.** Extended `hooks/delegate_brief.py`,
   `hooks/register.py`, and `hooks/register_antigravity.py` to match
