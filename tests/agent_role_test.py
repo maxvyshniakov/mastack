@@ -81,6 +81,10 @@ class AgentRoleTests(unittest.TestCase):
     def test_explicit_prompt_markers_apply_aliases_and_prefer_earliest_match(self):
         cases = [
             ("Build lane", "Role: implementer\nTickets: acme/app#1", model_id("opus"), "medium"),
+            ("Build lane", "**Role**: implementer\nTickets: acme/app#1", model_id("opus"), "medium"),
+            ("Build lane", "**Role:** implement\nTickets: acme/app#1", model_id("opus"), "medium"),
+            ("Build lane", "- **Role:** implementer\nTickets: acme/app#1", model_id("opus"), "medium"),
+            ("Check diff", "* **Role:** reviewer\nInspect changes", model_id("opus"), "high"),
             ("Check diff", "[role: reviewer] Inspect changes", model_id("opus"), "high"),
             ("Write spec", "Role: specify\nScope: models", model_id("opus"), "high"),
             ("Fix parser", "Role: implement\nNote: fix how [role: scout] is parsed", model_id("opus"), "medium"),

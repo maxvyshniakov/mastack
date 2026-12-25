@@ -37,23 +37,19 @@ manual worktree path (when `docs/agents/publishing.md` names none):
 
 ## Launch
 
-Run `<this skill's directory>/scripts/role <role>` (with
-`[--harness auto|claude|t3]`, `--family`, `--exclude-family`,
-`--exclude-model`, `--against <author-model>`, or `--pair` for cross-family
-two-model panels) and pass its model and reasoning option on **every** launch.
+Hooks (`hooks/delegate_brief.py`, `hooks/agent_role.py`) fill default role
+models, effort, and `Role:` headers on launch; call
+`<this skill's directory>/scripts/role <role>` explicitly for overrides
+(`--against <author-model>`, `--pair`, `--family`, `--exclude-family`,
+`--exclude-model`, `--harness auto|claude|t3`).
 For task-shape balance in `implement`, use the default (`opus`) for migrations,
 security, and cross-surface work, and `--family google` (`neon`) when fanning
 out fast localized fixes or refactors.
 When the owner chooses or changes role models in a session (unless explicitly
 "only for this task"), persist them via
 `scripts/role --pin <role> <model> [effort]`, and report active pins
-(`scripts/role --pins`):
+(`scripts/role --pins`).
 
-- **T3 Code (`delegate_task`)**: set `isolation: "worktree"` for parallel
-  implementers, `target.model` to `id`, `target.options.<option>` to `effort`,
-  and include `Role: <role>` in `task`.
-- **Claude Code (`Agent`)**: pass `model` and `effort`; include `Role: <role>`
-  so `hooks/agent_role.py` fills them if omitted.
 - **Scout / Advisor (optional, read-only)**: spawn `scripts/role scout` when a
   wide read-only pointer search would bloat coordinator context, or
   `scripts/role specify` as a one-shot read-only advisor if a worker stalls on

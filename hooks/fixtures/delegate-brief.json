@@ -8,6 +8,12 @@
       "changed": {"task": "Role: implement\nRead {implementer}, then:\n\nFix the parser in src/parse.ts."}
     },
     {
+      "name": "a bold-colon role line without the implementer rules gets only the rules",
+      "args": {"role": "implementation", "isolation": "worktree", "task": "**Role:** implement\nTickets: acme/app#1.",
+               "target": {"model": "claude-test-1", "options": {"effort": "medium"}}},
+      "changed": {"task": "Read {implementer}, then:\n\n**Role:** implement\nTickets: acme/app#1."}
+    },
+    {
       "name": "a role line without the implementer rules gets only the rules",
       "args": {"role": "implementation", "isolation": "worktree", "task": "Role: implement\nTickets: acme/app#1.",
                "target": {"model": "claude-test-1", "options": {"effort": "medium"}}},
@@ -132,6 +138,11 @@
     {
       "name": "the role under an alias, bold, in a list",
       "args": {"role": "implementation", "isolation": "worktree", "task": "- **Role**: implementer\n- Read IMPLEMENTER.md first.",
+               "target": {"model": "claude-test-1", "options": {"effort": "medium"}}}
+    },
+    {
+      "name": "the role with colon inside bold, in a list",
+      "args": {"role": "implementation", "isolation": "worktree", "task": "- **Role:** implementer\n- Read IMPLEMENTER.md first.",
                "target": {"model": "claude-test-1", "options": {"effort": "medium"}}}
     },
     {
