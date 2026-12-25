@@ -26,6 +26,11 @@ Fetch with `--prune`, then list:
   `<this skill's directory>/scripts/worktree-gc --dry-run --prune`. Also check
   `<repo>/.worktrees/` and `<repo>/.claude/worktrees/` for orphans (`.git` file
   pointing at a worktree git no longer knows) and leftover folders.
+- **Forgotten unmerged worktrees**: if `~/.local/state/spawnfather/unowned.json`
+  exists, its `resources` of kind `worktree` whose `why` names unmerged commits
+  (or commits not in a base) and whose `age` (seconds idle) is over 7 days.
+  Nothing removes these by itself: put one line in what remains (how many, the
+  oldest's age, total `size` in GB) and ask.
 - **Folders next to the repository** (`<repo>-*` in parent dir): classify each as
   a repo worktree (treat as above), an orphan (dangling `.git` file or
   `git worktree prune --dry-run` hit), a clone (own `.git` dir — check unpushed
@@ -40,8 +45,9 @@ Safe without asking:
 - branches whose every commit is in `origin/<base>`, and their clean, idle
   worktrees (including merged T3 Code worktree bundles via
   `<this skill's directory>/scripts/worktree-gc --prune`, which leaves T3
-  threads untouched). It lists as `unknown` what it cannot prove, such as an
-  ignored `.env` that exists only there: show the owner the path, never the
+  threads untouched; a bundle in which nothing was committed goes after 24
+  idle hours, an empty `t3-*` folder after one). It lists as `unknown` what it
+  cannot prove, such as an ignored `.env` that exists only there: show the owner the path, never the
   content, and copy the file out or delete it as they say;
 - processes and temporary files this task started.
 

@@ -28,6 +28,10 @@ be proven. Remove needs all of:
     reflog and the branch's: a brand-new worktree looks merged too. In a
     bundle one such repository is enough; the others only have to be clean
     and merged. A reflog that is missing or unreadable is unknown.
+    A target where no repository has such commits is removed only after 24
+    hours without activity (folder, HEAD, index, HEAD reflog), and only when
+    every HEAD is an ancestor of a remote base: its task committed nothing,
+    or the repository that had the commits is already gone.
   - Every commit those reflogs name is in a base, or was amended, rebased or
     cherry-picked into one that is. A dropped commit has no other reference.
     A squash of several commits does not name them, so it is unknown.
@@ -40,7 +44,11 @@ Besides:
   - Never uses `rm -rf`; removes worktrees via `git worktree remove`, deletes
     merged non-protected branches with `git branch -d` (`-D` only for
     content-merged squash/rebase branches), and removes an empty bundle dir
-    only when nothing unknown remains inside it. Never touches T3 threads.
+    only when nothing unknown remains inside it. A `git branch -d` that git
+    refuses is reported as a warning. Never touches T3 threads.
+  - A `t3-*` directory with no worktree left, holding nothing but `.DS_Store`
+    and unchanged for an hour, is removed with `rmdir`; any other file inside
+    keeps it, and is named.
 """
 from __future__ import annotations
 
@@ -53,10 +61,15 @@ import pathlib
 import re
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 
 PROTECTED_BRANCHES = frozenset({"main", "dev", "master"})
 IGNORABLE_LEFTOVERS = frozenset({".DS_Store"})
+NO_WORKTREES = "no linked git worktrees found inside directory"
+# Seconds without activity before a target with no commits of its own, and an empty `t3-*` directory, may go.
+NO_COMMITS_IDLE = 24 * 3600
+EMPTY_DIR_IDLE = 3600
 # Ignored files that hold settings or secrets, by lower-case name, and the folders whose content is made again.
 SETTINGS = (".env*", "*.local", "*.pem", "*.key")
 REGENERATED = frozenset({"node_modules", ".venv", "venv", "site-packages", "__pycache__", ".tox", ".build", "build",
@@ -85,6 +98,7 @@ class WorktreeCheck:
     keep: str | None = None  # why it must stay
     unknown: str | None = None  # what could not be proven
     no_commits: str | None = None  # clean and merged, but nothing shows commits of its own
+    last_active: float | None = None  # when its folder, HEAD, index or HEAD reflog last changed
 
 
 @dataclass
@@ -111,6 +125,7 @@ class TargetResult:
     worktrees: list[str] = field(default_factory=list)
     deleted_branches: list[str] = field(default_factory=list)
     leftover_entries: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
 
 
 def run_git(cwd: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -119,6 +134,8 @@ def run_git(cwd: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        # Reading must not count as activity: without this `git status` rewrites the index it refreshed.
+        env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
     )
 
 
@@ -198,7 +215,7 @@ def classify_target(target: pathlib.Path) -> tuple[bool, list[pathlib.Path], str
         if child_git.is_file():
             worktrees.append(child)
     if not worktrees:
-        return True, [], "no linked git worktrees found inside directory"
+        return True, [], NO_WORKTREES
     return True, worktrees, None
 
 
@@ -356,6 +373,39 @@ def lost_commits(
     return [sha for sha in left if not settled(sha) and (sha in made or not on_another_ref(sha))]
 
 
+def last_activity(wt: pathlib.Path) -> float | None:
+    """When the worktree's folder, HEAD, index or HEAD reflog last changed; None when that cannot be read."""
+    git_dir = run_git(wt, "rev-parse", "--absolute-git-dir")
+    if git_dir.returncode != 0 or not git_dir.stdout.strip():
+        return None
+    admin = pathlib.Path(git_dir.stdout.strip())
+    try:
+        times = [wt.stat().st_mtime, (admin / "HEAD").stat().st_mtime]
+    except OSError:
+        return None
+    for name in ("index", "logs/HEAD"):
+        try:
+            times.append((admin / name).stat().st_mtime)
+        except OSError:
+            pass
+    return max(times)
+
+
+def not_abandoned(checks: list[WorktreeCheck], now: float) -> list[str]:
+    """Why a target none of whose repositories has commits of its own is not proven abandoned; empty when it is."""
+    why = []
+    for c in checks:
+        name = c.path.name
+        if c.merged_by != "ancestry" or not (c.merged_into or "").startswith("refs/remotes/"):
+            why.append(f"{name}: HEAD is not an ancestor of a remote base")
+        elif c.last_active is None:
+            why.append(f"{name}: cannot tell when it was last active")
+        elif now - c.last_active < NO_COMMITS_IDLE:
+            hours = max(now - c.last_active, 0) / 3600
+            why.append(f"{name}: active {hours:.1f} h ago (under {NO_COMMITS_IDLE // 3600} h)")
+    return why
+
+
 def inspect_worktree(wt: pathlib.Path, removed: list[pathlib.Path]) -> WorktreeCheck:
     check = WorktreeCheck(path=wt)
     common = run_git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir")
@@ -374,6 +424,7 @@ def inspect_worktree(wt: pathlib.Path, removed: list[pathlib.Path]) -> WorktreeC
     if top.returncode != 0 or pathlib.Path(os.path.realpath(top.stdout.strip())) != wt:
         check.unknown = f"{wt.name}: orphan worktree path"
         return check
+    check.last_active = last_activity(wt)
 
     lock = run_git(wt, "rev-parse", "--path-format=absolute", "--git-path", "locked")
     if lock.returncode == 0 and os.path.exists(lock.stdout.strip()):
@@ -503,6 +554,8 @@ def only_copy(here: pathlib.Path, there: pathlib.Path, removed: list[pathlib.Pat
 def decide(target: pathlib.Path, processes: ProcessCheck, caller_cwd: pathlib.Path) -> Decision:
     """Remove, keep or unknown, for a dry run and a real run alike. Changes nothing."""
     is_bundle, worktrees, err = classify_target(target)
+    if err == NO_WORKTREES and target.name.startswith("t3-"):
+        return decide_empty(target, processes, caller_cwd)
     if err:
         return Decision("keep", is_bundle, [err])
     paths = [str(w) for w in worktrees]
@@ -515,13 +568,33 @@ def decide(target: pathlib.Path, processes: ProcessCheck, caller_cwd: pathlib.Pa
     if keep:
         return Decision("keep", is_bundle, keep, checks, paths)
     unknown = [c.unknown for c in checks if c.unknown]
-    # Sibling repositories a bundle's task never changed are normal; a target where none changed is not proven done.
+    # Sibling repositories a bundle's task never changed are normal; a target where none changed is not proven done
+    # until it has been left alone for a day.
     without = [c.no_commits for c in checks if c.no_commits]
-    if len(without) == len(checks):
-        unknown += without
+    if len(without) == len(checks) and (waiting := not_abandoned(checks, time.time())):
+        unknown += without + waiting
     if processes.failure:
         unknown.append(processes.failure)
     return Decision("unknown" if unknown else "remove", is_bundle, unknown, checks, paths)
+
+
+def decide_empty(target: pathlib.Path, processes: ProcessCheck, caller_cwd: pathlib.Path) -> Decision:
+    """A `t3-*` directory with no worktree in it: remove when it holds nothing and has not changed for an hour."""
+    try:
+        entries = sorted(target.iterdir())
+        changed = target.stat().st_mtime
+    except OSError as exc:
+        return Decision("unknown", True, [f"cannot read directory ({exc.strerror or exc})"])
+    other = [e.name for e in entries if e.name not in IGNORABLE_LEFTOVERS or e.is_symlink() or not e.is_file()]
+    if other:
+        return Decision("keep", True, [f"no linked git worktrees inside, but it holds {some(other)}"])
+    if active_reason := has_active_process(target, processes.cwds, caller_cwd):
+        return Decision("keep", True, [active_reason])
+    if time.time() - changed < EMPTY_DIR_IDLE:
+        return Decision("keep", True, [f"empty directory, changed under {EMPTY_DIR_IDLE // 3600} h ago"])
+    if processes.failure:
+        return Decision("unknown", True, ["empty directory", processes.failure])
+    return Decision("remove", True, ["empty directory"])
 
 
 def process_target(
@@ -545,6 +618,7 @@ def process_target(
         )
 
     deleted_branches: list[str] = []
+    warnings: list[str] = []
     errors: list[str] = []
     for c in checks:
         assert c.repo_root is not None
@@ -561,6 +635,9 @@ def process_target(
                 br = run_git(c.repo_root, "branch", flag, c.branch)
                 if br.returncode == 0:
                     deleted_branches.append(f"{c.repo_root.name}:{c.branch}")
+                else:
+                    said = " ".join((br.stderr.strip() or br.stdout.strip() or f"exit {br.returncode}").split())
+                    warnings.append(f"branch {c.repo_root.name}:{c.branch} not deleted (git branch {flag}: {said})")
 
     leftovers: list[str] = []
     if is_bundle and not errors and target.exists():
@@ -572,6 +649,8 @@ def process_target(
                     leftovers.append(f"{entry.name} ({exc})")
             else:
                 leftovers.append(entry.name)
+        if leftovers and not checks:
+            errors.append("directory is no longer empty")
         if not leftovers:
             try:
                 target.rmdir()
@@ -582,10 +661,11 @@ def process_target(
         target=target,
         is_bundle=is_bundle,
         status="error" if errors else "removed",
-        reasons=errors,
+        reasons=errors or decision.reasons,
         worktrees=decision.worktrees,
         deleted_branches=deleted_branches,
         leftover_entries=leftovers,
+        warnings=warnings,
     )
 
 
@@ -687,6 +767,7 @@ def main(argv: list[str] | None = None) -> int:
                 "worktrees": r.worktrees,
                 "deleted_branches": r.deleted_branches,
                 "leftover_entries": r.leftover_entries,
+                "warnings": r.warnings,
                 "reasons": r.reasons,
             }
             for r in results
@@ -708,6 +789,8 @@ def main(argv: list[str] | None = None) -> int:
                 suffix += f" [deleted {len(r.deleted_branches)} branch(es)]"
             if r.leftover_entries:
                 suffix += f" [leftovers: {', '.join(r.leftover_entries)}]"
+            if r.warnings:
+                suffix += f" [warning: {'; '.join(r.warnings)}]"
             if r.reasons:
                 suffix += f" — {'; '.join(r.reasons)}"
             print(f"{tag}: {format_path(r.target)}{suffix}")

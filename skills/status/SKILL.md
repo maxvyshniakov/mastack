@@ -16,6 +16,11 @@ from here). Skip unset sources and report what was skipped.
   `docs/agents/issue-tracker.md`. Note items waiting on the owner.
 - **Git**: per repo in scope — branch, ahead/behind upstream, uncommitted
   changes, unpushed commits, stashes, unmerged branches, worktrees.
+- **Forgotten worktrees**: if `~/.local/state/spawnfather/unowned.json` exists,
+  its `resources` of kind `worktree` whose `why` names unmerged commits (or
+  commits not in a base) and whose `age` (seconds idle) is over 7 days. Give
+  them one line under Loose ends: how many, the oldest's age, their total
+  `size` (bytes) in GB.
 - **Lanes**: if a lane tool is installed (e.g. `lanefather list`), running and
   queued lanes with their claims.
 - **Machine**: `slotfather status` for who holds and who waits for slots.

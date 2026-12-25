@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **`worktree-gc` no longer leaves T3 bundles behind for ever.** A bundle in
+  which no repository has commits of its own (the task committed nothing, or
+  the repository that had the commits was removed separately) was `unknown`
+  on every run. It is now removed once every worktree in it is clean, an
+  ancestor of a remote base, with a reflog that shows nothing lost, and 24
+  hours without activity; younger ones stay `unknown`. A `t3-*` folder with no
+  worktree left, holding at most `.DS_Store` and unchanged for an hour, is
+  removed with `rmdir`; any other file keeps it and is named. A `git branch -d`
+  that git refuses is reported as a warning instead of passing silently.
+  Reading a worktree no longer rewrites its index. `status` and `cleanup` show
+  unmerged worktrees idle for over 7 days from spawnfather's `unowned.json`.
 - **No command erases Docker data unasked.** New Bash check `docker_data`, in
   Claude Code and Antigravity sessions: `docker compose down -v`,
   `docker volume rm`, `docker volume prune` and the like are refused, unless the
