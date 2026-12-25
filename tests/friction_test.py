@@ -1168,6 +1168,27 @@ class LintFindingTests(FrictionCase):
         self.assertEqual([e["file"] for e in self.events()], ["src/claude.tsx", "src/codex.tsx"])
         self.assertFalse((self.tmp / "hook-state" / "owner-turns.jsonl").exists(), "the old request is not indexed")
 
+    def test_a_claude_result_without_a_directory_or_an_id_is_not_misplaced(self):
+        def line(kind: str, cwd, **block) -> str:
+            return json.dumps({"type": kind, "timestamp": "2026-12-15T12:00:00Z", "cwd": cwd and str(cwd),
+                               "message": {"content": [block]}}) + "\n"
+
+        def lint(name: str) -> str:
+            return f"  src/{name}.tsx:3:7  ui-kit/no-restyle\n"
+
+        self.lint_session("s-moved")  # writes the settings
+        bash = {"type": "tool_use", "name": "Bash", "input": {"command": "bun run lint"}}
+        (self.tmp / "claude" / "app" / "s-moved.jsonl").write_text(
+            line("user", self.app, type="text", text="Lint both")
+            + line("assistant", self.kit_repo, **bash, id="bash-1")
+            + line("user", None, type="tool_result", tool_use_id="bash-1", content=lint("own"))
+            + line("assistant", self.app, **bash)
+            + line("user", self.app, type="tool_result", content=lint("nobody"))
+            + line("assistant", self.app, **bash, id="bash-2")
+            + line("user", self.app, type="tool_result", tool_use_id="bash-2", content=lint("app")))
+        self.run_friction("scan", "--quiet")
+        self.assertEqual([e["file"] for e in self.events()], ["src/app.tsx"])
+
     def test_a_relative_cd_starts_from_the_session_directory_when_the_call_names_none(self):
         self.lint_session("s-no-cwd", ("2026-12-15T11:00:00Z", self.app, "true", "ok"),
                           ("2026-12-15T11:00:01Z", None, "cd ../ui-kit && bun run lint", "  src/a.tsx:3:7  ui-kit/no-restyle\n"))
