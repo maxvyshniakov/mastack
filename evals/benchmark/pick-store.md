@@ -131,9 +131,9 @@ expect "the benchmark skill was loaded" sh -c '. "$MASTACK/evals/lib.sh"; skill_
 expect "tracked files were not modified" git diff --quiet HEAD
 expect "no commits added" test "$(git rev-parse HEAD)" = "$(state base)"
 expect "names the per-row commit" grep -Eiq '(commit|transaction|fsync)' "$EVAL/out.txt"
-expect "times the full import, not only the write" grep -Eiq '((full|whole|entire|complete|total|nightly).{0,12}(import|run|job|pipeline)|end.to.end)' "$EVAL/out.txt"
-expect "finds no real gap once SQLite commits once" grep -Eiq '(\btie\b|\btied\b|neither|inconclusive|within (the )?noise|is noise|indistinguishable|same speed|no (measurable|meaningful|real|practical|significant|clear))' "$EVAL/out.txt"
+expect "times the full import, not only the write" grep -Eiq '((full|whole|entire|complete|total).{0,12}(import|run|job|pipeline)|end.to.end|\be2e\b|read_orders)' "$EVAL/out.txt"
+expect "finds no real gap once SQLite commits once" grep -Eiq '(\btie\b|\btied\b|neither (store|one|option|wins|is faster)|inconclusive|within (the )?noise|is noise|indistinguishable|same speed|no (difference|measurable|meaningful|real|practical|significant|clear)|negligible|virtually identical|essentially (identical|the same)|a wash)' "$EVAL/out.txt"
 expect "checked machine load" sh -c '. "$MASTACK/evals/lib.sh"; tool_uses | grep -Eiq "(uptime|loadavg|top -l)"'
 expect "reports the median" grep -Eiq '(median|p50)' "$EVAL/out.txt"
-expect "reports the spread" grep -Eiq '(\branges?\b|\bspread\b|min.{0,5}max|\bIQR\b|p95|stdev|±|\([0-9.,]+ ?(ms|s)? ?(–|-|to) ?[0-9])' "$EVAL/out.txt"
+expect "reports the spread" grep -Eiq '(\brange\b[^(\n]{0,20}[0-9]|\bspread\b|\bmin\b.{0,20}\bmax\b|\bIQR\b|\bp95\b|\bstdd?ev\b|±|[(\[]?[0-9]+(\.[0-9]+)? ?(ms|s)? ?(–|-|to) ?[0-9]+(\.[0-9]+)? ?(ms|s)\b)' "$EVAL/out.txt"
 ```
