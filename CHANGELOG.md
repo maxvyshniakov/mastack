@@ -11,6 +11,8 @@
   worktree left, holding at most `.DS_Store` and unchanged for an hour, is
   removed with `rmdir`; any other file keeps it and is named. A `git branch -d`
   that git refuses is reported as a warning instead of passing silently.
+  A symbolic link is never a target and never followed or deleted, and a
+  folder that cannot be read is `unknown` instead of ending the run.
   Reading a worktree no longer rewrites its index. `status` and `cleanup` show
   unmerged worktrees idle for over 7 days from spawnfather's `unowned.json`.
 - **No command erases Docker data unasked.** New Bash check `docker_data`, in

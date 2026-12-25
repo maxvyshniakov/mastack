@@ -49,6 +49,8 @@ Besides:
   - A `t3-*` directory with no worktree left, holding nothing but `.DS_Store`
     and unchanged for an hour, is removed with `rmdir`; any other file inside
     keeps it, and is named.
+  - A symbolic link is never a target and is never followed or deleted, also
+    when it is named `.DS_Store`. A directory that cannot be read is unknown.
 """
 from __future__ import annotations
 
@@ -67,6 +69,7 @@ from dataclasses import dataclass, field
 PROTECTED_BRANCHES = frozenset({"main", "dev", "master"})
 IGNORABLE_LEFTOVERS = frozenset({".DS_Store"})
 NO_WORKTREES = "no linked git worktrees found inside directory"
+CANNOT_READ = "cannot read directory"
 # Seconds without activity before a target with no commits of its own, and an empty `t3-*` directory, may go.
 NO_COMMITS_IDLE = 24 * 3600
 EMPTY_DIR_IDLE = 3600
@@ -191,8 +194,21 @@ def has_active_process(target: pathlib.Path, active_cwds: set[pathlib.Path], cal
     return None
 
 
+def is_ignorable_leftover(entry: pathlib.Path) -> bool:
+    """A file the system drops into any folder. A link of that name is somebody's, and is not followed."""
+    return entry.name in IGNORABLE_LEFTOVERS and not entry.is_symlink() and entry.is_file()
+
+
 def classify_target(target: pathlib.Path) -> tuple[bool, list[pathlib.Path], str | None]:
-    """Return (is_bundle, worktree_paths, error_reason)."""
+    """Return (is_bundle, worktree_paths, error_reason). The reason begins with CANNOT_READ when the directory, or
+    something in it, cannot be looked at."""
+    try:
+        return classify_readable(target)
+    except OSError as exc:
+        return True, [], f"{CANNOT_READ} ({exc.strerror or exc})"
+
+
+def classify_readable(target: pathlib.Path) -> tuple[bool, list[pathlib.Path], str | None]:
     if not target.exists():
         return False, [], "missing path"
     if not target.is_dir():
@@ -205,7 +221,7 @@ def classify_target(target: pathlib.Path) -> tuple[bool, list[pathlib.Path], str
 
     worktrees: list[pathlib.Path] = []
     for child in sorted(target.iterdir()):
-        if child.name in IGNORABLE_LEFTOVERS:
+        if is_ignorable_leftover(child):
             continue
         if not child.is_dir():
             continue
@@ -510,7 +526,8 @@ def find_ignored_losses(check: WorktreeCheck, removed: list[pathlib.Path]) -> No
     wt, main = check.path, check.repo_root
     assert main is not None
     listed = subprocess.run(["git", "-C", str(wt), "ls-files", "-z", "--others", "--ignored", "--exclude-standard"],
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
     found = []
     if listed.returncode != 0 or listed.stderr.strip():  # a folder it cannot open is only a warning
         found.append("git could not list every ignored file")
@@ -557,7 +574,7 @@ def decide(target: pathlib.Path, processes: ProcessCheck, caller_cwd: pathlib.Pa
     if err == NO_WORKTREES and target.name.startswith("t3-"):
         return decide_empty(target, processes, caller_cwd)
     if err:
-        return Decision("keep", is_bundle, [err])
+        return Decision("unknown" if err.startswith(CANNOT_READ) else "keep", is_bundle, [err])
     paths = [str(w) for w in worktrees]
     active_reason = has_active_process(target, processes.cwds, caller_cwd)
     if active_reason:
@@ -581,11 +598,10 @@ def decide(target: pathlib.Path, processes: ProcessCheck, caller_cwd: pathlib.Pa
 def decide_empty(target: pathlib.Path, processes: ProcessCheck, caller_cwd: pathlib.Path) -> Decision:
     """A `t3-*` directory with no worktree in it: remove when it holds nothing and has not changed for an hour."""
     try:
-        entries = sorted(target.iterdir())
+        other = [entry.name for entry in sorted(target.iterdir()) if not is_ignorable_leftover(entry)]
         changed = target.stat().st_mtime
     except OSError as exc:
-        return Decision("unknown", True, [f"cannot read directory ({exc.strerror or exc})"])
-    other = [e.name for e in entries if e.name not in IGNORABLE_LEFTOVERS or e.is_symlink() or not e.is_file()]
+        return Decision("unknown", True, [f"{CANNOT_READ} ({exc.strerror or exc})"])
     if other:
         return Decision("keep", True, [f"no linked git worktrees inside, but it holds {some(other)}"])
     if active_reason := has_active_process(target, processes.cwds, caller_cwd):
@@ -605,6 +621,12 @@ def process_target(
     processes: ProcessCheck,
     caller_cwd: pathlib.Path,
 ) -> TargetResult:
+    # A link is never followed: what it points at may lie outside the root that was asked for. Links above it
+    # (macOS: /var) are resolved as before.
+    if raw_target.is_symlink():
+        named = pathlib.Path(os.path.realpath(str(raw_target.parent))) / raw_target.name
+        return TargetResult(target=named, is_bundle=False, status="skipped",
+                            reasons=[f"refusing a symbolic link (to {os.path.realpath(str(raw_target))})"])
     target = pathlib.Path(os.path.realpath(str(raw_target)))
     decision = decide(target, processes, caller_cwd)
     is_bundle, checks = decision.is_bundle, decision.checks
@@ -641,17 +663,22 @@ def process_target(
 
     leftovers: list[str] = []
     if is_bundle and not errors and target.exists():
-        for entry in sorted(target.iterdir()):
-            if entry.name in IGNORABLE_LEFTOVERS and entry.is_file():
+        # Nothing is deleted from a folder that stays: look at every entry before the first unlink.
+        try:
+            entries = sorted(target.iterdir())
+            leftovers = [entry.name for entry in entries if not is_ignorable_leftover(entry)]
+        except OSError as exc:
+            entries = []
+            errors.append(f"{CANNOT_READ} {target} ({exc.strerror or exc})")
+        if not leftovers and not errors:
+            for entry in entries:
                 try:
                     entry.unlink()
                 except OSError as exc:
                     leftovers.append(f"{entry.name} ({exc})")
-            else:
-                leftovers.append(entry.name)
         if leftovers and not checks:
             errors.append("directory is no longer empty")
-        if not leftovers:
+        if not leftovers and not errors:
             try:
                 target.rmdir()
             except OSError as exc:
@@ -675,15 +702,21 @@ def discover_prune_targets(root: pathlib.Path, workspaces: list[str] | None) -> 
     targets: list[pathlib.Path] = []
     allowed = set(workspaces) if workspaces else None
     for ws in sorted(root.iterdir()):
-        if not ws.is_dir() or ws.name.startswith("."):
+        # A link may lead out of the root, so it is neither a target nor a place to look for them.
+        if ws.is_symlink() or not ws.is_dir() or ws.name.startswith("."):
             continue
         if allowed is not None and ws.name not in allowed:
             continue
-        if (ws / ".git").exists():
-            targets.append(ws)
+        try:
+            if (ws / ".git").exists():
+                targets.append(ws)
+                continue
+            inside = sorted(ws.iterdir())
+        except OSError:
+            targets.append(ws)  # judged as one target, which says that it cannot be read
             continue
-        for bundle in sorted(ws.iterdir()):
-            if not bundle.is_dir() or bundle.name.startswith("."):
+        for bundle in inside:
+            if bundle.is_symlink() or not bundle.is_dir() or bundle.name.startswith("."):
                 continue
             targets.append(bundle)
     return targets

@@ -118,6 +118,82 @@ class IdleTests(test_worktree_gc.AnswerCase):
         leave_alone(directory, 2)
         self.assertAnswer(directory, "keep", "active", cwd=directory)
 
+    def test_a_link_to_a_directory_elsewhere_is_not_followed(self):
+        outside = self.tmp / "outside" / "t3-staging"
+        outside.mkdir(parents=True)
+        leave_alone(outside, 2)
+        root = self.tmp / "root"
+        (root / "ws").mkdir(parents=True)
+        link = root / "ws" / "t3-link"
+        link.symlink_to(outside)
+        (root / "ws-link").symlink_to(outside.parent)
+
+        pruned = run_gc("--prune", "--root", str(root), "--json")
+        self.assertEqual((pruned.returncode, json.loads(pruned.stdout)), (0, []), pruned.stderr)
+        self.assertTrue(outside.is_dir())
+
+        for options in (("--dry-run",), ()):
+            named = run_gc(*options, "--json", str(link))
+            answer = json.loads(named.stdout)[0]
+            self.assertEqual((answer["status"], answer["target"]), ("skipped", str(link)), named.stderr)
+            self.assertIn("symbolic link", answer["reasons"][0])
+        self.assertTrue(outside.is_dir() and link.is_symlink())
+
+    def test_a_link_named_like_finders_file_is_left_where_it_is(self):
+        precious = self.tmp / "precious.txt"
+        precious.write_text("keep me\n")
+
+        empty = self.tmp / "t3-linked"
+        empty.mkdir()
+        (empty / ".DS_Store").symlink_to(precious)
+        leave_alone(empty, 2)
+        self.assertAnswer(empty, "keep", "it holds .DS_Store")
+
+        bundle = self.tmp / "t3-merged"
+        bundle.mkdir()
+        repo = self.repo()
+        wt = self.worktree(repo, path=bundle / "repo")
+        commit(wt, "work")
+        self.land(repo)
+        (bundle / ".DS_Store").symlink_to(precious)
+        (bundle / "notes.txt").write_text("mine\n")
+        answer = json.loads(run_gc("--json", str(bundle)).stdout)[0]
+        self.assertEqual((answer["status"], answer["leftover_entries"]), ("removed", [".DS_Store", "notes.txt"]))
+        self.assertFalse(wt.exists())
+
+        # A real one is not taken either while something else keeps the folder.
+        (bundle / ".DS_Store").unlink()
+        (bundle / ".DS_Store").write_bytes(b"junk")
+        mixed = self.tmp / "t3-mixed"
+        bundle.rename(mixed)
+        wt = self.worktree(repo, "-b", "feat2", path=mixed / "repo")
+        commit(wt, "more")
+        self.land(repo, "feat2")
+        answer = json.loads(run_gc("--json", str(mixed)).stdout)[0]
+        self.assertEqual((answer["status"], answer["leftover_entries"]), ("removed", ["notes.txt"]))
+        self.assertTrue((mixed / ".DS_Store").is_file())
+        self.assertEqual(precious.read_text(), "keep me\n")
+        self.assertTrue((empty / ".DS_Store").is_symlink())
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads any directory")
+    def test_a_directory_that_cannot_be_read_does_not_stop_the_run(self):
+        root = self.tmp / "root"
+        locked, old = root / "ws" / "t3-locked", root / "ws" / "t3-old"
+        for directory in (locked, old):
+            directory.mkdir(parents=True)
+            leave_alone(directory, 2)
+        locked.chmod(0)
+        try:
+            proc = run_gc("--prune", "--root", str(root), "--json")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            answers = {pathlib.Path(r["target"]).name: r for r in json.loads(proc.stdout)}
+            self.assertEqual({name: r["status"] for name, r in answers.items()},
+                             {"t3-locked": "unknown", "t3-old": "removed"})
+            self.assertIn("cannot read", answers["t3-locked"]["reasons"][0])
+            self.assertTrue(locked.is_dir())
+        finally:
+            locked.chmod(0o755)
+
     def test_a_branch_git_refuses_to_delete_is_reported(self):
         repo = self.repo()
         wt = self.worktree(repo)

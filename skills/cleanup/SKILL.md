@@ -30,7 +30,7 @@ Fetch with `--prune`, then list:
   exists, its `resources` of kind `worktree` whose `why` names unmerged commits
   (or commits not in a base) and whose `age` (seconds idle) is over 7 days.
   Nothing removes these by itself: put one line in what remains (how many, the
-  oldest's age, total `size` in GB) and ask.
+  oldest's age, total `size` in GB; it is bytes, skip if null) and ask.
 - **Folders next to the repository** (`<repo>-*` in parent dir): classify each as
   a repo worktree (treat as above), an orphan (dangling `.git` file or
   `git worktree prune --dry-run` hit), a clone (own `.git` dir — check unpushed
