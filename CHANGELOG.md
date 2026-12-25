@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **`hooks/delegate_brief.py` intercepts T3's deferred `tool_call` router and
+  `**Role:**` syntax.** Extended `hooks/delegate_brief.py`,
+  `hooks/register.py`, and `hooks/register_antigravity.py` to match
+  `mcp__t3-code__tool_call` in Claude Code
+  (`mcp__t3-code__delegate_task|mcp__t3-code__tool_call`) and
+  `mcp_t3-code_tool_call` / lazy `call_mcp_tool` → `tool_call` in Antigravity
+  (`mcp_t3-code_delegate_task|mcp_t3-code_tool_call|call_mcp_tool`), trimming
+  surrounding whitespace on router `name` to match T3's handler.
+  `hooks/agent_role.py` now also accepts colon-inside-bold `**Role:**` lines,
+  and `skills/orchestrate/SKILL.md` trims the launch section to require
+  `Role: <role>` in briefs (and explicit `scripts/role` when no hook runs).
+- **`bin/worktree-gc` re-checks active processes right before deletion.** On a
+  real run, `process_target()` re-runs `collect_active_cwds()` immediately
+  before mutating a worktree or empty `t3-*` directory to close the TOCTOU
+  window during multi-second `--prune` scans, returning `skipped` if a live
+  process entered the target or `unknown` if `lsof` fails.
 - **A delegation keeps its brief after a compaction.** New hook
   `hooks/delegate_brief.py` runs before T3 Code's `delegate_task`, in Claude
   Code and in Antigravity. An orchestrator that lost the `orchestrate` skill

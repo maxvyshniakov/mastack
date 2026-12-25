@@ -290,6 +290,14 @@ class DelegateBriefTests(HookCase):
         # Non-string router names still pass open without crashing.
         self.assertEqual("", self.main({**payloads["claude-router"], "tool_input": {"name": 123, "arguments": BARE}}))
 
+    def test_docs_name_the_current_hook_matchers(self):
+        import delegate_brief
+        for name in ("README.md", "SECURITY.md"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            with self.subTest(doc=name):
+                self.assertIn(delegate_brief.CLAUDE_MATCHER, text, f"{name} missing CLAUDE_MATCHER")
+                self.assertIn(delegate_brief.ANTIGRAVITY_MATCHER, text, f"{name} missing ANTIGRAVITY_MATCHER")
+
 
 if __name__ == "__main__":
     unittest.main()

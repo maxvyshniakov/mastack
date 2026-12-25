@@ -32,9 +32,10 @@ Read these before installing; they are short.
   hooks in `~/.claude/settings.json` after writing a backup:
   `hooks/bash_guard.py` on `PreToolUse[Bash]`, `hooks/agent_role.py` on
   `PreToolUse[Agent]`, `hooks/delegate_brief.py` on
-  `PreToolUse[mcp__t3-code__delegate_task]` (it rewrites the call's `task` and
-  `target`, or denies it; it reads `models.toml` and runs nothing), and
-  configured `lifecycle` handlers (`hooks/lifecycle.py`),
+  `PreToolUse[mcp__t3-code__delegate_task|mcp__t3-code__tool_call]` (it
+  rewrites the call's `task` and `target`, or denies it; it reads
+  `models.toml` and runs nothing), and configured `lifecycle` handlers
+  (`hooks/lifecycle.py`),
   while cleanly removing any legacy mastack `hooks/friction_hook.py` entry from
   `PostToolUse[Bash]`. `--dry-run` shows link, shim-cleanup, and hook changes
   without writing anything. On a live install without `friction.json`, it also
@@ -54,10 +55,12 @@ Read these before installing; they are short.
   Code threads). Non-Claude harnesses (Antigravity `agy` and Antigravity-backed
   T3 Code threads) do not run Claude Code hooks and instead rely on
   `hooks/antigravity_guard.py` (the `git_guard` and `docker_data` rules) and
-  `hooks/delegate_brief.py`, both of which `bin/install` registers in
-  Antigravity's own `hooks.json` files, isolated worktrees and
-  repository Git hooks (such as `lanefather` / `package-kit`
-  `reference-transaction`).
+  `hooks/delegate_brief.py` (matched on
+  `mcp_t3-code_delegate_task|mcp_t3-code_tool_call|call_mcp_tool`), both of
+  which `bin/install` registers in Antigravity's own `hooks.json` files,
+  isolated worktrees and repository Git hooks (such as `lanefather` /
+  `package-kit` `reference-transaction`). Delegations sent through the
+  terminal `acp-mcp-call` fallback bypass MCP `PreToolUse` hooks.
 - **`bin/eval`** starts real Claude Code, Antigravity (`agy`), or Codex sessions
   in scratch directories under the system temp directory (see
   [evals/README.md](evals/README.md)): Claude runs in `--permission-mode auto`
