@@ -21,8 +21,10 @@
   their calls by step, not by the order they were written in. Codex's `exec`
   scripts (`tools.exec_command({cmd: ...})`) are read: each command's output
   counts in the directory that command ran in, also when it finishes in a
-  later call. The detectors in `hooks/friction_journal.py` now drop a
-  terminal's colours and `\r\n` themselves, before they look for a finding.
+  later call, and nowhere when it may come from either of two repositories.
+  `--since` no longer loses the output of a command called just before it.
+  The detectors in `hooks/friction_journal.py` now drop a terminal's colours
+  and `\r\n` themselves, before they look for a finding.
 - **`hooks/delegate_brief.py` intercepts T3's deferred `tool_call` router and
   `**Role:**` syntax.** Extended `hooks/delegate_brief.py`,
   `hooks/register.py`, and `hooks/register_antigravity.py` to match

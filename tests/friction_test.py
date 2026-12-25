@@ -1220,6 +1220,65 @@ class LintFindingTests(FrictionCase):
                     self.assertEqual(outputs({"dirs": ["/x"], "only": True}, output, {}), found + [(o, "/x") for o in others])
                     self.assertEqual(outputs({"dirs": ["/x"], "only": False}, output, {}), found)
 
+    def test_codex_output_of_an_unknown_repository_counts_nowhere(self):
+        codex = self.tmp / "codex"
+        codex.mkdir()
+        (self.config / "friction.json").write_text(json.dumps({**self.config_data(), "sources": {
+            "claude": str(self.tmp / "claude"), "codex": str(codex), "t3": str(self.tmp / "t3")}}))
+        payloads: list[dict] = []
+
+        def lint(name: str) -> str:
+            return f"  src/{name}.tsx:3:7  ui-kit/no-restyle\n"
+
+        def ran(name: str) -> str:
+            return json.dumps({"wall_time_seconds": 0.1, "exit_code": 0, "output": lint(name)})
+
+        def started(session: int) -> str:
+            return json.dumps({"wall_time_seconds": 1, "session_id": session, "output": ""})
+
+        def output(call: str, *blocks: str, cell: str = "") -> None:
+            header = f"Script {f'running with cell ID {cell}' if cell else 'completed'}\nWall time 0.1 seconds\nOutput:\n"
+            payloads.append({"type": "custom_tool_call_output", "call_id": call,
+                             "output": [{"type": "input_text", "text": text} for text in (header, *blocks)]})
+
+        def script(call: str, code: str, *blocks: str, cell: str = "") -> None:
+            payloads.append({"type": "custom_tool_call", "name": "exec", "call_id": call, "input": code})
+            output(call, *blocks, cell=cell)
+
+        def wait(cell: str, *blocks: str, still: str = "") -> None:
+            payloads.append({"type": "function_call", "name": "wait", "call_id": f"w{len(payloads)}",
+                             "arguments": json.dumps({"cell_id": cell})})
+            output(payloads[-1]["call_id"], *blocks, cell=still)
+
+        kit = 'text(await tools.exec_command({cmd:"lint",workdir:"%s"}));' % self.kit_repo
+        app, inner = 'text(await tools.exec_command({cmd:"lint"}));', 'text(await tools.exec_command({cmd:"lint",workdir:"src"}));'
+        # Which of the two commands printed it is not known.
+        script("one-result", kit + app, ran("unknown-result"))
+        script("one-text", kit + app, lint("unknown-text"))
+        script("loop", kit + app, ran("unknown-1"), ran("unknown-2"), ran("unknown-3"))
+        # Nor which one still runs, so neither where its later output comes from.
+        script("one-session", kit + app, started(5))
+        script("poll", 'text(await tools.write_stdin({session_id:5,chars:""}));', ran("unknown-session"))
+        # A script that goes on has printed the results of its first commands.
+        script("cell", kit + app + kit, ran("own-first"), cell="1")
+        wait("1", ran("app-second"), still="1")
+        wait("1", ran("own-third"))
+        script("text-cell", kit + app, lint("unknown-cell"), cell="2")
+        wait("2", ran("unknown-wait"))
+        script("loop-cell", app, ran("app-loop-1"), cell="3")
+        wait("3", ran("app-loop-2"))
+        # Two directories of one repository.
+        script("inner", app + inner, ran("app-inner"))
+        items = [{"type": "session_meta", "payload": {"id": "cx-two", "cwd": str(self.app)}},
+                 *({"type": "response_item", "payload": payload} for payload in payloads)]
+        (codex / "rollout-cx-two.jsonl").write_text(
+            "".join(json.dumps({"timestamp": "2026-12-22T10:00:00Z", **item}) + "\n" for item in items))
+        self.run_friction("scan", "--quiet")
+        self.assertEqual([(e["project"], e["file"]) for e in self.events()],
+                         [("app", f"src/app-{name}.tsx") for name in ("second", "loop-1", "loop-2", "inner")])
+        [entry] = json.loads((self.tmp / "state" / "mastack" / "friction-scan.json").read_text())["files"].values()
+        self.assertNotIn(None, entry["context"]["shells"].values())
+
     def test_a_relative_cd_starts_from_the_session_directory_when_the_call_names_none(self):
         self.lint_session("s-no-cwd", ("2026-12-15T11:00:00Z", self.app, "true", "ok"),
                           ("2026-12-15T11:00:01Z", None, "cd ../ui-kit && bun run lint", "  src/a.tsx:3:7  ui-kit/no-restyle\n"))

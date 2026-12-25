@@ -545,9 +545,22 @@ def codex_command_results(value) -> list[dict]:
     return [result for item in inner for result in codex_command_results(item)]
 
 
+UNKNOWN_DIR = ""  # one of several repositories; None is a session that names no directory
+
+
+def codex_shared_dir(dirs: list[str | None]) -> str | None:
+    """The directory of an output that any of the commands may have printed: theirs, or the repository they share."""
+    if len(set(dirs)) <= 1:
+        return dirs[0] if dirs else None
+    roots = {folder and fj.project_root(folder) for folder in dirs}
+    return str(roots.pop() or UNKNOWN_DIR) if len(roots) == 1 else UNKNOWN_DIR
+
+
 def codex_script_outputs(script: dict, output, shells: dict) -> list[tuple[str, str | None]]:
-    """(text, directory) of what a script's commands printed. Results come in the order of the commands; when their
-    numbers differ (a loop, a result not shown), the directory is known only if all commands share it."""
+    """(text, directory) of what a script's commands printed, without what may come from several repositories: counted in
+    the wrong one, a package's own finding would be friction. Results come in the order of the commands; when their
+    numbers differ (a loop, a result not shown), only what the commands share is known. A script that still runs has
+    printed the results of its first commands: `script` keeps the others."""
     results, rest = [], []
     for block in [output] if isinstance(output, str) else [texts([b]) for b in output or []]:
         block = CODEX_TRUNCATED.sub("", CODEX_HEADER.sub("", block, count=1), count=1)
@@ -565,14 +578,19 @@ def codex_script_outputs(script: dict, output, shells: dict) -> list[tuple[str, 
         rest.append(block[kept:])
     rest = [text for text in rest if text.strip()]  # not results as the tool returns them, but maybe their text alone
     dirs = script["dirs"]
-    shared = dirs[0] if len(set(dirs)) == 1 else None
+    shared = codex_shared_dir(dirs)
+    first = bool(CODEX_RUNNING.match(texts(output))) and not rest  # other text may be a result too
+    paired = len(results) == len(dirs) or (first and len(results) < len(dirs))
+    if first:
+        script["dirs"] = dirs[len(results):] or dirs
     placed = []
     for number, result in enumerate(results):
-        folder = dirs[number] if len(dirs) == len(results) else shared
-        if result.get("exit_code") is None and result.get("session_id") is not None:
+        folder = dirs[number] if paired else shared
+        if result.get("exit_code") is None and result.get("session_id") is not None and folder is not None:
             shells[str(result["session_id"])] = folder
         placed.append((result["output"], folder))
-    return placed + [(text, shared) for text in rest if script["only"] and dirs]
+    placed += [(text, shared) for text in rest if script["only"] and dirs]
+    return [(text, folder) for text, folder in placed if folder != UNKNOWN_DIR]
 
 
 # What Antigravity writes about a command it moved to the background, and about an output too long for the transcript.
