@@ -486,9 +486,10 @@ def codex_command_dir(call: dict, cwd) -> str | None:
 # Codex's `exec` tool runs JavaScript that calls other tools: `text(await tools.exec_command({cmd: "...", workdir: "..."}))`.
 # Strings and comments match whole, so that what is inside them is not taken for a call or an argument.
 JS_STRING = r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)"""
-JS_TOKEN = re.compile(rf"""//[^\n]*|/\*.*?\*/|\btools\.(?P<tool>\w+)
+JS_TOKEN = re.compile(rf"""//[^\n]*|/\*.*?\*/|\btools\.(?P<tool>\w+)(?P<called>\s*\()?
                        |(?<![\w$.])(?P<quote>["']?)(?P<key>cmd|workdir|session_id)(?P=quote)\s*:\s*(?P<value>{JS_STRING}|\d+)
-                       |{JS_STRING}""", re.S | re.X)
+                       |{JS_STRING}|(?P<open>[(\[{{])|(?P<close>[)\]}}])""", re.S | re.X)
+JS_PLACEHOLDER = re.compile(r"(?<!\\)\$\{")
 JS_ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(.))", re.S)
 CODEX_SHELL = ("exec_command", "write_stdin")
 CODEX_HEADER = re.compile(r"Script [^\n]*\n(?:Wall time[^\n]*\n)?Output:\n?")
@@ -505,12 +506,21 @@ def js_string(literal: str) -> str:
 def codex_script(code: str, cwd, shells: dict) -> dict:
     """What an `exec` script runs: {"dirs": the directory of each command, "only": it calls no other tool}."""
     calls: list[tuple[str, dict]] = []
+    inside: list[dict | None] = []  # for each open bracket, the arguments of the call it belongs to
     for token in JS_TOKEN.finditer(code):
         if token["tool"]:
             calls.append((token["tool"], {}))
-        elif token["key"] and calls:
-            value = token["value"]
-            calls[-1][1].setdefault(token["key"], value if value.isdigit() else js_string(value))
+            if token["called"]:
+                inside.append(calls[-1][1])
+        elif token["open"]:
+            inside.append(inside[-1] if inside else None)
+        elif token["close"]:
+            del inside[-1:]
+        elif token["key"] and inside and inside[-1] is not None:
+            key, value = token["key"], token["value"]
+            if key == "workdir" and value[0] == "`" and JS_PLACEHOLDER.search(value):
+                continue  # a directory only the running script knew
+            inside[-1].setdefault(key, value if value.isdigit() else js_string(value))
     commands = [(tool, args) for tool, args in calls if tool in CODEX_SHELL]
     return {"dirs": [shells.get(args.get("session_id"), cwd) if tool == "write_stdin"
                      else codex_command_dir({"arguments": args}, cwd) for tool, args in commands],

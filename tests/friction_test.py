@@ -1189,6 +1189,21 @@ class LintFindingTests(FrictionCase):
         self.run_friction("scan", "--quiet")
         self.assertEqual([e["file"] for e in self.events()], ["src/app.tsx"])
 
+    def test_a_codex_command_takes_only_its_own_arguments(self):
+        codex_script = runpy.run_path(str(FRICTION))["codex_script"]
+        app, kit = str(self.app), str(self.kit_repo)
+        for code, dirs in (
+                ('const a = await tools.exec_command({cmd: "lint"}); const opts = {workdir: "%s", cmd: "lint"};\n'
+                 "const b = await tools.exec_command(opts);" % kit, [app, app]),
+                ('tools.exec_command({cmd: "lint"}); text({session_id: 7}); tools.write_stdin({chars: ""})', [app, app]),
+                ('tools.exec_command({env: {A: [1]}, cmd: f("(", "x"), workdir: "%s"}); g({workdir: "/x"})' % kit, [kit]),
+                ('r.replace(/[)}(]/g, ""); tools.exec_command ({\n  cmd: "lint", workdir: `%s`})' % kit, [kit]),
+                ('tools.write_stdin({session_id: 7, chars: ""})', [kit]),
+                ('tools.exec_command({cmd: "lint", workdir: `${dir}`})', [app]),
+                ('tools.exec_command({cmd: "lint", workdir: `%s/${name}`})' % kit, [app])):
+            with self.subTest(code=code):
+                self.assertEqual(codex_script(code, app, {"7": kit})["dirs"], dirs)
+
     def test_a_relative_cd_starts_from_the_session_directory_when_the_call_names_none(self):
         self.lint_session("s-no-cwd", ("2026-12-15T11:00:00Z", self.app, "true", "ok"),
                           ("2026-12-15T11:00:01Z", None, "cd ../ui-kit && bun run lint", "  src/a.tsx:3:7  ui-kit/no-restyle\n"))
