@@ -93,7 +93,7 @@ class RegisterTests(HookCase):
 
     def test_the_delegate_brief_group_is_added_once_put_back_in_place_and_removed_alone(self):
         import register
-        matcher = "mcp__t3-code__delegate_task"
+        matcher = "mcp__t3-code__delegate_task|mcp__t3-code__tool_call"
         theirs = {"matcher": matcher, "hooks": [{"type": "command", "command": "python3 /opt/other/brief.py"}]}
         ours = {register.command(), register.agent_role_command(), register.delegate_brief_command()}
         report: list[str] = []
@@ -105,6 +105,18 @@ class RegisterTests(HookCase):
         self.assertEqual([theirs, {"matcher": matcher, "hooks": [register.delegate_brief_handler()]}], groups[2:])
         self.assertEqual([f"add    PreToolUse {matcher}: {register.tilde(register.delegate_brief_command())}"], report)
         self.assertEqual(installed, register.updated(installed, False, ours, []), "a second install changes nothing")
+
+        # Upgrading from an earlier install with the narrower delegate_task matcher replaces it in place.
+        legacy_foreign = {"type": "command", "command": "python3 /opt/other/legacy.py"}
+        legacy = {"hooks": {"PreToolUse": [
+            {"matcher": "mcp__t3-code__delegate_task", "hooks": [register.delegate_brief_handler(), legacy_foreign]},
+            {"matcher": "Bash", "hooks": [register.handler()]},
+            {"matcher": "Agent", "hooks": [register.agent_role_handler()]}]}}
+        upgraded = register.updated(legacy, False, ours, [])["hooks"]["PreToolUse"]
+        self.assertEqual([matcher, "mcp__t3-code__delegate_task", "Bash", "Agent"],
+                         [group["matcher"] for group in upgraded])
+        self.assertEqual([legacy_foreign], upgraded[1]["hooks"])
+        self.assertEqual([register.delegate_brief_handler()], upgraded[0]["hooks"])
 
         moved = "sh -c 'exec python3 \"$0\"' /old/checkout/hooks/delegate_brief.py"
         stale = {"hooks": {"PreToolUse": [

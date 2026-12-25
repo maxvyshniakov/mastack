@@ -300,9 +300,9 @@ are the author's; edit the table, not the skills, to use yours.
 `bin/install` registers Claude Code hooks in `~/.claude/settings.json`:
 `hooks/bash_guard.py` on `PreToolUse[Bash]`, `hooks/agent_role.py` on
 `PreToolUse[Agent]`, `hooks/delegate_brief.py` on
-`PreToolUse[mcp__t3-code__delegate_task]`, and `hooks/lifecycle.py` for
-configured `lifecycle` events (and cleanly removes any legacy
-`hooks/friction_hook.py` entry).
+`PreToolUse[mcp__t3-code__delegate_task|mcp__t3-code__tool_call]`, and
+`hooks/lifecycle.py` for configured `lifecycle` events (and cleanly removes
+any legacy `hooks/friction_hook.py` entry).
 `bash_guard.py` runs every check below in one process and imports a check only
 when the command holds the text it looks for. Each check is a standalone module
 and runs alone as a hook too; its docstring defines exactly what it denies.
@@ -413,8 +413,10 @@ no local publish tokens) rather than shell parsing.
   Antigravity account; it runs every `git_guard` rule with the same settings and
   override, and `docker_data`, which has no override there; the other guards are
   Claude Code only. The same named hook runs `hooks/delegate_brief.py` before
-  `delegate_task`, matched as `mcp_t3-code_delegate_task|call_mcp_tool`: the
-  two names Antigravity gives an MCP tool, loaded eagerly or lazily. Run
+  `delegate_task`, matched as
+  `mcp_t3-code_delegate_task|mcp_t3-code_tool_call|call_mcp_tool`: the direct,
+  deferred-router, and lazy names Antigravity gives an MCP tool (delegations
+  sent through the terminal `acp-mcp-call` fallback bypass MCP hooks). Run
   `bin/install --only hooks` again after adding an account in T3 Code.
 - **Codex** (0.165) has `PreToolUse` hooks with the same JSON contract
   (`hooks` feature, `hooks.json` or `[hooks]` in `config.toml`), but each hook

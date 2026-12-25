@@ -11,14 +11,17 @@ them after the child finishes. Removing a bundle by hand is error-prone because
 every repo inside the bundle must be checked and unregistered with
 `git worktree remove` before removing the bundle directory.
 
-Each target gets one of three answers, the same in a dry run and a real run:
-remove, keep, or unknown. Unknown is kept too, and listed with what could not
-be proven. Remove needs all of:
+Each target gets one of three answers: remove, keep, or unknown. Unknown is
+kept too, and listed with what could not be proven. A real run re-checks
+active processes right before deleting, so it can still return `skipped` or
+`unknown` where `--dry-run` reported `would_remove`. Remove needs all of:
   - Every target repo is a linked git worktree (`.git` file, never a primary
     checkout `.git/` directory), not locked.
   - No live process has its working directory inside the target (checked via
-    `lsof -d cwd -Fn`, plus the caller's own `cwd`). The check counts only when
-    lsof lists this very process; missing, failed or timed out is unknown.
+    `lsof -d cwd -Fn`, plus the caller's own `cwd`), re-checked right before
+    deletion on a real run to close the TOCTOU window during long scans. The
+    check counts only when lsof lists this very process; missing, failed or
+    timed out is unknown.
   - Every worktree in the bundle has a clean working tree (`git status` empty).
   - Every worktree's `HEAD` is merged into a base ref (`origin/dev`,
     `origin/main`, `origin/master`, or `origin/HEAD` when `origin` exists;
@@ -636,6 +639,25 @@ def process_target(
             is_bundle=is_bundle,
             status={"remove": "would_remove", "keep": "skipped", "unknown": "unknown"}[decision.answer],
             reasons=decision.reasons,
+            worktrees=decision.worktrees,
+        )
+
+    # Re-check active processes right before deletion to close the TOCTOU window during multi-second scans.
+    fresh = collect_active_cwds()
+    if active_reason := has_active_process(target, fresh.cwds, caller_cwd):
+        return TargetResult(
+            target=target,
+            is_bundle=is_bundle,
+            status="skipped",
+            reasons=[active_reason],
+            worktrees=decision.worktrees,
+        )
+    if fresh.failure:
+        return TargetResult(
+            target=target,
+            is_bundle=is_bundle,
+            status="unknown",
+            reasons=[fresh.failure],
             worktrees=decision.worktrees,
         )
 
