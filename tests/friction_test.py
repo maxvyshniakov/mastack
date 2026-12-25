@@ -1008,6 +1008,22 @@ class LintFindingTests(FrictionCase):
         friction_journal.append([{**self.events()[0], "session": "s-old-fork"}], {"FRICTION_JOURNAL": str(self.journal)})
         self.assertEqual(json.loads(self.run_friction("report", "--json").stdout)["total"], 2)
 
+    def test_a_bare_finding_journaled_before_its_explained_copy_counts_once(self):
+        told = "  src/a.tsx:3:7  ui-kit/no-restyle\n    Use its size prop.\n"
+        bare = "  src/a.tsx:3:7  ui-kit/no-restyle\n"
+        self.lint_session("s-grown", ("2026-12-18T21:36:00Z", self.app, "bun run lint | grep a.tsx", bare))
+        self.run_friction("scan", "--quiet")
+        self.lint_session("s-grown", ("2026-12-18T21:36:01Z", self.app, "bun run lint", told))
+        self.run_friction("scan", "--quiet")
+        self.assertEqual([e["detail"] for e in self.events()],
+                         ["ui-kit/no-restyle", "ui-kit/no-restyle: Use its size prop."], "the journal is append-only")
+        self.assertEqual(json.loads(self.run_friction("report", "--json").stdout)["total"], 1)
+
+        # A bare finding nobody explained in its session still counts.
+        self.lint_session("s-bare", ("2026-12-19T09:00:00Z", self.app, "bun run lint | grep a.tsx", bare))
+        self.run_friction("scan", "--quiet")
+        self.assertEqual(json.loads(self.run_friction("report", "--json").stdout)["total"], 2)
+
     def test_multi_hunk_baseline_diff_resets_file_and_supports_star_and_custom_lint_prefixes(self):
         multi_hunk = """diff --git a/lint-baseline.json b/lint-baseline.json
 --- a/lint-baseline.json

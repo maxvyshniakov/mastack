@@ -169,10 +169,32 @@ def occurrence(event: dict) -> tuple[str, ...]:
     return tuple(str(event.get(field) or "") for field in ("ts", "package", "kind", "rule", "file", "detail"))
 
 
+def is_lint_line(event: dict) -> bool:
+    return event.get("kind") == "lint-finding" and str(event.get("why") or "").startswith("lint output reported")
+
+
+def is_bare(event: dict) -> bool:
+    """Whether a lint line was printed without its explanation, as `grep` leaves it."""
+    return is_lint_line(event) and event.get("detail") == event.get("rule")
+
+
+def finding(event: dict) -> tuple[str, ...]:
+    """What the bare and the explained copy of one lint line share."""
+    return tuple(str(event.get(field) or "") for field in ("session", "project", "file", "rule"))
+
+
+def explained_findings(events: list[dict]) -> set[tuple[str, ...]]:
+    return {finding(event) for event in events if is_lint_line(event) and not is_bare(event)}
+
+
 def distinct(events: list[dict]) -> list[dict]:
-    """The events without such copies, which older versions journaled."""
+    """The events without such copies, which older versions journaled, and without a bare lint line that the same session
+    also saw explained: a scan cannot take back the bare one an earlier scan journaled."""
+    explained = explained_findings(events)
     found: dict = {}
     for event in events:
+        if is_bare(event) and finding(event) in explained:
+            continue
         found.setdefault(occurrence(event) if event.get("ts") and event.get("fingerprint") else id(event), event)
     return list(found.values())
 
@@ -182,20 +204,12 @@ class Scanner:
         self.config, self.state, self.since = config, state, since
         self.known = {(str(e.get("fingerprint")), str(e.get("session"))) for e in journaled}
         self.occurrences = set(map(occurrence, journaled))
-        self.explained = {self.finding(e) for e in journaled if self.is_lint_line(e) and e.get("detail") != e.get("rule")}
+        self.explained = explained_findings(journaled)
         self.repos = fj.Repos(config)
         self.events: list[dict] = []
         self.owner_turns: list[dict] = []
 
     # ---- the detectors, shared by all transcript formats ----------------------------------------------------
-
-    @staticmethod
-    def is_lint_line(event: dict) -> bool:
-        return event.get("kind") == "lint-finding" and str(event.get("why") or "").startswith("lint output reported")
-
-    @staticmethod
-    def finding(event: dict) -> tuple[str, ...]:
-        return tuple(str(event.get(field) or "") for field in ("session", "project", "file", "rule"))
 
     def workspace(self, cwd) -> str | None:
         """`cwd`, or for a directory of a T3 worktree that is gone, the root of the repository it was in."""
@@ -237,13 +251,12 @@ class Scanner:
 
     def add(self, item: dict) -> None:
         """Keep an event unless it repeats one: read again, copied from another session, or cut down to its rule."""
-        finding = self.finding(item) if self.is_lint_line(item) else None
-        if finding and item["detail"] == item["rule"] and finding in self.explained:
+        same = finding(item)
+        if is_bare(item) and same in self.explained:
             return
-        if finding and item["detail"] != item["rule"] and finding not in self.explained:
-            self.explained.add(finding)
-            self.events = [e for e in self.events
-                           if not (self.is_lint_line(e) and e["detail"] == e["rule"] and self.finding(e) == finding)]
+        if is_lint_line(item) and not is_bare(item) and same not in self.explained:
+            self.explained.add(same)
+            self.events = [e for e in self.events if not (is_bare(e) and finding(e) == same)]
         key = (str(item["fingerprint"]), str(item["session"]))
         if key in self.known or occurrence(item) in self.occurrences:
             return
