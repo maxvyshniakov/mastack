@@ -374,6 +374,16 @@ class FrictionT3Tests(unittest.TestCase):
             + "".join(self._step("GENERIC", content=lint.format(name)) for name in "abcd"))
         self.assertEqual(self._scan(env), [(None, "lanes-app", "lanes"), (None, "shop", "lanes")])
 
+    def test_t3_same_finding_in_two_repositories_within_one_second_counts_in_both(self):
+        app, transcript, env = self._session("pair")
+        shop = app.parent / "shop"
+        (shop / ".git").mkdir(parents=True)
+        transcript.write_text(
+            self._step("USER_INPUT", content=f"<USER_REQUEST>\nCommand Working Directory: {app}\nCheck\n</USER_REQUEST>")
+            + self._step("PLANNER_RESPONSE", tool_calls=[self._run("bunx tsc"), self._run(f"cd {shop} && bunx tsc")])
+            + self._step("GENERIC", content=self._missing("Same")) * 2)
+        self.assertEqual(self._scan(env), [("Same", "pair-app", "pair"), ("Same", "shop", "pair")])
+
 
 if __name__ == "__main__":
     unittest.main()

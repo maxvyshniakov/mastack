@@ -165,8 +165,9 @@ def command_dir(command, cwd) -> str | None:
 
 
 def occurrence(event: dict) -> tuple[str, ...]:
-    """What the copies of one finding share when a resumed or forked session repeats its parent's transcript."""
-    return tuple(str(event.get(field) or "") for field in ("ts", "package", "kind", "rule", "file", "detail"))
+    """What the copies of one finding share when a resumed or forked session repeats its parent's transcript. The project
+    is part of it: T3 timestamps are whole seconds, in which two repositories can report the same finding."""
+    return tuple(str(event.get(field) or "") for field in ("ts", "project", "package", "kind", "rule", "file", "detail"))
 
 
 def is_lint_line(event: dict) -> bool:

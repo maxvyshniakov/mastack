@@ -12,7 +12,8 @@
   copied into a resumed session's file, counts once; `report` also leaves out
   the copies already journaled. `turns` leaves out every `Delegated task ...`
   report. Run `bin/friction scan --all` once to pick up what was missed;
-  events journaled under a wrong project stay as they are.
+  events journaled under a wrong project stay, and a consumer's finding among
+  them is journaled again under the right one.
 - **`hooks/delegate_brief.py` intercepts T3's deferred `tool_call` router and
   `**Role:**` syntax.** Extended `hooks/delegate_brief.py`,
   `hooks/register.py`, and `hooks/register_antigravity.py` to match
