@@ -639,6 +639,25 @@ def process_target(
             worktrees=decision.worktrees,
         )
 
+    # Re-check active processes right before deletion to close the TOCTOU window during multi-second scans.
+    fresh = collect_active_cwds()
+    if active_reason := has_active_process(target, fresh.cwds, caller_cwd):
+        return TargetResult(
+            target=target,
+            is_bundle=is_bundle,
+            status="skipped",
+            reasons=[active_reason],
+            worktrees=decision.worktrees,
+        )
+    if fresh.failure:
+        return TargetResult(
+            target=target,
+            is_bundle=is_bundle,
+            status="unknown",
+            reasons=[fresh.failure],
+            worktrees=decision.worktrees,
+        )
+
     deleted_branches: list[str] = []
     warnings: list[str] = []
     errors: list[str] = []
