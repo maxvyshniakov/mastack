@@ -53,6 +53,8 @@ class FrictionT3Tests(unittest.TestCase):
                             "content": "Using UI Kit Button here."}),
                 json.dumps({"type": "USER_INPUT", "source": "USER_EXPLICIT", "created_at": "2026-11-24T10:01:00Z",
                             "content": "<USER_REQUEST>\n<user_request>\nNo, don't use UI Kit Button with custom styles.\n</user_request>\n</USER_REQUEST>\n<ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>"}),
+                json.dumps({"type": "USER_INPUT", "source": "USER_EXPLICIT", "created_at": "2026-11-24T10:01:30Z",
+                            "content": "<USER_REQUEST>\nDelegated task \"Fix lint\" [completed] in child thread ab-1\n</USER_REQUEST>"}),
                 json.dumps({"type": "USER_INPUT", "source": "USER_EXPLICIT", "created_at": "2026-11-24T10:02:00Z",
                             "content": "<USER_REQUEST>\n[T3 Code: the agent in T3 thread abc sent this message, not the user.]\n</USER_REQUEST>"}),
             ]) + "\n")
@@ -331,6 +333,69 @@ class FrictionT3Tests(unittest.TestCase):
         with open(transcript, "a", encoding="utf-8") as handle:
             handle.write(self._step("GENERIC", content=self._missing("Second")))
         self.assertEqual(self._scan(env)[1:], [("Second", "later-app", "later")])
+
+    def test_t3_background_command_reports_when_it_finishes_and_a_cut_output_is_read_whole(self):
+        app, transcript, env = self._session("background")
+        steps = transcript.parent.parent / "steps" / "7"
+        steps.mkdir(parents=True)
+        (steps / "output.txt").write_text("Command exited with code 2.\n\nCommand output:\n" + self._missing("InTheMiddle"))
+        transcript.write_text(
+            self._step("USER_INPUT", content=f"<USER_REQUEST>\nCommand Working Directory: {app}\nCheck\n</USER_REQUEST>")
+            + self._step("PLANNER_RESPONSE", tool_calls=[self._run("bunx tsc"), {"name": "manage_task", "args": {}}])
+            + self._step("GENERIC", content="Created At: x\nTool is running as a background task with task id: background/task-2\n"
+                                            "Log output:\n$ tsc\r\n"))
+        self.assertEqual(self._scan(env), [])
+
+        def message(task: str, output: str) -> str:
+            return json.dumps({"type": "SYSTEM_MESSAGE", "source": "SYSTEM", "created_at": "2026-11-28T10:05:00Z", "content":
+                               f'<SYSTEM_MESSAGE>\n[Message] content=Task id "{task}" finished with result:\n{output}'}) + "\n"
+
+        with open(transcript, "a", encoding="utf-8") as handle:  # read by a later scan
+            handle.write(message("background/task-2", "Command exited with code 2.\n\nCommand output:\n" + self._missing("Late"))
+                         + message("other/task-9", self._missing("NotACommand"))
+                         + self._step("PLANNER_RESPONSE", tool_calls=[self._run("bunx tsc")])
+                         + self._step("GENERIC", content="The tool's output was truncated due to being too long. You can find "
+                                      f"the full output in a file at file://{steps}/output.txt.\n\nHere is a preview:\n$ tsc"))
+        self.assertEqual(self._scan(env), [("Late", "background-app", "background"), ("InTheMiddle", "background-app", "background")])
+
+    def test_t3_command_counts_in_the_repository_it_enters(self):
+        app, transcript, env = self._session("lanes")
+        kit = app.parent / "kit"
+        (kit / ".git").mkdir(parents=True)
+        config = pathlib.Path(env["MASTACK_CONFIG"]) / "friction.json"
+        config.write_text(json.dumps({**json.loads(config.read_text()), "packages": {"@acme/ui": {"repo": str(kit)}}}))
+        # A bundle, named after the folder that holds the repositories; its worktrees are gone.
+        bundle = app.parent.parent / ".t3" / "worktrees" / "repos" / "t3-1"
+        lint = "  src/{}.stories.tsx:3:7  ui/no-restyle\r\n    Use its size prop.\r\n"
+        transcript.write_text(
+            self._step("USER_INPUT", content=f"<USER_REQUEST>\nCommand Working Directory: {app}\nCheck\n</USER_REQUEST>")
+            + self._step("PLANNER_RESPONSE", tool_calls=[self._run(f"cd {folder} && bun run lint")
+                                                         for folder in (kit, bundle / "kit" / "packages" / "ui", app, bundle / "shop" / "docs" / "adr")])
+            + "".join(self._step("GENERIC", content=lint.format(name)) for name in "abcd"))
+        self.assertEqual(self._scan(env), [(None, "lanes-app", "lanes"), (None, "shop", "lanes")])
+
+    def test_t3_same_finding_in_two_repositories_within_one_second_counts_in_both(self):
+        app, transcript, env = self._session("pair")
+        shop = app.parent / "shop"
+        (shop / ".git").mkdir(parents=True)
+        transcript.write_text(
+            self._step("USER_INPUT", content=f"<USER_REQUEST>\nCommand Working Directory: {app}\nCheck\n</USER_REQUEST>")
+            + self._step("PLANNER_RESPONSE", tool_calls=[self._run("bunx tsc"), self._run(f"cd {shop} && bunx tsc")])
+            + self._step("GENERIC", content=self._missing("Same")) * 2)
+        self.assertEqual(self._scan(env), [("Same", "pair-app", "pair"), ("Same", "shop", "pair")])
+
+    def test_t3_deleted_worktree_subdirectory_is_named_after_a_repository_next_to_a_configured_one(self):
+        app, transcript, env = self._session("solo")
+        kit = app.parent / "kit"
+        (kit / ".git").mkdir(parents=True)
+        config = pathlib.Path(env["MASTACK_CONFIG"]) / "friction.json"
+        config.write_text(json.dumps({**json.loads(config.read_text()), "packages": {"@acme/ui": {"repo": str(kit)}}}))
+        gone = app.parent.parent / ".t3" / "worktrees" / app.name / "t3-1" / "packages" / "web"
+        transcript.write_text(
+            self._step("USER_INPUT", content=f"<USER_REQUEST>\nCommand Working Directory: {kit}\nCheck\n</USER_REQUEST>")
+            + self._step("PLANNER_RESPONSE", tool_calls=[self._run(f"cd {gone} && bunx tsc")])
+            + self._step("GENERIC", content=self._missing("Web")))
+        self.assertEqual(self._scan(env), [("Web", "solo-app", "solo")])
 
 
 if __name__ == "__main__":
