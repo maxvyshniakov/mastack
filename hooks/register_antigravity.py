@@ -5,7 +5,8 @@ runs it.
     hooks/register_antigravity.py [--dry-run] [--uninstall] [--from-worktree]
 
 It writes one named hook, `mastack`, with a PreToolUse group for `run_command` (the guard) and one for T3 Code's
-`delegate_task` under both names Antigravity gives it (the brief hook), into hooks.json of every Antigravity config
+`delegate_task` under each name Antigravity gives it (direct, deferred `tool_call` router, and lazy `call_mcp_tool`),
+into hooks.json of every Antigravity config
 directory: ~/.gemini/config and the
 one T3 Code keeps per provider account (~/.t3/userdata/providers/antigravity/*/config), or those listed in
 $MASTACK_ANTIGRAVITY_CONFIGS (colon-separated; empty for none). Directories that do not exist are skipped, so run

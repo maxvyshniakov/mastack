@@ -216,6 +216,84 @@ class IdleTests(test_worktree_gc.AnswerCase):
         text = run_gc(str(again))
         self.assertRegex(text.stdout, r"(?m)^removed: .* \[warning: branch repo:feat2 not deleted \(git branch -d: ")
 
+    def test_pre_delete_recheck_catches_process_entering_after_startup_snapshot(self):
+        bundle, repos = self.bundle("t3-toctou")
+        for name in repos:
+            leave_alone(bundle / name, 25)
+        empty = self.tmp / "t3-empty-toctou"
+        empty.mkdir()
+        leave_alone(empty, 2)
+
+        def second_call_lsof(counter: pathlib.Path, second_body: str) -> str:
+            return (
+                f'count=0; [ -f "{counter}" ] && read count < "{counter}"\n'
+                f'count=$((count + 1)); printf "%s\\n" "$count" > "{counter}"\n'
+                'if [ "$count" -eq 1 ]; then\n'
+                f'  {test_worktree_gc.LSOF_SELF}'
+                'else\n'
+                f'  {second_body}\n'
+                'fi\n'
+            )
+
+        # Process enters the aged no-commit bundle between startup snapshot and deletion.
+        counter1 = self.tmp / "lsof-count-1"
+        lsof_busy_bundle = second_call_lsof(
+            counter1,
+            test_worktree_gc.LSOF_SELF + f'printf "p99999\\nn%s\\n" "{bundle / "app"}"\n',
+        )
+        proc = run_gc("--json", str(bundle), lsof=lsof_busy_bundle)
+        answer = json.loads(proc.stdout)[0]
+        self.assertEqual((proc.returncode, answer["status"]), (1, "skipped"), proc.stdout + proc.stderr)
+        self.assertTrue(any("active:" in r for r in answer["reasons"]), answer)
+        self.assertTrue((bundle / "app").is_dir() and (bundle / "lib").is_dir())
+
+        # Process enters the aged empty t3-* dir between startup snapshot and deletion.
+        counter2 = self.tmp / "lsof-count-2"
+        lsof_busy_empty = second_call_lsof(
+            counter2,
+            test_worktree_gc.LSOF_SELF + f'printf "p99999\\nn%s\\n" "{empty}"\n',
+        )
+        proc2 = run_gc("--json", str(empty), lsof=lsof_busy_empty)
+        answer2 = json.loads(proc2.stdout)[0]
+        self.assertEqual((proc2.returncode, answer2["status"]), (1, "skipped"), proc2.stdout + proc2.stderr)
+        self.assertTrue(any("active:" in r for r in answer2["reasons"]), answer2)
+        self.assertTrue(empty.is_dir())
+
+        # lsof failure on the pre-delete re-check yields unknown and keeps the target.
+        counter3 = self.tmp / "lsof-count-3"
+        proc3 = run_gc("--json", str(empty), lsof=second_call_lsof(counter3, "exit 1"))
+        answer3 = json.loads(proc3.stdout)[0]
+        self.assertEqual((proc3.returncode, answer3["status"]), (1, "unknown"), proc3.stdout + proc3.stderr)
+        self.assertTrue(any("process check failed" in r for r in answer3["reasons"]), answer3)
+        self.assertTrue(empty.is_dir())
+
+    def test_aged_no_commit_worktree_in_local_only_repo_stays_unknown(self):
+        repo = self.repo("local-only")
+        git(repo, "remote", "remove", "origin")
+        wt = self.worktree(repo, path=self.tmp / "local-wt")
+        leave_alone(wt, 25)
+        self.assertAnswer(wt, "unknown", "HEAD is not an ancestor of a remote base")
+
+    def test_aged_content_merged_no_commit_worktree_stays_unknown(self):
+        repo = self.repo("squash-base")
+        git(repo, "checkout", "-b", "old-feat")
+        commit(repo, "squashed-change")
+        git(repo, "checkout", "dev")
+        git(repo, "merge", "--squash", "old-feat")
+        git(repo, "commit", "-m", "squash old-feat")
+        git(repo, "push", "origin", "dev")
+
+        wt = self.tmp / "content-wt"
+        git(repo, "worktree", "add", "-b", "wt-from-squashed", str(wt), "old-feat")
+        leave_alone(wt, 25)
+        self.assertAnswer(wt, "unknown", "HEAD is not an ancestor of a remote base")
+
+    def test_lsof_failure_on_aged_empty_t3_directory_yields_unknown(self):
+        directory = self.tmp / "t3-empty-lsof-fail"
+        directory.mkdir()
+        leave_alone(directory, 2)
+        self.assertAnswer(directory, "unknown", "process check failed", lsof=None)
+
 
 if __name__ == "__main__":
     unittest.main()

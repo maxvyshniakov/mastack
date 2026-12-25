@@ -45,15 +45,25 @@ BARE = {"role": "implementation", "isolation": "worktree", "task": "Fix the pars
 
 
 def shapes(args: dict, cwd: str) -> dict:
-    """One delegate_task call as each harness sends it."""
+    """One delegate_task call as each harness sends it (direct, deferred router, and lazy)."""
     return {
         "claude": {"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__delegate_task", "tool_input": args,
                    "cwd": cwd},
+        "claude-router": {"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__tool_call",
+                          "tool_input": {"name": "delegate_task", "arguments": args, "toolSummary": "Delegate"},
+                          "cwd": cwd},
         "antigravity": {"hookEventName": "PreToolUse", "cwd": cwd, "toolCall": {
             "id": "call_1", "name": "mcp_t3-code_delegate_task", "args": {**args, "toolSummary": "Delegate"}}},
+        "antigravity-router": {"hookEventName": "PreToolUse", "cwd": cwd, "toolCall": {
+            "id": "call_1", "name": "mcp_t3-code_tool_call",
+            "args": {"name": "delegate_task", "arguments": args, "toolSummary": "Delegate"}}},
         "antigravity-lazy": {"hookEventName": "PreToolUse", "cwd": cwd, "toolCall": {
             "id": "call_1", "name": "call_mcp_tool",
             "args": {"ServerName": "t3-code", "ToolName": "delegate_task", "Arguments": args}}},
+        "antigravity-lazy-router": {"hookEventName": "PreToolUse", "cwd": cwd, "toolCall": {
+            "id": "call_1", "name": "call_mcp_tool",
+            "args": {"ServerName": "t3-code", "ToolName": "tool_call",
+                     "Arguments": {"name": "delegate_task", "arguments": args, "toolSummary": "Delegate"}}}},
     }
 
 
@@ -96,13 +106,22 @@ class DelegateBriefTests(HookCase):
         output = answers["claude"]["hookSpecificOutput"]
         self.assertNotIn("permissionDecision", output, "the rewritten call still goes through the permission flow")
         after = output["updatedInput"]
+        routed_output = answers["claude-router"]["hookSpecificOutput"]
+        self.assertNotIn("permissionDecision", routed_output)
+        self.assertEqual({"name": "delegate_task", "arguments": after, "toolSummary": "Delegate"},
+                         routed_output["updatedInput"])
         changed = {key: value for key, value in after.items() if args.get(key) != value}
         self.assertEqual({"overwrite": changed}, answers["antigravity"], "only the changed keys, each whole")
+        self.assertEqual({"overwrite": {"arguments": after}}, answers["antigravity-router"], "arguments whole")
         self.assertEqual({"overwrite": {"Arguments": after}}, answers["antigravity-lazy"], "Arguments whole")
+        self.assertEqual(
+            {"overwrite": {"Arguments": {"name": "delegate_task", "arguments": after, "toolSummary": "Delegate"}}},
+            answers["antigravity-lazy-router"], "lazy router Arguments whole")
         return after
 
     def assertPasses(self, args: dict, cwd: str = "{home}/app"):
-        self.assertEqual({"claude": None, "antigravity": {}, "antigravity-lazy": {}}, self.answers(args, cwd))
+        self.assertEqual({"claude": None, "claude-router": None, "antigravity": {}, "antigravity-router": {},
+                          "antigravity-lazy": {}, "antigravity-lazy-router": {}}, self.answers(args, cwd))
 
     def test_a_brief_missing_its_header_or_model_is_completed_once(self):
         for case in fixture("delegate-brief.json")["rewrite"]:
@@ -125,7 +144,9 @@ class DelegateBriefTests(HookCase):
                 self.assertIn("[main-checkout]", reason)
                 self.assertIn('isolation: "worktree"', reason)
                 self.assertIn(".local/state/mastack/worktrees/<repo>/<name>", reason)
-                for harness in ("antigravity", "antigravity-lazy"):
+                for harness in ("claude-router",):
+                    self.assertEqual(reason, self.denied(answers[harness]))
+                for harness in ("antigravity", "antigravity-router", "antigravity-lazy", "antigravity-lazy-router"):
                     self.assertEqual({"decision": "deny", "reason": reason}, answers[harness])
 
     def test_a_session_in_a_linked_worktree_may_share_its_checkout(self):
@@ -174,16 +195,25 @@ class DelegateBriefTests(HookCase):
 
     def test_other_tools_and_unreadable_calls_pass(self):
         claude = shapes(BARE, "/tmp")["claude"]
+        claude_router = shapes(BARE, "/tmp")["claude-router"]
         for payload in ({**claude, "tool_name": "Agent"}, {**claude, "tool_name": "mcp__other__delegate_task"},
-                        {**claude, "tool_input": "text"}, {**claude, "tool_input": {**BARE, "task": 3}}):
+                        {**claude, "tool_input": "text"}, {**claude, "tool_input": {**BARE, "task": 3}},
+                        {**claude_router, "tool_input": {"name": "task_status", "arguments": BARE}},
+                        {**claude_router, "tool_input": {"name": "delegate_task", "arguments": "text"}}):
             with self.subTest(payload=payload):
                 self.assertEqual("", self.main(payload))
         lazy = shapes(BARE, "/tmp")["antigravity-lazy"]["toolCall"]["args"]
         for call in ({"name": "run_command", "args": {"CommandLine": "ls"}},
                      {"name": "mcp_other_delegate_task", "args": BARE},
+                     {"name": "mcp_t3-code_tool_call", "args": {"name": "task_status", "arguments": BARE}},
+                     {"name": "mcp_t3-code_tool_call", "args": {"name": "delegate_task", "arguments": "text"}},
                      {"name": "call_mcp_tool", "args": {**lazy, "ServerName": "notion"}},
                      {"name": "call_mcp_tool", "args": {**lazy, "ToolName": "task_status"}},
                      {"name": "call_mcp_tool", "args": {**lazy, "Arguments": json.dumps(BARE)}},
+                     {"name": "call_mcp_tool", "args": {**lazy, "ToolName": "tool_call",
+                                                        "Arguments": {"name": "task_status", "arguments": BARE}}},
+                     {"name": "call_mcp_tool", "args": {**lazy, "ToolName": "tool_call",
+                                                        "Arguments": {"name": "delegate_task", "arguments": "text"}}},
                      {"name": "mcp_t3-code_delegate_task", "args": None}, None):
             with self.subTest(call=call):
                 self.assertEqual("{}", self.main({"hookEventName": "PreToolUse", "toolCall": call}))
@@ -225,14 +255,48 @@ class DelegateBriefTests(HookCase):
         import register
         import register_antigravity
         groups = register.updated({}, False, set(), [])["hooks"]["PreToolUse"]
-        mine = [group for group in groups if group["matcher"] == "mcp__t3-code__delegate_task"]
+        mine = [group for group in groups if group["matcher"] == "mcp__t3-code__delegate_task|mcp__t3-code__tool_call"]
         self.assertEqual([[{"type": "command", "command": register.delegate_brief_command(), "timeout": 10}]],
                          [group["hooks"] for group in mine])
         self.assertTrue(register.delegate_brief_command().endswith("/hooks/delegate_brief.py"))
         antigravity = {group["matcher"]: group["hooks"][0] for group in register_antigravity.hook()["PreToolUse"]}
-        self.assertEqual({"run_command", "mcp_t3-code_delegate_task|call_mcp_tool"}, set(antigravity))
+        self.assertEqual({"run_command", "mcp_t3-code_delegate_task|mcp_t3-code_tool_call|call_mcp_tool"}, set(antigravity))
         self.assertTrue(antigravity[delegate_brief.ANTIGRAVITY_MATCHER]["command"].endswith("/hooks/delegate_brief.py"))
         self.assertIn('echo "{}"', antigravity[delegate_brief.ANTIGRAVITY_MATCHER]["command"])
+
+    def test_router_name_with_surrounding_whitespace_is_intercepted(self):
+        padded = "  delegate_task \t\n"
+        cwd = str(self.project)
+        payloads = {
+            "claude-router": {"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__tool_call",
+                              "tool_input": {"name": padded, "arguments": BARE, "toolSummary": "Delegate"}, "cwd": cwd},
+            "antigravity-router": {"hookEventName": "PreToolUse", "cwd": cwd, "toolCall": {
+                "id": "call_1", "name": "mcp_t3-code_tool_call",
+                "args": {"name": padded, "arguments": BARE, "toolSummary": "Delegate"}}},
+            "antigravity-lazy-router": {"hookEventName": "PreToolUse", "cwd": cwd, "toolCall": {
+                "id": "call_1", "name": "call_mcp_tool",
+                "args": {"ServerName": "t3-code", "ToolName": "tool_call",
+                         "Arguments": {"name": padded, "arguments": BARE, "toolSummary": "Delegate"}}}},
+        }
+        claude_out = json.loads(self.main(payloads["claude-router"]))["hookSpecificOutput"]["updatedInput"]
+        self.assertEqual(padded, claude_out["name"])
+        self.assertTrue(claude_out["arguments"]["task"].startswith("Role: implement\n"))
+        self.assertEqual("claude-test-1", claude_out["arguments"]["target"]["model"])
+        ag_router = json.loads(self.main(payloads["antigravity-router"]))["overwrite"]["arguments"]
+        self.assertEqual(claude_out["arguments"], ag_router)
+        ag_lazy = json.loads(self.main(payloads["antigravity-lazy-router"]))["overwrite"]["Arguments"]
+        self.assertEqual(padded, ag_lazy["name"])
+        self.assertEqual(claude_out["arguments"], ag_lazy["arguments"])
+        # Non-string router names still pass open without crashing.
+        self.assertEqual("", self.main({**payloads["claude-router"], "tool_input": {"name": 123, "arguments": BARE}}))
+
+    def test_docs_name_the_current_hook_matchers(self):
+        import delegate_brief
+        for name in ("README.md", "SECURITY.md"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            with self.subTest(doc=name):
+                self.assertIn(delegate_brief.CLAUDE_MATCHER, text, f"{name} missing CLAUDE_MATCHER")
+                self.assertIn(delegate_brief.ANTIGRAVITY_MATCHER, text, f"{name} missing ANTIGRAVITY_MATCHER")
 
 
 if __name__ == "__main__":

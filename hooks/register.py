@@ -4,7 +4,8 @@
     hooks/register.py --settings FILE [--config DIR] [--dry-run] [--uninstall] [--from-worktree]
 
 Install adds three PreToolUse groups that run hooks of this checkout: matcher Bash for hooks/bash_guard.py, matcher
-Agent for hooks/agent_role.py and matcher mcp__t3-code__delegate_task for hooks/delegate_brief.py, each through `sh`
+Agent for hooks/agent_role.py and matcher mcp__t3-code__delegate_task|mcp__t3-code__tool_call for
+hooks/delegate_brief.py, each through `sh`
 so a missing file lets every call through instead of blocking it. In Bash groups only, it removes the handlers that
 one replaces: the separate checks of an earlier
 agent-hooks directory (git-guard.py, zsh-word-split.py, unguarded-sequence.py, lease-guard.py),
@@ -105,7 +106,7 @@ def delegate_brief_handler() -> dict:
 def single_groups() -> dict[str, dict]:
     """The group install keeps for each matcher that has one mastack hook of its own, in the order they are added."""
     return {matcher: {"matcher": matcher, "hooks": [handler]} for matcher, handler in (
-        ("Agent", agent_role_handler()), (delegate_brief.CLAUDE_TOOL, delegate_brief_handler()))}
+        ("Agent", agent_role_handler()), (delegate_brief.CLAUDE_MATCHER, delegate_brief_handler()))}
 
 
 def friction_command() -> str:
@@ -290,14 +291,16 @@ def updated(settings: dict, uninstall: bool, ours: set[str], report: list[str], 
         raise Refused("`hooks.PreToolUse` is not a list")
     kept, position = [], None
     singles, present, single_position = single_groups(), set(), {}
+    replaced_singles = {delegate_brief.CLAUDE_TOOL: delegate_brief.CLAUDE_MATCHER}
     for group in groups:
         entries = group.get("hooks") if isinstance(group, dict) else None
         matcher = group.get("matcher") if isinstance(group, dict) else None
-        if not isinstance(entries, list) or matcher not in ("Bash", *singles):
+        if not isinstance(entries, list) or matcher not in ("Bash", *singles, *replaced_singles):
             kept.append(group)
             continue
-        if matcher in singles:
-            if not uninstall and matcher not in present and group == singles[matcher]:
+        if matcher in singles or matcher in replaced_singles:
+            target_matcher = replaced_singles.get(matcher, matcher)
+            if not uninstall and matcher in singles and matcher not in present and group == singles[matcher]:
                 present.add(matcher)
                 kept.append(group)
                 continue
@@ -306,7 +309,7 @@ def updated(settings: dict, uninstall: bool, ours: set[str], report: list[str], 
                 text = entry.get("command") if isinstance(entry, dict) else None
                 if isinstance(text, str) and text in ours:
                     report.append(f"remove PreToolUse {matcher}: {tilde(text)}")
-                    single_position.setdefault(matcher, len(kept))
+                    single_position.setdefault(target_matcher, len(kept))
                 else:
                     remaining.append(entry)
             if remaining:

@@ -39,7 +39,7 @@ ROLE_ALIASES = {
 EXPLICIT_ONLY_ROLES = {"research"}
 
 TAG_ROLE_RE = re.compile(r"(?i)\[role\s*:\s*([a-z][a-z0-9_-]*)\]")
-LINE_ROLE_RE = re.compile(r"(?im)^\s*(?:[-*]\s*)?(?:\*\*)?role(?:\*\*)?\s*:\s*([a-z][a-z0-9_-]*)\b")
+LINE_ROLE_RE = re.compile(r"(?im)^\s*(?:[-*]\s*)?(?:\*\*)?role(?:\*\*)?\s*:\s*(?:\*\*\s*)?([a-z][a-z0-9_-]*)\b")
 DESC_PREFIX_RE = re.compile(r"(?i)^\s*(?:\[([a-z][a-z0-9_-]*)\]|([a-z][a-z0-9_-]*)(?:\s*[:\-—]\s*|\s+|$))")
 
 

@@ -30,13 +30,16 @@ the same words are what the task is about (a review of how `[role: implementer]`
                  `target`. A review launched with no target gets the role's first choice: the hook cannot know which
                  model wrote the code, which `bin/role review --against` is for.
 
-Claude Code sends `{"tool_name": "mcp__t3-code__delegate_task", "tool_input": {...}}` and takes the rewritten input
-as `updatedInput`. Antigravity (agy 1.6.4, tried with a plugin's MCP server) sends the call in one of two shapes,
-`{"toolCall": {"name": "mcp_t3-code_delegate_task", "args": {...}}}` for a tool loaded eagerly and
-`{"name": "call_mcp_tool", "args": {"ServerName": "t3-code", "ToolName": "delegate_task", "Arguments": {...}}}`
-for one loaded lazily, matches `matcher` against that name as a whole, and takes `overwrite`: a shallow merge into
-`args`, so a changed `target`, or `Arguments`, is sent whole. hooks/register.py and hooks/register_antigravity.py
-register it. Fails open: unreadable input, another tool, an unreadable models.toml (the header is still added).
+Claude Code sends `{"tool_name": "mcp__t3-code__delegate_task", "tool_input": {...}}` directly, or
+`{"tool_name": "mcp__t3-code__tool_call", "tool_input": {"name": "delegate_task", "arguments": {...}}}` through the
+deferred-tool router, and takes the rewritten input as `updatedInput`. Antigravity (agy 1.6.4, tried with a plugin's
+MCP server) sends the call in three shapes: `{"toolCall": {"name": "mcp_t3-code_delegate_task", "args": {...}}}` when
+eager, `{"name": "mcp_t3-code_tool_call", "args": {"name": "delegate_task", "arguments": {...}}}` through the deferred
+router, and `{"name": "call_mcp_tool", "args": {"ServerName": "t3-code", "ToolName": "delegate_task"|"tool_call",
+"Arguments": {...}}}` when loaded lazily; it matches `matcher` against that name as a whole and takes `overwrite` (a
+shallow merge into `args`, so a changed `target`, `arguments`, or `Arguments` is sent whole). hooks/register.py and
+hooks/register_antigravity.py register it. Fails open: unreadable input, another tool, an unreadable models.toml (the
+header is still added).
 """
 from __future__ import annotations
 
@@ -53,11 +56,14 @@ import model_roles
 HOOK_TIMEOUT = 10  # seconds, as the installers register the hook
 ROOT = Path(__file__).resolve().parent.parent
 
-SERVER, TOOL = "t3-code", "delegate_task"
+SERVER, TOOL, ROUTER = "t3-code", "delegate_task", "tool_call"
 CLAUDE_TOOL = f"mcp__{SERVER}__{TOOL}"
+CLAUDE_ROUTER = f"mcp__{SERVER}__{ROUTER}"
+CLAUDE_MATCHER = f"{CLAUDE_TOOL}|{CLAUDE_ROUTER}"
 ANTIGRAVITY_TOOL = f"mcp_{SERVER}_{TOOL}"
+ANTIGRAVITY_ROUTER = f"mcp_{SERVER}_{ROUTER}"
 ANTIGRAVITY_LAZY = "call_mcp_tool"
-ANTIGRAVITY_MATCHER = f"{ANTIGRAVITY_TOOL}|{ANTIGRAVITY_LAZY}"
+ANTIGRAVITY_MATCHER = f"{ANTIGRAVITY_TOOL}|{ANTIGRAVITY_ROUTER}|{ANTIGRAVITY_LAZY}"
 
 ROLES = {"implementation": "implement", "review": "review", "design": "specify", "research": "research"}
 REFERENCES = {"implement": ROOT / "skills" / "orchestrate" / "references" / "implementer.md",
@@ -77,6 +83,11 @@ MAIN_CHECKOUT = (
 
 def filled(value) -> bool:
     return isinstance(value, str) and bool(value.strip())
+
+
+def routed_to_tool(outer: dict) -> bool:
+    name = outer.get("name")
+    return isinstance(name, str) and name.strip() == TOOL
 
 
 def stated_role(task: str, known: set[str]) -> str | None:
@@ -206,13 +217,25 @@ def judge(args: dict, cwd) -> tuple[str | None, dict]:
 
 def check(data: dict) -> hook_io.Answer | tuple[str, str] | None:
     """Claude Code's answer."""
-    args = data.get("tool_input")
-    if data.get("tool_name") != CLAUDE_TOOL or not isinstance(args, dict):
+    outer = data.get("tool_input")
+    tool_name = data.get("tool_name")
+    if not isinstance(outer, dict):
+        return None
+    if tool_name == CLAUDE_TOOL:
+        routed, args = False, outer
+    elif tool_name == CLAUDE_ROUTER and routed_to_tool(outer):
+        routed, args = True, outer.get("arguments")
+    else:
+        return None
+    if not isinstance(args, dict):
         return None
     denied, changed = judge(args, data.get("cwd"))
     if denied:
         return hook_io.deny(denied)
-    return hook_io.Answer(None, {**args, **changed}) if changed else None
+    if not changed:
+        return None
+    updated = {**outer, "arguments": {**args, **changed}} if routed else {**args, **changed}
+    return hook_io.Answer(None, updated)
 
 
 def answer(data: dict) -> dict:
@@ -222,9 +245,17 @@ def answer(data: dict) -> dict:
     if not isinstance(outer, dict):
         return {}
     if name == ANTIGRAVITY_TOOL:
-        lazy, args = False, outer
-    elif name == ANTIGRAVITY_LAZY and (outer.get("ServerName"), outer.get("ToolName")) == (SERVER, TOOL):
-        lazy, args = True, outer.get("Arguments")
+        mode, router_args, args = "direct", None, outer
+    elif name == ANTIGRAVITY_ROUTER and routed_to_tool(outer):
+        mode, router_args, args = "router", outer, outer.get("arguments")
+    elif name == ANTIGRAVITY_LAZY and outer.get("ServerName") == SERVER:
+        lazy_tool, lazy_args = outer.get("ToolName"), outer.get("Arguments")
+        if lazy_tool == TOOL:
+            mode, router_args, args = "lazy", None, lazy_args
+        elif lazy_tool == ROUTER and isinstance(lazy_args, dict) and routed_to_tool(lazy_args):
+            mode, router_args, args = "lazy-router", lazy_args, lazy_args.get("arguments")
+        else:
+            return {}
     else:
         return {}
     if not isinstance(args, dict):
@@ -234,7 +265,14 @@ def answer(data: dict) -> dict:
         return {"decision": "deny", "reason": denied}
     if not changed:
         return {}
-    return {"overwrite": {"Arguments": {**args, **changed}} if lazy else changed}
+    if mode == "direct":
+        return {"overwrite": changed}
+    if mode == "router":
+        return {"overwrite": {"arguments": {**args, **changed}}}
+    if mode == "lazy":
+        return {"overwrite": {"Arguments": {**args, **changed}}}
+    assert router_args is not None
+    return {"overwrite": {"Arguments": {**router_args, "arguments": {**args, **changed}}}}
 
 
 def main() -> int:
