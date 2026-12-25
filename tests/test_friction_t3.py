@@ -384,6 +384,19 @@ class FrictionT3Tests(unittest.TestCase):
             + self._step("GENERIC", content=self._missing("Same")) * 2)
         self.assertEqual(self._scan(env), [("Same", "pair-app", "pair"), ("Same", "shop", "pair")])
 
+    def test_t3_deleted_worktree_subdirectory_is_named_after_a_repository_next_to_a_configured_one(self):
+        app, transcript, env = self._session("solo")
+        kit = app.parent / "kit"
+        (kit / ".git").mkdir(parents=True)
+        config = pathlib.Path(env["MASTACK_CONFIG"]) / "friction.json"
+        config.write_text(json.dumps({**json.loads(config.read_text()), "packages": {"@acme/ui": {"repo": str(kit)}}}))
+        gone = app.parent.parent / ".t3" / "worktrees" / app.name / "t3-1" / "packages" / "web"
+        transcript.write_text(
+            self._step("USER_INPUT", content=f"<USER_REQUEST>\nCommand Working Directory: {kit}\nCheck\n</USER_REQUEST>")
+            + self._step("PLANNER_RESPONSE", tool_calls=[self._run(f"cd {gone} && bunx tsc")])
+            + self._step("GENERIC", content=self._missing("Web")))
+        self.assertEqual(self._scan(env), [("Web", "solo-app", "solo")])
+
 
 if __name__ == "__main__":
     unittest.main()

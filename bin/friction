@@ -224,11 +224,11 @@ class Scanner:
         gone = T3_WORKTREE.match(str(cwd or "")) if cwd and not os.path.exists(cwd) else None
         if not gone:
             return cwd
-        if os.path.exists(Path.home() / gone["workspace"] / ".git"):
+        folders = {Path.home(), *(repo.parent for repo in self.repos.known)}  # where repositories are kept
+        if any(os.path.exists(folder / gone["workspace"] / ".git") for folder in folders):
             return gone["id"]
         # A bundle: a folder of worktrees, named after the folder that holds their repositories.
-        folders = {Path.home().name, *(repo.parent.name for repo in self.repos.known)}
-        return gone["repo"] if gone["repo"] and gone["workspace"] in folders else cwd
+        return gone["repo"] if gone["workspace"] in {folder.name for folder in folders} else cwd
 
     def repo_of(self, ctx: dict, cwd: str) -> str | None:
         """The main repository of a directory, kept per directory: a later scan may run after the worktree is gone."""
