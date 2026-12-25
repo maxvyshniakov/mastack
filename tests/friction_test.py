@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import plistlib
+import runpy
 import shutil
 import subprocess
 import sys
@@ -964,7 +965,7 @@ class LintFindingTests(FrictionCase):
                 call = f"{ts}-{number}"
                 for kind, block in (("assistant", {"type": "tool_use", "id": call, "name": "Bash", "input": {"command": command}}),
                                     ("user", {"type": "tool_result", "tool_use_id": call, "content": output})):
-                    handle.write(json.dumps({"type": kind, "timestamp": ts, "cwd": str(cwd), "message": {"content": [block]}}) + "\n")
+                    handle.write(json.dumps({"type": kind, "timestamp": ts, "cwd": cwd and str(cwd), "message": {"content": [block]}}) + "\n")
 
     def test_scan_attributes_a_command_to_the_repository_it_ran_in(self):
         other = self.home / "other"
@@ -986,6 +987,36 @@ class LintFindingTests(FrictionCase):
             ("app", "src/inner.stories.tsx"), ("app", "src/unknown.stories.tsx"), ("app", "src/later.stories.tsx"),
             ("app", "src/log.stories.tsx"),
             ("other", "src/other.stories.tsx")])
+
+    def test_command_dir_enters_only_a_repository_it_can_be_sure_of(self):
+        command_dir = runpy.run_path(str(FRICTION))["command_dir"]
+        (self.home / "logs").mkdir()
+        app, kit = str(self.app), str(self.kit_repo)
+        lane = str(self.home / ".t3" / "worktrees" / "repos" / "t3-1")  # a bundle that is gone
+        scratch = str(self.home / "uk-12-lint.scratch")  # a worktree that is gone, known by its own name only
+        for command, cwd, expected in (
+                ("cd ../ui-kit && bun run lint", app, kit),
+                ("cd ../ui-kit && bun run lint", f"{lane}/app", f"{lane}/ui-kit"),
+                ("cd ui-kit && bun run lint", lane, f"{lane}/ui-kit"),
+                ("cd src && bun run lint", scratch, scratch),
+                ("cd ../gone && bun run lint", app, app),
+                ("cd ../logs && cat lint.log", app, app),
+                (f"cd {self.home / 'logs'} && cat lint.log", app, app),
+                ("cd - && bun run lint", app, app),
+                ("cd - && bun run lint", f"{lane}/app", f"{lane}/app"),
+                ("cd src && bun run lint", None, None),
+                (f"cd {kit} && bun run build && cd {app} && bun run lint", app, app),
+                (f"cd {kit} && bun run build; (cd {app}; bun run lint)", app, app),
+                (f"cd {kit}\nbun run build\ncd {app}\nbun run lint", app, app),
+                (f"cd {kit} && bun run lint --cd x", app, kit)):
+            with self.subTest(command=command, cwd=cwd):
+                self.assertEqual(command_dir(command, cwd), expected)
+
+    def test_a_relative_cd_starts_from_the_session_directory_when_the_call_names_none(self):
+        self.lint_session("s-no-cwd", ("2026-12-15T11:00:00Z", self.app, "true", "ok"),
+                          ("2026-12-15T11:00:01Z", None, "cd ../ui-kit && bun run lint", "  src/a.tsx:3:7  ui-kit/no-restyle\n"))
+        self.run_friction("scan", "--quiet")
+        self.assertEqual(self.events(), [])
 
     def test_a_finding_read_again_or_copied_with_its_session_counts_once(self):
         told = "  src/a.tsx:3:7  ui-kit/no-restyle\n    Use its size prop.\n"

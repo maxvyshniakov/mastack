@@ -13,7 +13,8 @@ scan    Reads the Claude Code transcripts (`sources.claude`, default ~/.claude/p
         - to the friction journal, a `type-error` or `lint-finding` in a tool's output that is about a configured
           package, unless the work was in the package's own repository (hooks/friction_journal.py has the rules, the
           journal's place and format, and the settings, ~/.config/mastack/friction.json). A command that starts with
-          `cd DIR` counts as work in DIR. A finding read again, or copied into a resumed session's file, counts once;
+          `cd DIR`, and has no other `cd`, counts as work in DIR. A finding read again, or copied into a resumed
+          session's file, counts once;
         - to owner-turns.jsonl in the hooks' state directory, what the person typed.
         The first run reads everything (--since limits it); --all ignores where the last run stopped; --dry-run
         prints the events and changes nothing.
@@ -146,22 +147,28 @@ T3_WORKTREE = re.compile(r"(?P<repo>(?P<id>.*/\.t3/worktrees/(?P<workspace>[^/]+
 LEADING_CD = re.compile(r"""\s*(?:\w+=(?:"[^"$`]*"|'[^']*'|[^\s;&|$`]*)\s*(?:;|&&|\n)\s*)*"""  # NAME=value; before it
                         r"""cd\s+(?:--\s+)?(?:"([^"]+)"|'([^']+)'|([^\s;&|()<>]+))\s*(?:;|&&|\n|$)""")
 
+LATER_CD = re.compile(r"(?:^|[;&|\n({])\s*cd(?=[\s;&|)]|$)")
+
 
 def command_dir(command, cwd) -> str | None:
-    """The directory a shell command works in: that of the `cd` it starts with, else `cwd`."""
+    """The directory a shell command works in: that of the `cd` it starts with, else `cwd`. With a second `cd` its
+    output may come from either directory, so that is `cwd` too."""
     match = LEADING_CD.match(command) if isinstance(command, str) else None
-    if not match:
+    if not match or LATER_CD.search(command[match.end():]):
         return cwd
     raw = re.sub(r"^(?:\$HOME|\$\{HOME\})(?=/|$)", "~", match[1] or match[2] or match[3])
     folder = os.path.expanduser(raw)
-    if re.search(r"[$`*?]", folder):
+    absolute = os.path.isabs(folder)
+    if folder == "-" or re.search(r"[$`*?]", folder) or not (absolute or cwd):
         return cwd
-    if os.path.isabs(folder):
-        if os.path.exists(folder) and not fj.project_root(folder):
-            return cwd  # a folder of logs or notes says nothing about whose output it is
-        return os.path.normpath(folder)  # it may be a worktree that is gone
-    joined = os.path.normpath(os.path.join(cwd, folder)) if cwd else ""
-    return joined if os.path.isdir(joined) else cwd
+    joined = os.path.normpath(folder if absolute else os.path.join(cwd, folder))
+    if os.path.exists(joined):  # a folder of logs or notes says nothing about whose output it is
+        return joined if fj.project_root(joined) else cwd
+    if absolute:
+        return joined  # it may be a worktree that is gone
+    # So may a relative one, when `cwd` is gone too. Below `cwd` only a T3 path still tells which repository it was in.
+    inside = joined.startswith(os.path.normpath(cwd) + os.sep)
+    return cwd if os.path.exists(cwd) or (inside and not T3_WORKTREE.match(joined)) else joined
 
 
 def occurrence(event: dict) -> tuple[str, ...]:
@@ -334,7 +341,7 @@ class Scanner:
             if item["type"] == "assistant":
                 for block in blocks:
                     if block.get("type") == "tool_use" and block.get("name") == "Bash" and isinstance(block.get("input"), dict):
-                        folder = command_dir(block["input"].get("command"), cwd)
+                        folder = command_dir(block["input"].get("command"), cwd or ctx.get("cwd"))
                         if folder and folder != cwd:
                             dirs[str(block.get("id"))] = folder
                 continue
