@@ -264,6 +264,32 @@ class DelegateBriefTests(HookCase):
         self.assertTrue(antigravity[delegate_brief.ANTIGRAVITY_MATCHER]["command"].endswith("/hooks/delegate_brief.py"))
         self.assertIn('echo "{}"', antigravity[delegate_brief.ANTIGRAVITY_MATCHER]["command"])
 
+    def test_router_name_with_surrounding_whitespace_is_intercepted(self):
+        padded = "  delegate_task \t\n"
+        cwd = str(self.project)
+        payloads = {
+            "claude-router": {"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__tool_call",
+                              "tool_input": {"name": padded, "arguments": BARE, "toolSummary": "Delegate"}, "cwd": cwd},
+            "antigravity-router": {"hookEventName": "PreToolUse", "cwd": cwd, "toolCall": {
+                "id": "call_1", "name": "mcp_t3-code_tool_call",
+                "args": {"name": padded, "arguments": BARE, "toolSummary": "Delegate"}}},
+            "antigravity-lazy-router": {"hookEventName": "PreToolUse", "cwd": cwd, "toolCall": {
+                "id": "call_1", "name": "call_mcp_tool",
+                "args": {"ServerName": "t3-code", "ToolName": "tool_call",
+                         "Arguments": {"name": padded, "arguments": BARE, "toolSummary": "Delegate"}}}},
+        }
+        claude_out = json.loads(self.main(payloads["claude-router"]))["hookSpecificOutput"]["updatedInput"]
+        self.assertEqual(padded, claude_out["name"])
+        self.assertTrue(claude_out["arguments"]["task"].startswith("Role: implement\n"))
+        self.assertEqual("claude-test-1", claude_out["arguments"]["target"]["model"])
+        ag_router = json.loads(self.main(payloads["antigravity-router"]))["overwrite"]["arguments"]
+        self.assertEqual(claude_out["arguments"], ag_router)
+        ag_lazy = json.loads(self.main(payloads["antigravity-lazy-router"]))["overwrite"]["Arguments"]
+        self.assertEqual(padded, ag_lazy["name"])
+        self.assertEqual(claude_out["arguments"], ag_lazy["arguments"])
+        # Non-string router names still pass open without crashing.
+        self.assertEqual("", self.main({**payloads["claude-router"], "tool_input": {"name": 123, "arguments": BARE}}))
+
 
 if __name__ == "__main__":
     unittest.main()

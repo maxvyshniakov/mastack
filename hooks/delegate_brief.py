@@ -85,6 +85,11 @@ def filled(value) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def routed_to_tool(outer: dict) -> bool:
+    name = outer.get("name")
+    return isinstance(name, str) and name.strip() == TOOL
+
+
 def stated_role(task: str, known: set[str]) -> str | None:
     """The role the header of `task` states, among `known`; None when it states none."""
     seen = 0
@@ -218,7 +223,7 @@ def check(data: dict) -> hook_io.Answer | tuple[str, str] | None:
         return None
     if tool_name == CLAUDE_TOOL:
         routed, args = False, outer
-    elif tool_name == CLAUDE_ROUTER and outer.get("name") == TOOL:
+    elif tool_name == CLAUDE_ROUTER and routed_to_tool(outer):
         routed, args = True, outer.get("arguments")
     else:
         return None
@@ -241,13 +246,13 @@ def answer(data: dict) -> dict:
         return {}
     if name == ANTIGRAVITY_TOOL:
         mode, router_args, args = "direct", None, outer
-    elif name == ANTIGRAVITY_ROUTER and outer.get("name") == TOOL:
+    elif name == ANTIGRAVITY_ROUTER and routed_to_tool(outer):
         mode, router_args, args = "router", outer, outer.get("arguments")
     elif name == ANTIGRAVITY_LAZY and outer.get("ServerName") == SERVER:
         lazy_tool, lazy_args = outer.get("ToolName"), outer.get("Arguments")
         if lazy_tool == TOOL:
             mode, router_args, args = "lazy", None, lazy_args
-        elif lazy_tool == ROUTER and isinstance(lazy_args, dict) and lazy_args.get("name") == TOOL:
+        elif lazy_tool == ROUTER and isinstance(lazy_args, dict) and routed_to_tool(lazy_args):
             mode, router_args, args = "lazy-router", lazy_args, lazy_args.get("arguments")
         else:
             return {}
