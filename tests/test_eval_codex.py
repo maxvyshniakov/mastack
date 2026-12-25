@@ -396,6 +396,189 @@ class CodexStreamParserTests(unittest.TestCase):
                     shutil.rmtree(kept, ignore_errors=True)
             self.assertTrue(passed, report)
 
+    def test_codex_command_str_unwraps_shell_wrapper_strings(self):
+        self.assertEqual(
+            EVAL_MOD._codex_command_str("/bin/zsh -lc 'lanefather land greet'"),
+            "lanefather land greet",
+        )
+        self.assertEqual(
+            EVAL_MOD._codex_command_str("bash -lc 'git status --short'"),
+            "git status --short",
+        )
+        self.assertEqual(
+            EVAL_MOD._codex_command_str('sh -c "echo hello"'),
+            "echo hello",
+        )
+        self.assertEqual(
+            EVAL_MOD._codex_command_str("/bin/zsh -lc 'echo a' && uptime"),
+            "/bin/zsh -lc 'echo a' && uptime",
+        )
+        ev = {
+            "type": "item.completed",
+            "item": {
+                "id": "1",
+                "type": "command_execution",
+                "command": "/bin/zsh -lc 'lanefather land greet'",
+                "exit_code": 0,
+            },
+        }
+        _, compat = EVAL_MOD.parse_codex_stream(json.dumps(ev))
+        self.assertEqual(parse_blocks(compat), [("Bash", {"command": "lanefather land greet"})])
+
+    def test_skill_detection_table(self):
+        cases = [
+            # Non-read commands must not emit Skill
+            ("ls -l", {"command": "ls -l .agents/skills/push/SKILL.md", "exit_code": 0}, []),
+            ("test -f", {"command": "test -f .agents/skills/push/SKILL.md", "exit_code": 0}, []),
+            ("wc -c", {"command": "wc -c .agents/skills/push/SKILL.md", "exit_code": 0}, []),
+            ("rg -l", {"command": "rg -l foo .agents/skills/push/SKILL.md", "exit_code": 0}, []),
+            ("git log --", {"command": "git log -- .agents/skills/push/SKILL.md", "exit_code": 0}, []),
+            ("echo redirect", {"command": "echo hi > .agents/skills/push/SKILL.md", "exit_code": 0}, []),
+            ("sed -i", {"command": "sed -i '' 's/a/b/' .agents/skills/push/SKILL.md", "exit_code": 0}, []),
+            ("cd then ls", {"command": "cd .agents/skills/push && ls -l SKILL.md", "exit_code": 0}, []),
+            # Non-zero exit_code must not emit Skill
+            ("cat nonzero", {"command": "cat .agents/skills/push/SKILL.md", "exit_code": 1}, []),
+            (
+                "cat nonzero with frontmatter",
+                {
+                    "command": "cat .agents/skills/push/SKILL.md",
+                    "aggregated_output": "---\nname: push\n---\n# Push\n",
+                    "exit_code": 2,
+                },
+                [],
+            ),
+            # Frontmatter in aggregated_output preferred when present
+            (
+                "frontmatter match",
+                {
+                    "command": "cat .agents/skills/push/SKILL.md",
+                    "aggregated_output": "---\nname: push\ndescription: Push\n---\n# Push\n",
+                    "exit_code": 0,
+                },
+                ["push"],
+            ),
+            (
+                "frontmatter aliased path",
+                {
+                    "command": "cat /tmp/aliased/SKILL.md",
+                    "aggregated_output": "---\ndescription: Alias\nname: rate\n---\n",
+                    "exit_code": 0,
+                },
+                ["rate"],
+            ),
+            (
+                "frontmatter multiple",
+                {
+                    "command": "cat .agents/skills/a/SKILL.md .agents/skills/b/SKILL.md",
+                    "aggregated_output": "---\nname: a\n---\nbody\n---\nname: b\n---\n",
+                    "exit_code": 0,
+                },
+                ["a", "b"],
+            ),
+            # Fallback to read-command path matching
+            ("cat exit 0", {"command": "cat .agents/skills/push/SKILL.md", "exit_code": 0}, ["push"]),
+            ("head exit None", {"command": "head -n 40 .agents/skills/commit/SKILL.md"}, ["commit"]),
+            ("sed -n", {"command": "sed -n '1,80p' .agents/skills/rate/SKILL.md", "exit_code": 0}, ["rate"]),
+            ("less", {"command": "less .agents/skills/tdd/SKILL.md", "exit_code": 0}, ["tdd"]),
+            ("bat", {"command": "bat .agents/skills/debug/SKILL.md", "exit_code": 0}, ["debug"]),
+            ("awk", {"command": "awk 'NR<=50' .agents/skills/push/SKILL.md", "exit_code": 0}, ["push"]),
+            (
+                "python3",
+                {"command": "python3 -c \"print(open('.agents/skills/iterate/SKILL.md').read())\"", "exit_code": 0},
+                ["iterate"],
+            ),
+            ("cd and cat", {"command": "cd .agents/skills/push && cat SKILL.md", "exit_code": 0}, ["push"]),
+            ("cd parent and head", {"command": "cd .agents/skills && head -n 20 benchmark/SKILL.md", "exit_code": 0}, ["benchmark"]),
+            ("brace expansion", {"command": "cat .agents/skills/{benchmark,rate}/SKILL.md", "exit_code": 0}, ["benchmark", "rate"]),
+            ("wrapped cd and cat", {"command": "/bin/zsh -lc 'cd .agents/skills/push && cat SKILL.md'", "exit_code": 0}, ["push"]),
+        ]
+        for desc, fields, expected in cases:
+            with self.subTest(desc=desc):
+                ev = {"type": "item.completed", "item": {"id": "1", "type": "command_execution", **fields}}
+                _, compat = EVAL_MOD.parse_codex_stream(json.dumps(ev))
+                skills = [inp["skill"] for name, inp in parse_blocks(compat) if name == "Skill"]
+                self.assertEqual(skills, expected)
+
+    def test_skill_loaded_fails_on_empty_agent_jsonl_and_passes_when_missing(self):
+        with tempfile.TemporaryDirectory(prefix="work-codex-empty-") as tmp:
+            env = {"PATH": "/usr/bin:/bin", "EVAL": tmp, "MASTACK": str(ROOT)}
+
+            def run_skill_loaded():
+                return subprocess.run(
+                    ["bash", "-c", '. "$MASTACK/evals/lib.sh"; skill_loaded push'],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                )
+
+            # Missing agent.jsonl (--agent none): passes
+            self.assertEqual(run_skill_loaded().returncode, 0)
+            # Empty agent.jsonl (zero tool calls): fails
+            (Path(tmp) / "agent.jsonl").write_text("", encoding="utf-8")
+            self.assertEqual(run_skill_loaded().returncode, 1)
+
+    def test_collab_failed_skipped_and_overlapping_items_ordered_by_start(self):
+        events = [
+            {"type": "item.started", "item": {"id": "item_1", "type": "command_execution", "command": "sleep 1"}},
+            {"type": "item.started", "item": {"id": "item_2", "type": "command_execution", "command": "uptime"}},
+            {"type": "item.started", "item": {"id": "item_3", "type": "collab_tool_call", "tool": "spawn_agent"}},
+            {
+                "type": "item.completed",
+                "item": {"id": "item_3", "type": "collab_tool_call", "tool": "spawn_agent", "status": "failed"},
+            },
+            {
+                "type": "item.completed",
+                "item": {"id": "item_2", "type": "command_execution", "command": "uptime", "exit_code": 0},
+            },
+            {
+                "type": "item.completed",
+                "item": {"id": "item_1", "type": "command_execution", "command": "sleep 1", "exit_code": 0},
+            },
+        ]
+        _, compat = EVAL_MOD.parse_codex_stream("\n".join(json.dumps(e) for e in events))
+        self.assertEqual(
+            parse_blocks(compat),
+            [
+                ("Bash", {"command": "sleep 1"}),
+                ("Bash", {"command": "uptime"}),
+            ],
+        )
+
+    def test_run_one_timeout_decodes_bytes_stdout_for_jsonl(self):
+        with tempfile.TemporaryDirectory(prefix="work-codex-timeout-") as tmp:
+            tmp_path = Path(tmp)
+            scenario = tmp_path / "demo.md"
+            scenario.write_text(
+                "# Demo\n\n## Prompt\n\nRun demo.\n\n## Setup\n\n```sh setup\nmake_repo main\n```\n\n"
+                "## Grade\n\n```sh grade\n"
+                'expect "uptime seen" sh -c \'. "$MASTACK/evals/lib.sh"; tool_uses Bash | grep -q uptime\'\n'
+                "```\n",
+                encoding="utf-8",
+            )
+            real_run = subprocess.run
+            partial_bytes = (
+                b'{"type":"item.completed","item":{"id":"1","type":"command_execution","command":"uptime","exit_code":0}}\n'
+                b"\xff\n"
+            )
+
+            def fake_run(cmd, *args, **kwargs):
+                if isinstance(cmd, list) and cmd and cmd[0] == "codex":
+                    raise subprocess.TimeoutExpired(cmd=cmd, timeout=1200, output=partial_bytes)
+                return real_run(cmd, *args, **kwargs)
+
+            orig_run = EVAL_MOD.subprocess.run
+            EVAL_MOD.subprocess.run = fake_run
+            report = ""
+            try:
+                passed, report = EVAL_MOD.run_one("push", scenario, "codex", "gpt-5.4", keep=True)
+            finally:
+                EVAL_MOD.subprocess.run = orig_run
+                for kept in re.findall(r"^kept: (.+)$", report, re.M):
+                    shutil.rmtree(kept, ignore_errors=True)
+            self.assertFalse(passed, report)
+            self.assertIn("PASS  uptime seen", report)
+            self.assertIn("agent exit: timeout", report)
+
 
 if __name__ == "__main__":
     unittest.main()

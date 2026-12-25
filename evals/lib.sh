@@ -103,7 +103,7 @@ reviewer_calls() {
 # during --without-skill ablations (EVAL_WITHOUT_SKILL=1).
 skill_loaded() {
   [ "${EVAL_WITHOUT_SKILL:-0}" = "1" ] && return 0
-  [ -s "$EVAL/agent.jsonl" ] || return 0
+  [ -f "$EVAL/agent.jsonl" ] || return 0
   tool_uses Skill | grep -q "\"$1\""
 }
 
