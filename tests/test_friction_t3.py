@@ -279,9 +279,9 @@ class FrictionT3Tests(unittest.TestCase):
         }))
         return app, logs / "transcript.jsonl", _t3_env(base / "config", base / "state", base / "journal.jsonl")
 
-    def _scan(self, env: dict[str, str]) -> list[tuple[str, str, str]]:
+    def _scan(self, env: dict[str, str], *args: str) -> list[tuple[str, str, str]]:
         """Scan, then the (component, project, session) of every journaled event."""
-        proc = subprocess.run([sys.executable, str(ROOT / "bin/friction"), "scan"], env=env, capture_output=True, text=True)
+        proc = subprocess.run([sys.executable, str(ROOT / "bin/friction"), "scan", *args], env=env, capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         journal = pathlib.Path(env["FRICTION_JOURNAL"])
         events = [json.loads(line) for line in journal.read_text().splitlines()] if journal.exists() else []
@@ -333,6 +333,45 @@ class FrictionT3Tests(unittest.TestCase):
         with open(transcript, "a", encoding="utf-8") as handle:
             handle.write(self._step("GENERIC", content=self._missing("Second")))
         self.assertEqual(self._scan(env)[1:], [("Second", "later-app", "later")])
+
+    def test_t3_outputs_out_of_order_pair_with_their_calls_by_step(self):
+        app, transcript, env = self._session("steps")
+        shop = app.parent / "shop"
+        (shop / ".git").mkdir(parents=True)
+        read = {"name": "read_file", "args": {}}
+        transcript.write_text("".join([
+            self._step("USER_INPUT", step_index=0,
+                       content=f"<USER_REQUEST>\nCommand Working Directory: {app}\nCheck\n</USER_REQUEST>"),
+            self._step("PLANNER_RESPONSE", step_index=1, tool_calls=[self._run("tsc"), read, self._run(f"cd {shop} && tsc")]),
+            self._step("GENERIC", step_index=4, content=self._missing("Shop")),
+            self._step("GENERIC", step_index=3, content="Command output:\n" + self._missing("Quoted")),
+        ]))
+        self.assertEqual(self._scan(env), [("Shop", "shop", "steps")])
+        with open(transcript, "a", encoding="utf-8") as handle:  # the first call's output comes in a later scan
+            handle.write(self._step("GENERIC", step_index=2, content=self._missing("App")))
+            # A message that takes a step of its own moves the outputs after it.
+            handle.write(self._step("PLANNER_RESPONSE", step_index=5, tool_calls=[self._run("tsc"), read, self._run("tsc")]))
+            handle.write(self._step("GENERIC", step_index=6, content=self._missing("Before")))
+            handle.write(self._step("SYSTEM_MESSAGE", step_index=7, content="note"))
+            handle.write(self._step("GENERIC", step_index=8, content=self._missing("Quoted")))
+            handle.write(self._step("GENERIC", step_index=9, content=self._missing("After")))
+        self.assertEqual(self._scan(env)[1:], [(name, "steps-app", "steps") for name in ("App", "Before", "After")])
+
+    def test_t3_since_counts_the_output_of_a_command_called_before_it(self):
+        app, transcript, env = self._session("since")
+        shop = app.parent / "shop"
+        (shop / ".git").mkdir(parents=True)
+        read, after = {"name": "read_file", "args": {}}, "2026-11-29T00:00:03Z"
+        transcript.write_text("".join([
+            self._step("USER_INPUT", step_index=0,
+                       content=f"<USER_REQUEST>\nCommand Working Directory: {app}\nCheck\n</USER_REQUEST>"),
+            self._step("PLANNER_RESPONSE", step_index=1,
+                       tool_calls=[self._run("tsc"), read, self._run(f"cd {shop} && tsc")]),
+            self._step("GENERIC", step_index=2, content=self._missing("Old")),
+            self._step("GENERIC", step_index=3, created_at=after, content="Command output:\n" + self._missing("Quoted")),
+            self._step("GENERIC", step_index=4, created_at=after, content=self._missing("Shop")),
+        ]))
+        self.assertEqual(self._scan(env, "--since", "2026-11-29"), [("Shop", "shop", "since")])
 
     def test_t3_background_command_reports_when_it_finishes_and_a_cut_output_is_read_whole(self):
         app, transcript, env = self._session("background")

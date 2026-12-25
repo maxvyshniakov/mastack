@@ -46,6 +46,11 @@ DETAIL_LIMIT = 500
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
+def plain_text(text: str) -> str:
+    """Tool output without a terminal's colours and line ends, which the detectors' patterns do not expect."""
+    return ANSI.sub("", text).replace("\r\n", "\n")
+
+
 # ---- settings -----------------------------------------------------------------------------------------------------
 
 def config_path(env=None) -> Path:
@@ -343,9 +348,8 @@ def type_errors(text: str, cwd, config: dict, *, session=None, source: str, ts: 
     (`ButtonProps`, `CollapsibleTrigger`) that the erroring file imports from a configured package. Ordinary
     application type errors and errors inside the package's own repository never count. Each event's `why` says
     which held."""
-    if "error TS" not in text or not scopes(config):
+    if not scopes(config) or "error TS" not in (text := plain_text(text)):
         return []
-    text = ANSI.sub("", text)
     found = _Findings("type-error", cwd, repo_root, repos or Repos(config), session, source, ts)
     for match in TS_ERROR.finditer(text):
         code, message, file = match["code"], match["message"].strip(), match["file"].strip()
@@ -454,9 +458,8 @@ def lint_findings(text: str, cwd, config: dict, *, session=None, source: str, ts
     """Events for a package's lint findings in tool output: finding lines, lint-baseline.json entries without a reason,
     and diffs that raise a lint-baseline.json count."""
     configured = packages(config)
-    if not configured or not has_lint_signal(text):
+    if not configured or not has_lint_signal(text := plain_text(text)):
         return []
-    text = ANSI.sub("", text)
     found = _Findings("lint-finding", cwd, repo_root, repos or Repos(config), session, source, ts)
     prefixes = _lint_prefixes(config)
     findings, sections = _banner_ranges(text, config)
