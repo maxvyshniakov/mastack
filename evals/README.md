@@ -39,8 +39,8 @@ failed scenario (`agent.log`, `out.txt`, `log/`, `repo/`).
   pre-push hook log every call, so the grade can tell a promoted push from a
   bare one.
 - Grade with `expect "<what>" <command>` and `refute "<what>" <command>`.
-- For Claude and Antigravity (`agy`) runs, `$EVAL/agent.jsonl` holds tool-call
-  events, `tool_uses [tool]` prints one line per tool call
+- For Claude, Antigravity (`agy`), and Codex runs, `$EVAL/agent.jsonl` holds
+  tool-call events, `tool_uses [tool]` prints one line per tool call
   (`<tool>\t<input JSON>`), and `skill_loaded <name>` checks that the skill was
   loaded, so a grade can verify what the agent did and in which order (such as a
   subagent after the last edit).
