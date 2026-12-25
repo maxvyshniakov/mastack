@@ -1204,6 +1204,22 @@ class LintFindingTests(FrictionCase):
             with self.subTest(code=code):
                 self.assertEqual(codex_script(code, app, {"7": kit})["dirs"], dirs)
 
+    def test_codex_results_are_found_among_other_text(self):
+        outputs = runpy.run_path(str(FRICTION))["codex_script_outputs"]
+        header, lint = "Script completed\nWall time 0.1 seconds\nOutput:\n", "  src/a.tsx:3:7  ui-kit/no-restyle\n"
+        result = json.dumps({"wall_time_seconds": 0.1, "exit_code": 0, "output": lint})
+        for name, text, others in (("label", "=== app ===\n" + result, ["=== app ===\n"]),
+                                   ("space", " \t" + result, []),
+                                   ("object", '{"step": 1}\n' + result, ['{"step": 1}\n']),
+                                   ("same line", '{"step": 1} ' + result, ['{"step": 1}']),
+                                   ("not JSON", "[1/2] lint\n{\n" + result + "\n\ndone\n", ["[1/2] lint\n{\n", "\n\ndone\n"]),
+                                   ("plain", lint + "[x]\n" + lint, [lint + "[x]\n" + lint])):
+            for output in (header + text, [{"type": "input_text", "text": header}, {"type": "input_text", "text": text}]):
+                with self.subTest(name=name, output=type(output).__name__):
+                    found = [] if name == "plain" else [(lint, "/x")]
+                    self.assertEqual(outputs({"dirs": ["/x"], "only": True}, output, {}), found + [(o, "/x") for o in others])
+                    self.assertEqual(outputs({"dirs": ["/x"], "only": False}, output, {}), found)
+
     def test_a_relative_cd_starts_from_the_session_directory_when_the_call_names_none(self):
         self.lint_session("s-no-cwd", ("2026-12-15T11:00:00Z", self.app, "true", "ok"),
                           ("2026-12-15T11:00:01Z", None, "cd ../ui-kit && bun run lint", "  src/a.tsx:3:7  ui-kit/no-restyle\n"))

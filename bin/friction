@@ -494,6 +494,7 @@ JS_ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(.))", re.S)
 CODEX_SHELL = ("exec_command", "write_stdin")
 CODEX_HEADER = re.compile(r"Script [^\n]*\n(?:Wall time[^\n]*\n)?Output:\n?")
 CODEX_RUNNING = re.compile(r"Script running with cell ID (\S+)")
+CODEX_JSON = re.compile(r"(?:^|(?<=[}\]]))[ \t]*(?=[{\[])", re.M)  # where a line, or what follows a value, may be JSON
 CODEX_TRUNCATED = re.compile(r"Warning: truncated output[^\n]*\n(?:Total output lines:[^\n]*\n)?\s*")
 
 
@@ -550,17 +551,19 @@ def codex_script_outputs(script: dict, output, shells: dict) -> list[tuple[str, 
     results, rest = [], []
     for block in [output] if isinstance(output, str) else [texts([b]) for b in output or []]:
         block = CODEX_TRUNCATED.sub("", CODEX_HEADER.sub("", block, count=1), count=1)
-        while block := block.lstrip("\r\n"):
+        position = kept = 0
+        while start := CODEX_JSON.search(block, position):
             try:
-                value, end = json.JSONDecoder(strict=False).raw_decode(block) if block[0] in "{[" else (None, 0)
+                value, position = json.JSONDecoder(strict=False).raw_decode(block, start.end())
             except ValueError:
-                end = 0
-            found = codex_command_results(value) if end else []
-            if not found:
-                rest.append(block)  # not a command's result as the tool returns it, but maybe its text alone
-                break
-            results += found
-            block = block[end:]
+                position = start.end() + 1
+                continue
+            if found := codex_command_results(value):
+                results += found
+                rest.append(block[kept:start.start()])
+                kept = position
+        rest.append(block[kept:])
+    rest = [text for text in rest if text.strip()]  # not results as the tool returns them, but maybe their text alone
     dirs = script["dirs"]
     shared = dirs[0] if len(set(dirs)) == 1 else None
     placed = []
