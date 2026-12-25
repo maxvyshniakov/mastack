@@ -1012,6 +1012,45 @@ class LintFindingTests(FrictionCase):
             with self.subTest(command=command, cwd=cwd):
                 self.assertEqual(command_dir(command, cwd), expected)
 
+    def test_scan_attributes_a_codex_command_to_the_repository_it_ran_in(self):
+        codex = self.tmp / "codex"
+        codex.mkdir()
+        cfg = {**self.config_data(), "sources": {
+            "claude": str(self.tmp / "claude"), "codex": str(codex), "t3": str(self.tmp / "t3")}}
+        (self.config / "friction.json").write_text(json.dumps(cfg))
+        kit, rollout = str(self.kit_repo), codex / "rollout-cx-cd.jsonl"
+
+        def function(name: str, **arguments) -> dict:
+            return {"type": "function_call", "name": name, "arguments": json.dumps(arguments)}
+
+        def local(**action) -> dict:
+            return {"type": "local_shell_call", "action": {"type": "exec", **action}}
+
+        calls = {
+            "own-cd": function("exec_command", cmd="cd ~/ui-kit && bun run lint"),
+            "own-workdir": function("exec_command", cmd="bun run lint", workdir=kit),
+            "own-relative": function("shell_command", command="bun run lint", workdir="../ui-kit"),
+            "own-list": function("shell", command=["bash", "-lc", f"cd {kit} && bun run lint"]),
+            "own-local": local(command=["bash", "-lc", "bun run lint"], working_directory=kit),
+            "app-plain": function("exec_command", cmd="bun run lint"),
+            "app-back": function("exec_command", cmd="cd ../app && bun run lint", workdir=kit),
+            "app-odd": {"type": "function_call", "name": "exec_command", "arguments": "[not json"},
+        }
+
+        def write(*items: dict) -> None:
+            with open(rollout, "a") as handle:
+                for second, item in enumerate(items):
+                    handle.write(json.dumps({"timestamp": f"2026-12-20T10:00:{second:02}Z", "type": "response_item", **item}) + "\n")
+
+        write({"type": "session_meta", "payload": {"id": "cx-cd", "cwd": str(self.app)}},
+              *({"payload": {**call, "call_id": name}} for name, call in calls.items()))
+        self.run_friction("scan", "--quiet")  # the outputs come in a later scan, and not in the order of the calls
+        write(*({"payload": {"type": "local_shell_call_output" if name == "own-local" else "function_call_output", "call_id": name,
+                             "output": f"  src/{name}.tsx:3:7  ui-kit/no-restyle\n"}} for name in reversed(calls)))
+        self.run_friction("scan", "--quiet")
+        self.assertEqual([(e["project"], e["file"]) for e in self.events()],
+                         [("app", f"src/{name}.tsx") for name in ("app-odd", "app-back", "app-plain")])
+
     def test_a_relative_cd_starts_from_the_session_directory_when_the_call_names_none(self):
         self.lint_session("s-no-cwd", ("2026-12-15T11:00:00Z", self.app, "true", "ok"),
                           ("2026-12-15T11:00:01Z", None, "cd ../ui-kit && bun run lint", "  src/a.tsx:3:7  ui-kit/no-restyle\n"))

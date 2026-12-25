@@ -5,8 +5,9 @@
 - **`bin/friction scan` reads what delegated agents' commands print.** It
   opened T3 Code's Antigravity transcripts but missed commands that finished
   in the background, outputs too long for the transcript, and lint output with
-  a terminal's line ends. A command that starts with `cd DIR` now counts as
-  work in that repository, and a session that moves to another repository is no
+  a terminal's line ends. A command that starts with `cd DIR` (and has no
+  other `cd`), or that Codex gave a `workdir`, now counts as work in that
+  repository, and a session that moves to another repository is no
   longer pinned to its first one, so linting a package's own stories is not
   friction for whoever ran it. A finding printed again without its message, or
   copied into a resumed session's file, counts once; `report` also leaves out

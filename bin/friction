@@ -358,6 +358,7 @@ class Scanner:
     def codex(self, path: Path) -> None:
         entry = self.entry(path)
         ctx = self.context(path, entry.get("session") or path.stem)
+        dirs = ctx.setdefault("command_dirs", {})  # {call id: directory} of the commands still running
 
         def wanted(line: bytes) -> bool:
             head = line[:300]
@@ -377,8 +378,13 @@ class Scanner:
             elif payload.get("type") == "message":
                 if payload.get("role") == "user" and not entry.get("child"):
                     self.human(ctx, texts(payload.get("content")), entry.get("cwd"), ts)
+            elif payload.get("type") in ("function_call", "local_shell_call"):
+                folder = codex_command_dir(payload, entry.get("cwd"))
+                if folder and folder != entry.get("cwd"):
+                    dirs[str(payload.get("call_id"))] = folder
             elif payload.get("type") in ("function_call_output", "custom_tool_call_output", "local_shell_call_output"):
-                self.tool_output(ctx, texts(payload.get("output")), entry.get("cwd"), ts)
+                folder = dirs.pop(str(payload.get("call_id")), None)
+                self.tool_output(ctx, texts(payload.get("output")), folder or entry.get("cwd"), ts)
 
     def t3(self, path: Path) -> None:
         full = path.with_name("transcript_full.jsonl")
@@ -420,6 +426,24 @@ class Scanner:
                 finished = T3_TASK_FINISHED.search(content[:T3_HEADER])
                 if finished and finished[1] in tasks:
                     self.tool_output(ctx, t3_whole_output(path, content), tasks.pop(finished[1]), ts)
+
+
+def codex_command_dir(call: dict, cwd) -> str | None:
+    """The directory a Codex tool call works in: its own `workdir`, and then the `cd` its command starts with."""
+    args = call.get("action") if call.get("type") == "local_shell_call" else call.get("arguments")
+    try:
+        args = json.loads(args) if isinstance(args, str) else args
+    except ValueError:
+        args = None
+    if not isinstance(args, dict):
+        return cwd
+    workdir = args.get("workdir") or args.get("working_directory")
+    if isinstance(workdir, str):
+        cwd = os.path.normpath(os.path.join(cwd or "", os.path.expanduser(workdir)))
+    command = args.get("cmd") or args.get("command")
+    if isinstance(command, list):  # ["bash", "-lc", SCRIPT]
+        command = command[-1] if command else None
+    return command_dir(command, cwd)
 
 
 # What Antigravity writes about a command it moved to the background, and about an output too long for the transcript.
