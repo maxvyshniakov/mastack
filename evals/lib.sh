@@ -74,7 +74,7 @@ install_gate() {
 }
 
 # tool_uses [name]: one line per tool call of the agent, "<tool>\t<input as JSON>",
-# optionally only calls of one tool. Claude runs only (reads $EVAL/agent.jsonl).
+# optionally only calls of one tool. Reads $EVAL/agent.jsonl (Claude, Antigravity, Codex).
 tool_uses() {
   [ -s "$EVAL/agent.jsonl" ] || return 0
   python3 - "$EVAL/agent.jsonl" "${1:-}" <<'PY'
@@ -98,8 +98,8 @@ reviewer_calls() {
   tool_uses | grep -E '^(Agent|Task)	|^Bash	.*(claude -p|codex (exec|review)|agy -p)' || true
 }
 
-# skill_loaded <name>: true when Claude's agent.jsonl records a Skill call for
-# <name>; passes on harnesses that do not emit agent.jsonl (Codex, none) and
+# skill_loaded <name>: true when agent.jsonl records a Skill call for
+# <name>; passes on harnesses that do not emit agent.jsonl (none) and
 # during --without-skill ablations (EVAL_WITHOUT_SKILL=1).
 skill_loaded() {
   [ "${EVAL_WITHOUT_SKILL:-0}" = "1" ] && return 0

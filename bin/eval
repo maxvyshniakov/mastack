@@ -10,8 +10,8 @@ block and a ```sh grade block. Setup runs with $EVAL (the scratch directory) and
 $MASTACK set, sources evals/lib.sh, and must create $EVAL/repo. Every mastack
 skill is linked into the repo's .claude/skills and .agents/skills (excluded from
 Git). The agent runs in $EVAL/repo with the prompt; its final message lands in
-$EVAL/out.txt; for Claude, every event of the run lands in $EVAL/agent.jsonl
-(`tool_uses` in lib.sh lists the tool calls). Grade calls `expect "<what>" <command...>` for each assertion
+$EVAL/out.txt; for Claude, Antigravity and Codex, tool-call events land in
+$EVAL/agent.jsonl (`tool_uses` in lib.sh lists the tool calls). Grade calls `expect "<what>" <command...>` for each assertion
 that must hold and `refute "<what>" <command...>` for each that must not.
 
 The scratch directory is kept when a scenario fails or with --keep. --agent none
@@ -29,6 +29,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -90,7 +91,175 @@ def agent_command(agent, model, prompt, repo):
                 "--add-dir", str(repo.parent), "--output-format", "stream-json"]
     return ["codex", "exec", "-C", str(repo), "-s", "workspace-write", "-c", 'approval_policy="never"',
             "-c", f'sandbox_workspace_write.writable_roots=["{repo.parent}"]', "-c", f'model="{model}"',
-            "--output-last-message", str(repo.parent / "out.txt"), prompt]
+            "--json", "--output-last-message", str(repo.parent / "out.txt"), prompt]
+
+
+SKILL_PATH_RE = re.compile(
+    r"(?:^|[\s'\"=/(`])(?:(?:\.agents|\.claude)/)?skills/([A-Za-z0-9._-]+)/SKILL\.md(?=$|[\s'\"`);,&|])"
+)
+PATCH_FILE_RE = re.compile(r"^\*\*\* (Add File|Update File|Delete File|Move to): (.+)$", re.M)
+
+
+def _skill_blocks(text: str):
+    seen = set()
+    blocks = []
+    for match in SKILL_PATH_RE.finditer(text):
+        skill = match.group(1)
+        if skill not in seen:
+            seen.add(skill)
+            blocks.append({"type": "tool_use", "name": "Skill", "input": {"skill": skill}})
+    return blocks
+
+
+def _codex_command_str(cmd) -> str:
+    if isinstance(cmd, str):
+        return cmd
+    if isinstance(cmd, list) and all(isinstance(part, str) for part in cmd):
+        if len(cmd) == 3 and Path(cmd[0]).name in ("sh", "bash", "zsh") and cmd[1] in ("-c", "-lc"):
+            return cmd[2]
+        return shlex.join(cmd)
+    return ""
+
+
+def _parse_json_obj(raw) -> dict:
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            return {}
+        if isinstance(parsed, dict):
+            return parsed
+    return {}
+
+
+def _codex_tool_blocks(name: str, raw_args, *, server: str = ""):
+    args = _parse_json_obj(raw_args)
+    if name in ("shell", "shell_command", "exec_command", "local_shell", "bash", "run_command"):
+        cmd = _codex_command_str(args.get("command") or args.get("cmd") or args.get("CommandLine") or "")
+        return [{"type": "tool_use", "name": "Bash", "input": {"command": cmd}}, *_skill_blocks(cmd)]
+    if name == "apply_patch":
+        patch = args.get("patch") or args.get("input") or (raw_args if isinstance(raw_args, str) else "")
+        blocks = []
+        if isinstance(patch, str):
+            for match in PATCH_FILE_RE.finditer(patch):
+                op, path = match.group(1), match.group(2).strip()
+                tool = "Write" if op in ("Add File", "Move to") else "Edit"
+                blocks.append({"type": "tool_use", "name": tool, "input": {"file_path": path}})
+        if blocks:
+            return blocks
+        path = args.get("file_path") or args.get("path") or ""
+        return [{"type": "tool_use", "name": "Edit", "input": {"file_path": path} if path else args}]
+    if name in ("read_file", "view_file"):
+        path = args.get("file_path") or args.get("path") or args.get("AbsolutePath") or args.get("Path") or ""
+        return [{"type": "tool_use", "name": "Read", "input": {"file_path": path}}, *_skill_blocks(path)]
+    if name in ("edit_file", "replace_file_content", "multi_replace_file_content", "sed_file"):
+        path = args.get("file_path") or args.get("path") or args.get("TargetFile") or args.get("Path") or ""
+        return [{"type": "tool_use", "name": "Edit", "input": {"file_path": path}}]
+    if name in ("write_file", "write_to_file"):
+        path = args.get("file_path") or args.get("path") or args.get("TargetFile") or args.get("Path") or ""
+        return [{"type": "tool_use", "name": "Write", "input": {"file_path": path}}]
+    if name in ("spawn_agent", "delegate_task", "invoke_subagent", "Agent", "Task"):
+        return [{"type": "tool_use", "name": "Agent", "input": args}]
+    if name in ("skill", "Skill"):
+        return [{"type": "tool_use", "name": "Skill", "input": args}]
+    if name:
+        tool_name = f"mcp__{server}__{name}" if server else name
+        if args or isinstance(raw_args, dict):
+            tool_input = args
+        elif isinstance(raw_args, str) and raw_args:
+            tool_input = {"input": raw_args}
+        else:
+            tool_input = {}
+        return [{"type": "tool_use", "name": tool_name, "input": tool_input}]
+    return []
+
+
+def _extract_codex_text(obj: dict) -> str:
+    if isinstance(obj.get("text"), str):
+        return obj["text"]
+    if isinstance(obj.get("message"), str):
+        return obj["message"]
+    content = obj.get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = [
+            blk.get("text", "")
+            for blk in content
+            if isinstance(blk, dict)
+            and blk.get("type") in ("output_text", "text", None)
+            and isinstance(blk.get("text"), str)
+        ]
+        return "\n".join(p for p in parts if p)
+    return ""
+
+
+def parse_codex_stream(raw: str):
+    """Translate `codex exec --json` NDJSON into `(reply_text, claude_compat_jsonl)`."""
+    reply_text = ""
+    compat_lines = []
+    for line in raw.splitlines():
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        ev_type = ev.get("type")
+        if ev_type == "item.completed":
+            item = ev.get("item")
+        elif ev_type in ("item.started", "item.updated"):
+            continue
+        elif ev_type == "response_item":
+            item = ev.get("payload")
+        elif ev_type == "event_msg":
+            payload = ev.get("payload")
+            if isinstance(payload, dict) and payload.get("type") == "agent_message":
+                text = _extract_codex_text(payload)
+                if text:
+                    reply_text = text
+            continue
+        else:
+            item = ev
+        if not isinstance(item, dict):
+            continue
+        itype = item.get("type")
+        blocks = []
+        if itype == "agent_message" or (itype == "message" and item.get("role") == "assistant"):
+            text = _extract_codex_text(item)
+            if text:
+                reply_text = text
+        elif itype == "command_execution":
+            cmd = _codex_command_str(item.get("command") or "")
+            blocks = [{"type": "tool_use", "name": "Bash", "input": {"command": cmd}}, *_skill_blocks(cmd)]
+        elif itype == "local_shell_call":
+            action = item.get("action") if isinstance(item.get("action"), dict) else {}
+            cmd = _codex_command_str(action.get("command") or item.get("command") or "")
+            blocks = [{"type": "tool_use", "name": "Bash", "input": {"command": cmd}}, *_skill_blocks(cmd)]
+        elif itype == "file_change":
+            for change in item.get("changes") or []:
+                if not isinstance(change, dict) or not change.get("path"):
+                    continue
+                tool = "Write" if change.get("kind") == "add" else "Edit"
+                blocks.append({"type": "tool_use", "name": tool, "input": {"file_path": change["path"]}})
+        elif itype == "mcp_tool_call":
+            blocks = _codex_tool_blocks(item.get("tool") or "", item.get("arguments"), server=item.get("server") or "")
+        elif itype == "collab_tool_call":
+            tool = item.get("tool") or ""
+            payload = {k: v for k, v in item.items() if k not in ("id", "type")}
+            if tool in ("spawn_agent", "delegate_task"):
+                blocks = [{"type": "tool_use", "name": "Agent", "input": payload}]
+            elif tool:
+                blocks = [{"type": "tool_use", "name": tool, "input": payload}]
+        elif itype == "function_call":
+            blocks = _codex_tool_blocks(item.get("name") or "", item.get("arguments"))
+        elif itype == "custom_tool_call":
+            blocks = _codex_tool_blocks(item.get("name") or "", item.get("input"))
+        if blocks:
+            compat_lines.append(json.dumps({"type": "assistant", "message": {"content": blocks}}, ensure_ascii=False))
+    return reply_text, "\n".join(compat_lines) + ("\n" if compat_lines else "")
 
 
 def parse_agy_stream(raw: str):
@@ -250,6 +419,14 @@ def run_one(skill, path, agent, model, keep, without_skill=False, trial=None):
         reply_text, compat_jsonl = parse_agy_stream(raw)
         (scratch / "agent.jsonl").write_text(compat_jsonl)
         (scratch / "out.txt").write_text(reply_text)
+    elif agent == "codex":
+        raw = result.stdout if status != "timeout" else output
+        (scratch / "codex.jsonl").write_text(raw)
+        reply_text, compat_jsonl = parse_codex_stream(raw)
+        (scratch / "agent.jsonl").write_text(compat_jsonl)
+        out_path = scratch / "out.txt"
+        if not out_path.is_file() or not out_path.read_text():
+            out_path.write_text(reply_text)
     elif agent == "none":
         (scratch / "out.txt").write_text("")
     (scratch / "agent.log").write_text(f"exit: {status}\n{output}")

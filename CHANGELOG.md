@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`bin/eval --agent codex` populates `$EVAL/agent.jsonl`.** Passes `--json` to
+  `codex exec`, saves the raw NDJSON stream to `codex.jsonl`, and translates
+  Codex events (`command_execution`, `file_change`, `mcp_tool_call`,
+  `collab_tool_call`, `function_call`, `custom_tool_call`, `local_shell_call`,
+  and assistant messages) into Claude-compatible `agent.jsonl` blocks (and
+  `out.txt` fallback) so `tool_uses`, `reviewer_calls`, and `skill_loaded`
+  assertions in `evals/lib.sh` work under `--agent codex`.
 - **`bin/friction scan` reads what delegated agents' commands print.** It
   opened T3 Code's Antigravity transcripts but missed commands that finished
   in the background, outputs too long for the transcript, and lint output with
