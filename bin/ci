@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""The CI runs of one commit, and whether they are green.
+
+    bin/ci <repo> <sha>
+
+<repo> is a GitHub repository (`owner/name`), the directory of a checkout, or the name of a checkout directly under
+~ ($MASTACK_SCAN_ROOT). An existing directory wins over a repository of the same spelling. <sha> is a commit SHA,
+short or full.
+
+`gh run list --commit` takes only a full SHA and answers `[]` to a short one, which reads as "nothing failed". So the
+SHA is made full first, by the checkout's git, else by GitHub (`gh api repos/<repo>/commits/<sha>`), and an empty
+list is an error. One line per run is printed: its conclusion (its status while it runs), name and URL.
+
+Exit status:
+  0  every run of the commit is completed and none failed
+  1  a run failed (any conclusion but success, skipped or neutral), whatever else still runs
+  2  wrong arguments, or the repository, the SHA or the runs could not be read
+  3  the commit has no runs: CI did not start, or the commit never reached GitHub
+  4  nothing failed, and a run is still queued or in progress
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+PASSED = {"success", "skipped", "neutral"}
+SHA_RE = re.compile(r"[0-9a-fA-F]{4,40}")
+SLUG_RE = re.compile(r"[\w.-]+/[\w.-]+")
+FIELDS = "name,workflowName,status,conclusion,url"
+LIMIT = 100
+
+
+class Unreadable(Exception):
+    """The repository, the SHA or the runs could not be read (exit 2)."""
+
+
+def output(argv: list[str], cwd: str | None, what: str) -> str:
+    try:
+        done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True)
+    except OSError as error:
+        raise Unreadable(f"cannot run {argv[0]}: {error.strerror or error}") from None
+    if done.returncode:
+        detail = (done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}").splitlines()[0]
+        raise Unreadable(f"{what}: {detail}")
+    return done.stdout.strip()
+
+
+def locate(repo: str) -> tuple[str | None, str | None]:
+    """(the checkout's directory, None) or (None, the owner/name repository) for what <repo> names."""
+    path = Path(repo).expanduser()
+    if path.is_dir():
+        return str(path.resolve()), None
+    if SLUG_RE.fullmatch(repo):
+        return None, repo
+    named = Path(os.environ.get("MASTACK_SCAN_ROOT") or Path.home()) / repo
+    if "/" not in repo and named.is_dir():
+        return str(named), None
+    raise Unreadable(f"{repo} is neither a checkout's directory, a checkout under ~, nor owner/name")
+
+
+def full_sha(sha: str, directory: str | None, slug: str | None) -> str:
+    if not SHA_RE.fullmatch(sha):
+        raise Unreadable(f"{sha} is not a commit SHA (4 to 40 hex digits)")
+    if len(sha) == 40:
+        return sha.lower()
+    if directory:
+        try:  # a commit the checkout does not have, or no git: GitHub is asked
+            local = output(["git", "-C", directory, "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"], None, sha)
+        except Unreadable:
+            local = ""
+        if len(local) == 40:
+            return local
+    found = output(["gh", "api", f"repos/{slug or '{owner}/{repo}'}/commits/{sha}", "--jq", ".sha"], directory,
+                   f"cannot resolve {sha}")
+    if not SHA_RE.fullmatch(found) or len(found) != 40:
+        raise Unreadable(f"cannot resolve {sha}: GitHub answered {found[:80]!r}")
+    return found
+
+
+def runs_of(sha: str, directory: str | None, slug: str | None) -> list[dict]:
+    argv = ["gh", "run", "list", "--commit", sha, "--limit", str(LIMIT), "--json", FIELDS]
+    text = output(argv + (["--repo", slug] if slug else []), directory, f"cannot list the runs of {sha}")
+    try:
+        runs = json.loads(text)
+    except ValueError:
+        runs = None
+    if not isinstance(runs, list) or not all(isinstance(run, dict) for run in runs):
+        raise Unreadable(f"cannot list the runs of {sha}: gh did not answer with a list of runs")
+    return runs
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("repo", help="owner/name, a checkout's directory, or a checkout's name under ~")
+    parser.add_argument("sha", help="a commit SHA, short or full")
+    args = parser.parse_args()
+    try:
+        directory, slug = locate(args.repo)
+        sha = full_sha(args.sha, directory, slug)
+        runs = runs_of(sha, directory, slug)
+    except Unreadable as error:
+        print(f"ci: {error}", file=sys.stderr)
+        return 2
+    if not runs:
+        print(f"ci: no runs for {sha} in {args.repo}: CI did not start, or the commit never reached GitHub",
+              file=sys.stderr)
+        return 3
+    failed = pending = 0
+    for run in runs:
+        completed = run.get("status") == "completed"
+        state = (run.get("conclusion") or "no conclusion") if completed else (run.get("status") or "unknown")
+        failed += completed and state not in PASSED
+        pending += not completed
+        print(f"{state:<12} {run.get('name') or run.get('workflowName') or '?'}  {run.get('url') or ''}".rstrip())
+    if failed:
+        print(f"ci: {failed} of {len(runs)} runs failed for {sha}", file=sys.stderr)
+        return 1
+    if pending:
+        print(f"ci: {pending} of {len(runs)} runs still running for {sha}", file=sys.stderr)
+        return 4
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

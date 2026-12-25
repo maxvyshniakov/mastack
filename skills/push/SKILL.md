@@ -43,6 +43,9 @@ branch, deploy, unseen CI). Never guess a destination.
 ## CI
 
 Follow every workflow the contract lists to a final result on the pushed SHA.
+Read the runs with `<this skill's directory>/scripts/ci <repo> <sha>`, never a
+bare `gh run list --commit <short sha>`: that answers `[]`, which reads as
+green. `ci` exits 0 only when runs exist, are completed and none failed.
 A run queued for minutes with no runner means the runner is offline; say so.
 A single-OS failure is still a failure — never treat a local macOS gate pass as
 Linux CI. A red run follows [Red check](#red-check).

@@ -3,9 +3,10 @@
 
     hooks/register.py --settings FILE [--config DIR] [--dry-run] [--uninstall] [--from-worktree]
 
-Install adds one PreToolUse group (matcher Bash) that runs hooks/bash_guard.py and one PreToolUse group (matcher
-Agent) that runs hooks/agent_role.py of this checkout, through `sh` so a missing file lets every call through instead
-of blocking it. In Bash groups only, it removes the handlers that one replaces: the separate checks of an earlier
+Install adds three PreToolUse groups that run hooks of this checkout: matcher Bash for hooks/bash_guard.py, matcher
+Agent for hooks/agent_role.py and matcher mcp__t3-code__delegate_task for hooks/delegate_brief.py, each through `sh`
+so a missing file lets every call through instead of blocking it. In Bash groups only, it removes the handlers that
+one replaces: the separate checks of an earlier
 agent-hooks directory (git-guard.py, zsh-word-split.py, unguarded-sequence.py, lease-guard.py),
 ~/.claude/hooks/macos-shell-pitfalls.sh, and the mastack commands an earlier install recorded in
 DIR/hooks-installed.json. A group left without handlers is dropped; every other entry stays as it is. Uninstall
@@ -47,11 +48,13 @@ sys.path.insert(0, str(ROOT / "hooks") if (ROOT / "hooks" / "hook_io.py").is_fil
 
 import agent_role
 import bash_guard
+import delegate_brief
 import hook_io
 import lifecycle
 
 GUARD = ROOT / "hooks" / "bash_guard.py"
 AGENT_ROLE = ROOT / "hooks" / "agent_role.py"
+DELEGATE_BRIEF = ROOT / "hooks" / "delegate_brief.py"
 LIFECYCLE = ROOT / "hooks" / "lifecycle.py"
 FRICTION = ROOT / "hooks" / "friction_hook.py"
 REPLACED_FRICTION = re.compile(
@@ -88,6 +91,21 @@ def agent_role_command() -> str:
 
 def agent_role_handler() -> dict:
     return {"type": "command", "command": agent_role_command(), "timeout": agent_role.HOOK_TIMEOUT}
+
+
+def delegate_brief_command() -> str:
+    """Runs the delegate_task brief hook when its file exists and passes the call when it does not."""
+    return f"sh -c '[ -f \"$0\" ] || exit 0; exec python3 \"$0\"' {shlex.quote(str(DELEGATE_BRIEF))}"
+
+
+def delegate_brief_handler() -> dict:
+    return {"type": "command", "command": delegate_brief_command(), "timeout": delegate_brief.HOOK_TIMEOUT}
+
+
+def single_groups() -> dict[str, dict]:
+    """The group install keeps for each matcher that has one mastack hook of its own, in the order they are added."""
+    return {matcher: {"matcher": matcher, "hooks": [handler]} for matcher, handler in (
+        ("Agent", agent_role_handler()), (delegate_brief.CLAUDE_TOOL, delegate_brief_handler()))}
 
 
 def friction_command() -> str:
@@ -270,26 +288,25 @@ def updated(settings: dict, uninstall: bool, ours: set[str], report: list[str], 
     groups = hooks.get("PreToolUse", [])
     if not isinstance(groups, list):
         raise Refused("`hooks.PreToolUse` is not a list")
-    kept, position, agent_position = [], None, None
-    agent_present = False
-    mine_agent = {"matcher": "Agent", "hooks": [agent_role_handler()]}
+    kept, position = [], None
+    singles, present, single_position = single_groups(), set(), {}
     for group in groups:
         entries = group.get("hooks") if isinstance(group, dict) else None
         matcher = group.get("matcher") if isinstance(group, dict) else None
-        if not isinstance(entries, list) or matcher not in ("Bash", "Agent"):
+        if not isinstance(entries, list) or matcher not in ("Bash", *singles):
             kept.append(group)
             continue
-        if matcher == "Agent":
-            if not uninstall and not agent_present and group == mine_agent:
-                agent_present = True
+        if matcher in singles:
+            if not uninstall and matcher not in present and group == singles[matcher]:
+                present.add(matcher)
                 kept.append(group)
                 continue
             remaining = []
             for entry in entries:
                 text = entry.get("command") if isinstance(entry, dict) else None
                 if isinstance(text, str) and text in ours:
-                    report.append(f"remove PreToolUse Agent: {tilde(text)}")
-                    agent_position = len(kept) if agent_position is None else agent_position
+                    report.append(f"remove PreToolUse {matcher}: {tilde(text)}")
+                    single_position.setdefault(matcher, len(kept))
                 else:
                     remaining.append(entry)
             if remaining:
@@ -310,14 +327,16 @@ def updated(settings: dict, uninstall: bool, ours: set[str], report: list[str], 
             kept.append({**group, "hooks": remaining} if len(remaining) != len(entries) else group)
     if not uninstall:
         mine = {"matcher": "Bash", "hooks": [handler()]}
-        insert_at = len(kept) if position is None else position
-        kept.insert(insert_at, mine)
         if mine not in groups:
             report.append(f"add    PreToolUse Bash: {tilde(command())}")
-        if not agent_present:
-            agent_at = len(kept) if agent_position is None else (agent_position + (1 if insert_at <= agent_position else 0))
-            kept.insert(agent_at, mine_agent)
-            report.append(f"add    PreToolUse Agent: {tilde(agent_role_command())}")
+        # Each group goes back where its handler was, else to the end; at one place, in this order.
+        adding = [(len(kept) if position is None else position, mine)]
+        for matcher, group in singles.items():
+            if matcher not in present:
+                adding.append((single_position.get(matcher, len(kept)), group))
+                report.append(f"add    PreToolUse {matcher}: {tilde(group['hooks'][0]['command'])}")
+        for at, group in reversed(sorted(adding, key=lambda item: item[0])):
+            kept.insert(at, group)
     for event in lifecycle.EVENTS:
         if event in hooks or event in events:
             lifecycle_groups(hooks, event, not uninstall and event in events, ours, report)
@@ -375,7 +394,7 @@ def main() -> int:
     print(tilde(path))
     target = path.resolve()  # a symlinked settings file stays a symlink
     events = lifecycle_events(args.config)
-    ours = (set(recorded(args.config)) | {command(), agent_role_command(), friction_command()}
+    ours = (set(recorded(args.config)) | {command(), agent_role_command(), delegate_brief_command(), friction_command()}
             | {lifecycle_command(event) for event in lifecycle.EVENTS})
     allow, ours_allow, claimed = lifecycle_allow(args.config), set(recorded_allow(args.config)), []
     backup = None
@@ -423,7 +442,7 @@ def main() -> int:
         print(f"  refuse {error}", file=sys.stderr)
         return 1
     if not args.dry_run:
-        record(args.config, [] if args.uninstall else [command(), agent_role_command()]
+        record(args.config, [] if args.uninstall else [command(), agent_role_command(), delegate_brief_command()]
                + [lifecycle_command(e) for e in events], [] if args.uninstall else claimed)
     return 0
 

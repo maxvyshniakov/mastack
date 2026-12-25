@@ -223,7 +223,7 @@ class AgentRoleTests(unittest.TestCase):
         self.assertIsNone(picked(), "no model qualifies: the launch stays as it was")
 
     def test_register_adds_updates_and_uninstalls_agent_hook_idempotently(self):
-        ours = {register.command(), register.agent_role_command()}
+        ours = {register.command(), register.agent_role_command(), register.delegate_brief_command()}
         report: list[str] = []
         added = register.updated({}, False, ours, report)
         agent_groups = [g for g in added["hooks"]["PreToolUse"] if g.get("matcher") == "Agent"]

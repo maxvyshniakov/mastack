@@ -299,8 +299,10 @@ are the author's; edit the table, not the skills, to use yours.
 
 `bin/install` registers Claude Code hooks in `~/.claude/settings.json`:
 `hooks/bash_guard.py` on `PreToolUse[Bash]`, `hooks/agent_role.py` on
-`PreToolUse[Agent]`, and `hooks/lifecycle.py` for configured `lifecycle`
-events (and cleanly removes any legacy `hooks/friction_hook.py` entry).
+`PreToolUse[Agent]`, `hooks/delegate_brief.py` on
+`PreToolUse[mcp__t3-code__delegate_task]`, and `hooks/lifecycle.py` for
+configured `lifecycle` events (and cleanly removes any legacy
+`hooks/friction_hook.py` entry).
 `bash_guard.py` runs every check below in one process and imports a check only
 when the command holds the text it looks for. Each check is a standalone module
 and runs alone as a hook too; its docstring defines exactly what it denies.
@@ -326,6 +328,15 @@ no local publish tokens) rather than shell parsing.
 - **Agent role hook**: `bin/install` also registers `hooks/agent_role.py` as a
   `PreToolUse` hook for the `Agent` tool so a subagent launch naming `Role: <role>`
   fills in the role's model and effort from `models.toml` when omitted.
+- **Delegate brief hook**: `hooks/delegate_brief.py` runs before T3 Code's
+  `delegate_task`, in Claude Code and in Antigravity, so an orchestrator that
+  lost the skill to a context compaction still launches whole briefs. It puts
+  `Role: <role>` and the pointer to `implementer.md` or `reviewer-brief.md` on
+  top of a `task` that lacks them, fills a missing `target` model or reasoning
+  option as `bin/role <role>` would (an explicit model with its option stays),
+  and denies an implementer that would edit a main checkout: no
+  `isolation: "worktree"`, no worktree path in the task, and a session that is
+  not in a worktree itself.
 - **Lifecycle hooks**: commands that other tools want to run when a subagent
   or session stops, or before a Bash call that names them, go under `lifecycle`
   in the machine settings, by Claude Code event (`SubagentStart`,
@@ -401,7 +412,9 @@ no local publish tokens) rather than shell parsing.
   `~/.gemini/config/hooks.json` and in the config directory T3 Code keeps per
   Antigravity account; it runs every `git_guard` rule with the same settings and
   override, and `docker_data`, which has no override there; the other guards are
-  Claude Code only. Run
+  Claude Code only. The same named hook runs `hooks/delegate_brief.py` before
+  `delegate_task`, matched as `mcp_t3-code_delegate_task|call_mcp_tool`: the
+  two names Antigravity gives an MCP tool, loaded eagerly or lazily. Run
   `bin/install --only hooks` again after adding an account in T3 Code.
 - **Codex** (0.165) has `PreToolUse` hooks with the same JSON contract
   (`hooks` feature, `hooks.json` or `[hooks]` in `config.toml`), but each hook
@@ -465,6 +478,9 @@ another language. See [evals/README.md](evals/README.md).
   targets; `bin/role --cooldown <family> <duration>` temporarily skips an
   exhausted family via `provider-health.json`.
 - `bin/quiet-cap -- <cmd>` caps >8K command output to a temp log file.
+- `bin/ci <repo> <sha>` prints the CI runs of a commit after making a short
+  SHA full, and exits 0 only when runs exist, are completed and none failed
+  (1 failed, 2 unreadable, 3 no runs, 4 still running).
 - After a new model ships: run the evals (use `--without-skill` for no-op
   checks), then reread each skill and delete any line the model would follow
   without being told.

@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **A delegation keeps its brief after a compaction.** New hook
+  `hooks/delegate_brief.py` runs before T3 Code's `delegate_task`, in Claude
+  Code and in Antigravity. An orchestrator that lost the `orchestrate` skill
+  to a context compaction went on delegating without `Role:` or the
+  implementer's rules, on a default model, sometimes into the checkout it
+  worked in. The hook puts `Role: <role>` and the pointer to `implementer.md`
+  or `reviewer-brief.md` on top of a `task` that lacks them (a brief that has
+  them is not touched), fills a missing `target` model or reasoning option as
+  `bin/role <role>` would, pins and cooldowns included (an explicit model with
+  its option stays), and denies an implementer that would edit a main
+  checkout: no `isolation: "worktree"`, no worktree path in the task, and a
+  session that is not in a worktree itself. `bin/install --only hooks`
+  registers it: matcher `mcp__t3-code__delegate_task` in Claude Code, and
+  `mcp_t3-code_delegate_task|call_mcp_tool` in Antigravity, the two names it
+  gives an MCP tool (tried on agy 1.6.4; `overwrite` replaces `task`, and
+  `target` or `Arguments` whole).
+- **`bin/ci <repo> <sha>` reads a commit's CI without mistaking silence for
+  green.** `gh run list --commit` answers `[]` to a short SHA; `ci` makes the
+  SHA full first (the checkout's git, else GitHub), prints each run's
+  conclusion, name and URL, and exits 0 only when runs exist, are completed
+  and none failed: 1 a run failed, 2 unreadable, 3 no runs, 4 still running.
+  `push` points at it.
 - **`worktree-gc` no longer leaves T3 bundles behind for ever.** A bundle in
   which no repository has commits of its own (the task committed nothing, or
   the repository that had the commits was removed separately) was `unknown`

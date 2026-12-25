@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""PreToolUse hook for T3 Code's `delegate_task`: keep what the orchestrate skill asks of every launch.
+
+    hooks/delegate_brief.py < hook.json
+
+An orchestrator that loses the skill to a context compaction goes on delegating: briefs without the role or the
+implementer's rules, on whatever model T3 Code defaults to, into the checkout it works in itself. This hook answers
+each `delegate_task` call from the call alone, in Claude Code and in Antigravity.
+
+The role is the one the brief states (`Role: <role>` or `[role: <role>]`, as hooks/agent_role.py reads them), else
+the typed `role`: implementation -> implement, review -> review, design -> specify, research -> research. A call with
+neither has no role and passes as it is.
+
+  main-checkout  An implementer (typed `implementation`, or `Role: implement`) is denied unless `isolation` is
+                 "worktree", the task names a path under a `worktrees/` or `.worktrees/` directory, or the session
+                 itself works in a linked worktree or under such a directory and the target names no other project
+                 or machine.
+  header         `Role: <role>` is put on top of a `task` that states no role, and, for implement and review, a line
+                 pointing at skills/orchestrate/references/implementer.md or
+                 skills/blind-review/references/reviewer-brief.md of this checkout when the task names neither file.
+                 A role the brief states is kept, also when it differs from the typed one (`Role: ui-review` under
+                 `review`). A task that has its header is not touched, so running the hook again changes nothing.
+  target         A `target` without a model gets the one `bin/role <role>` gives (pins and cooldowns count), among
+                 the models of `driverKind` when that is set, with its driver and reasoning option. A model without a
+                 reasoning option (`effort`, `thought_level`, `reasoningEffort`) gets the effort the role gives that
+                 model. A model with a reasoning option is the caller's and stays; so does everything else in
+                 `target`. A review launched with no target gets the role's first choice: the hook cannot know which
+                 model wrote the code, which `bin/role review --against` is for.
+
+Claude Code sends `{"tool_name": "mcp__t3-code__delegate_task", "tool_input": {...}}` and takes the rewritten input
+as `updatedInput`. Antigravity (agy 1.6.4, tried with a plugin's MCP server) sends the call in one of two shapes,
+`{"toolCall": {"name": "mcp_t3-code_delegate_task", "args": {...}}}` for a tool loaded eagerly and
+`{"name": "call_mcp_tool", "args": {"ServerName": "t3-code", "ToolName": "delegate_task", "Arguments": {...}}}`
+for one loaded lazily, matches `matcher` against that name as a whole, and takes `overwrite`: a shallow merge into
+`args`, so a changed `target`, or `Arguments`, is sent whole. hooks/register.py and hooks/register_antigravity.py
+register it. Fails open: unreadable input, another tool, an unreadable models.toml (the header is still added).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+import agent_role
+import hook_io
+import model_roles
+
+HOOK_TIMEOUT = 10  # seconds, as the installers register the hook
+ROOT = Path(__file__).resolve().parent.parent
+
+SERVER, TOOL = "t3-code", "delegate_task"
+CLAUDE_TOOL = f"mcp__{SERVER}__{TOOL}"
+ANTIGRAVITY_TOOL = f"mcp_{SERVER}_{TOOL}"
+ANTIGRAVITY_LAZY = "call_mcp_tool"
+ANTIGRAVITY_MATCHER = f"{ANTIGRAVITY_TOOL}|{ANTIGRAVITY_LAZY}"
+
+ROLES = {"implementation": "implement", "review": "review", "design": "specify", "research": "research"}
+REFERENCES = {"implement": ROOT / "skills" / "orchestrate" / "references" / "implementer.md",
+              "review": ROOT / "skills" / "blind-review" / "references" / "reviewer-brief.md"}
+WORKTREE_PATH_RE = re.compile(r"/\.?worktrees/[^\s/]")
+REASONING = set(model_roles.T3_OPTION.values())
+DRIVER_CLI = {driver: cli for cli, driver in model_roles.T3_DRIVER.items()}
+MAIN_CHECKOUT = (
+    'delegate-brief denied [main-checkout]: an implementer without isolation: "worktree" edits the checkout this '
+    'session works in, which is not a worktree. Pass isolation: "worktree". For a repository outside the T3 '
+    "workspace, create the worktree yourself (`git worktree add ~/.local/state/mastack/worktrees/<repo>/<name>`) and "
+    "name its path in `task`.")
+
+
+def filled(value) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def in_worktree(cwd) -> bool:
+    """Whether the session works in a linked worktree, or under a directory of worktrees (a T3 bundle)."""
+    if not filled(cwd):
+        return False
+    if WORKTREE_PATH_RE.search(cwd):
+        return True
+    root = hook_io.worktree_root(cwd)
+    return root is not None and os.path.isfile(os.path.join(root, ".git"))
+
+
+def edits_main_checkout(args: dict, task: str, cwd) -> bool:
+    for reference in REFERENCES.values():  # where this checkout is says nothing of where the delegate works
+        task = task.replace(str(reference), "")
+    if args.get("isolation") == "worktree" or WORKTREE_PATH_RE.search(task):
+        return False
+    target = args.get("target")
+    elsewhere = isinstance(target, dict) and (target.get("projectId") or target.get("environmentId"))
+    return bool(elsewhere) or not in_worktree(cwd)
+
+
+def header(task: str, role: str, stated: bool) -> list[str]:
+    """The lines `task` lacks for `role`."""
+    lines = [] if stated else [f"Role: {role}"]
+    reference = REFERENCES.get(role)
+    if reference is not None and reference.name.lower() not in task.lower() and reference.is_file():
+        lines.append(f"Read {reference}, then:")
+    return lines
+
+
+def effort_for(table: dict, role: str, name: str, cli: str) -> str | None:
+    """The effort `role` gives the model `name`: its pin's or first choice's when that is this model, else the
+    effort of the choice listing it; None when the role does not list it."""
+    choice, _, _ = model_roles.resolve(table, role, harness="t3", cli=cli)
+    if choice is not None and choice.model == name:
+        return choice.effort
+    for listed in model_roles.role_of(table, role)["choices"]:
+        if isinstance(listed, dict) and listed.get("model") == name and filled(listed.get("effort")):
+            return listed["effort"]
+    return None
+
+
+def filled_target(table: dict, role: str, target) -> dict | None:
+    """`target` with the model and reasoning option `role` gives where they are missing; None to leave it."""
+    if target is None:
+        target = {}
+    if not isinstance(target, dict):
+        return None
+    options = target.get("options") or {}  # T3 Code reads [] as {}: no options
+    if not isinstance(options, dict):
+        return None
+    if filled(target.get("model")):
+        if any(filled(options.get(option)) for option in REASONING):
+            return None
+        name, model = model_roles.resolve_model_ref(table, target["model"])
+        effort = effort_for(table, role, name, model["cli"])
+        if effort is None:
+            return None
+        option = model_roles.T3_OPTION.get(model["cli"]) or model_roles.effort_option(table, model)
+        return {**target, "options": {**options, option: effort}}
+    driver = target.get("driverKind") or target.get("providerInstanceId") or None
+    if driver is not None and DRIVER_CLI.get(driver if isinstance(driver, str) else "") is None:
+        return None  # a provider instance of a kind this cannot tell: the caller's
+    choice, _, _ = model_roles.resolve(table, role, harness="t3", cli=DRIVER_CLI.get(driver) if driver else None)
+    if choice is None:
+        return None
+    wanted = model_roles.launch_payload(choice, "t3")["target"]
+    return {**target, **wanted, "options": {**wanted["options"], **options}}
+
+
+def judge(args: dict, cwd) -> tuple[str | None, dict]:
+    """What to do with one delegate_task call: (why it is denied, {}), or (None, the arguments to replace)."""
+    task = args.get("task")
+    if not filled(task):
+        return None, {}
+    try:
+        table = model_roles.load()
+    except model_roles.TableError:
+        table = None
+    known = set(table["roles"]) if table else set(ROLES.values())
+    typed = args.get("role")
+    stated = agent_role.extract_role({"prompt": task}, known)
+    role = stated or ROLES.get(typed if isinstance(typed, str) else "")
+    if (typed == "implementation" or role == "implement") and edits_main_checkout(args, task, cwd):
+        return MAIN_CHECKOUT, {}
+    if not role:
+        return None, {}
+    changed: dict = {}
+    lines = header(task, role, bool(stated))
+    if lines:
+        changed["task"] = "\n".join(lines) + "\n\n" + task
+    if table:
+        try:
+            target = filled_target(table, role, args.get("target"))
+        except model_roles.TableError:
+            target = None
+        if target is not None:
+            changed["target"] = target
+    return None, changed
+
+
+def check(data: dict) -> hook_io.Answer | tuple[str, str] | None:
+    """Claude Code's answer."""
+    args = data.get("tool_input")
+    if data.get("tool_name") != CLAUDE_TOOL or not isinstance(args, dict):
+        return None
+    denied, changed = judge(args, data.get("cwd"))
+    if denied:
+        return hook_io.deny(denied)
+    return hook_io.Answer(None, {**args, **changed}) if changed else None
+
+
+def answer(data: dict) -> dict:
+    """Antigravity's answer; {} leaves the call to its own permissions."""
+    call = data.get("toolCall")
+    name, outer = (call.get("name"), call.get("args")) if isinstance(call, dict) else (None, None)
+    if not isinstance(outer, dict):
+        return {}
+    if name == ANTIGRAVITY_TOOL:
+        lazy, args = False, outer
+    elif name == ANTIGRAVITY_LAZY and (outer.get("ServerName"), outer.get("ToolName")) == (SERVER, TOOL):
+        lazy, args = True, outer.get("Arguments")
+    else:
+        return {}
+    if not isinstance(args, dict):
+        return {}
+    denied, changed = judge(args, data.get("cwd"))
+    if denied:
+        return {"decision": "deny", "reason": denied}
+    if not changed:
+        return {}
+    return {"overwrite": {"Arguments": {**args, **changed}} if lazy else changed}
+
+
+def main() -> int:
+    data = hook_io.read_input()
+    native = "tool_name" in data  # Claude Code names the tool there; anything else is answered as Antigravity
+    try:
+        result = check(data) if native else answer(data)
+    except Exception as error:  # noqa: BLE001 - fail open
+        hook_io.log("guard.log", f"delegate-brief error {error!r}")
+        result = None if native else {}
+    if native:
+        hook_io.emit(result)
+    else:
+        json.dump(result, sys.stdout)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

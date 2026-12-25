@@ -1,0 +1,208 @@
+{
+  "_comment": "delegate_task arguments, as T3 Code takes them. {implementer} and {reviewer} are the reference files of this checkout, {home} the test's home. The session's cwd is {home}/app, a main checkout, unless a case names one. The table: implement = opus (claude-test-1, effort medium) then neon (gemini-test-1, thought_level low); review = neon high then opus high; specify, research, ui-review = opus; scout is open.",
+  "rewrite": [
+    {
+      "name": "an implementer brief with no header gets the role and the implementer rules",
+      "args": {"role": "implementation", "isolation": "worktree", "task": "Fix the parser in src/parse.ts.",
+               "target": {"model": "claude-test-1", "options": {"effort": "medium"}, "driverKind": "claudeAgent"}},
+      "changed": {"task": "Role: implement\nRead {implementer}, then:\n\nFix the parser in src/parse.ts."}
+    },
+    {
+      "name": "a role line without the implementer rules gets only the rules",
+      "args": {"role": "implementation", "isolation": "worktree", "task": "Role: implement\nTickets: acme/app#1.",
+               "target": {"model": "claude-test-1", "options": {"effort": "medium"}}},
+      "changed": {"task": "Read {implementer}, then:\n\nRole: implement\nTickets: acme/app#1."}
+    },
+    {
+      "name": "the implementer rules without a role line get only the role",
+      "args": {"role": "implementation", "isolation": "worktree",
+               "task": "Read skills/orchestrate/references/implementer.md, then fix the parser.",
+               "target": {"model": "claude-test-1", "options": {"effort": "medium"}}},
+      "changed": {"task": "Role: implement\n\nRead skills/orchestrate/references/implementer.md, then fix the parser."}
+    },
+    {
+      "name": "a review brief with no header gets the role and the reviewer brief",
+      "args": {"role": "review", "task": "Blind review of /tmp/review-1.diff.",
+               "target": {"model": "gemini-test-1", "options": {"thought_level": "high"}}},
+      "changed": {"task": "Role: review\nRead {reviewer}, then:\n\nBlind review of /tmp/review-1.diff."}
+    },
+    {
+      "name": "a design brief gets the specify role and no reference",
+      "args": {"role": "design", "task": "Design the sync interface.",
+               "target": {"model": "claude-test-1", "options": {"effort": "high"}}},
+      "changed": {"task": "Role: specify\n\nDesign the sync interface."}
+    },
+    {
+      "name": "a research brief gets the research role",
+      "args": {"role": "research", "task": "Find why the queue stalls.",
+               "target": {"model": "claude-test-1", "options": {"effort": "medium"}}},
+      "changed": {"task": "Role: research\n\nFind why the queue stalls."}
+    },
+    {
+      "name": "a role named in the brief alone still asks for its reference",
+      "args": {"isolation": "worktree", "task": "[role: implementer] Fix the parser.",
+               "target": {"model": "claude-test-1", "options": {"effort": "medium"}}},
+      "changed": {"task": "Read {implementer}, then:\n\n[role: implementer] Fix the parser."}
+    },
+    {
+      "name": "no target: the role's first choice, with its driver and reasoning option",
+      "args": {"role": "implementation", "isolation": "worktree", "task": "Role: implement\nRead {implementer}, then: fix it."},
+      "changed": {"target": {"model": "claude-test-1", "options": {"effort": "medium"}, "driverKind": "claudeAgent"}}
+    },
+    {
+      "name": "no target and no header: both are filled in one answer",
+      "args": {"role": "review", "task": "Blind review of /tmp/review-1.diff."},
+      "changed": {"task": "Role: review\nRead {reviewer}, then:\n\nBlind review of /tmp/review-1.diff.",
+                  "target": {"model": "gemini-test-1", "options": {"thought_level": "high"}, "driverKind": "antigravity"}}
+    },
+    {
+      "name": "a model with no reasoning option gets the effort the role gives that model",
+      "args": {"role": "implementation", "isolation": "worktree", "task": "Role: implement\nRead {implementer}, then: fix it.",
+               "target": {"model": "gemini-test-1", "driverKind": "antigravity", "providerInstanceId": "antigravity"}},
+      "changed": {"target": {"model": "gemini-test-1", "driverKind": "antigravity", "providerInstanceId": "antigravity",
+                             "options": {"thought_level": "low"}}}
+    },
+    {
+      "name": "a model named by its short name is recognized, and its other options stay",
+      "args": {"role": "review", "task": "Role: review\nRead {reviewer}, then: review it.",
+               "target": {"model": "opus", "options": {"fastMode": true}}},
+      "changed": {"target": {"model": "opus", "options": {"fastMode": true, "effort": "high"}}}
+    },
+    {
+      "name": "options given as an empty list are no options",
+      "args": {"role": "research", "task": "Role: research\nFind why the queue stalls.",
+               "target": {"model": "claude-test-1", "options": []}},
+      "changed": {"target": {"model": "claude-test-1", "options": {"effort": "medium"}}}
+    },
+    {
+      "name": "a driver with no model gets the role's choice for that driver",
+      "args": {"role": "implementation", "isolation": "worktree", "task": "Role: implement\nRead {implementer}, then: fix it.",
+               "target": {"driverKind": "antigravity"}},
+      "changed": {"target": {"driverKind": "antigravity", "model": "gemini-test-1", "options": {"thought_level": "low"}}}
+    },
+    {
+      "name": "the rest of a target without a model stays",
+      "args": {"role": "research", "task": "Role: research\nFind why the queue stalls.",
+               "target": {"projectId": "p1", "options": {"fastMode": true}}},
+      "changed": {"target": {"projectId": "p1", "model": "claude-test-1", "driverKind": "claudeAgent",
+                             "options": {"effort": "medium", "fastMode": true}}}
+    },
+    {
+      "name": "the role the brief states picks the model, not the typed role",
+      "args": {"role": "review", "task": "Role: ui-review\nJudge the settings screen."},
+      "changed": {"target": {"model": "claude-test-1", "options": {"effort": "high"}, "driverKind": "claudeAgent"}}
+    }
+  ],
+  "pass": [
+    {
+      "name": "a complete implementer brief",
+      "args": {"role": "implementation", "isolation": "worktree",
+               "task": "Role: implement\nTickets: acme/app#1.\nRead {implementer}, then:\nkeep the diff small.",
+               "target": {"model": "claude-test-1", "options": {"effort": "medium"}, "driverKind": "claudeAgent"}}
+    },
+    {
+      "name": "a complete review brief",
+      "args": {"role": "review", "task": "Role: review\nBlind review. Answer skills/blind-review/references/reviewer-brief.md.",
+               "target": {"model": "gemini-test-1", "options": {"thought_level": "high"}}}
+    },
+    {
+      "name": "the role under an alias, bold, in a list",
+      "args": {"role": "implementation", "isolation": "worktree", "task": "- **Role**: implementer\n- Read IMPLEMENTER.md first.",
+               "target": {"model": "claude-test-1", "options": {"effort": "medium"}}}
+    },
+    {
+      "name": "another role the brief states is kept, with no reviewer brief asked of it",
+      "args": {"role": "review", "task": "Role: ui-review\nJudge the settings screen.",
+               "target": {"model": "claude-test-1", "options": {"effort": "high"}}}
+    },
+    {
+      "name": "an open role the brief states leaves the model to the caller",
+      "args": {"role": "research", "task": "Role: scout\nList every caller of parse()."}
+    },
+    {
+      "name": "a general task has no role, so no header and no model",
+      "args": {"role": "general", "task": "Rename the screenshots in /tmp/shots."}
+    },
+    {
+      "name": "a test task has no role either",
+      "args": {"role": "test", "task": "Run the smoke suite."}
+    },
+    {
+      "name": "a task with no typed role and no role line",
+      "args": {"task": "Summarize the thread."}
+    },
+    {
+      "name": "a role the table does not know is not a role line",
+      "args": {"role": "general", "task": "Role: you are a careful editor\nProofread the page."}
+    },
+    {
+      "name": "a model the table does not know keeps its options as they are",
+      "args": {"role": "research", "task": "Role: research\nFind why the queue stalls.", "target": {"model": "other-model-9"}}
+    },
+    {
+      "name": "a model the role does not list keeps its options as they are",
+      "args": {"role": "research", "task": "Role: research\nFind why the queue stalls.", "target": {"model": "gemini-test-1"}}
+    },
+    {
+      "name": "a provider instance of unknown kind with no model is left to the caller",
+      "args": {"role": "research", "task": "Role: research\nFind why the queue stalls.", "target": {"providerInstanceId": "work-account"}}
+    },
+    {
+      "name": "any reasoning option counts as stated",
+      "args": {"role": "research", "task": "Role: research\nFind why the queue stalls.",
+               "target": {"model": "claude-test-1", "options": {"reasoningEffort": "low"}}}
+    },
+    {
+      "name": "a shared implementer whose task names its worktree",
+      "args": {"role": "implementation", "isolation": "shared",
+               "task": "Role: implement\nRead {implementer}, then: work in {home}/.local/state/mastack/worktrees/app/fix-1.",
+               "target": {"model": "claude-test-1", "options": {"effort": "medium"}}}
+    },
+    {
+      "name": "a shared implementer whose task names a T3 bundle",
+      "args": {"role": "implementation",
+               "task": "Role: implement\nRead {implementer}, then: fix review findings in {home}/.t3/worktrees/w/t3-1/app.",
+               "target": {"model": "claude-test-1", "options": {"effort": "medium"}}}
+    },
+    {
+      "name": "a shared implementer when the session itself works in a T3 bundle",
+      "cwd": "{home}/.t3/worktrees/w/t3-1",
+      "args": {"role": "implementation", "isolation": "shared", "task": "Role: implement\nRead {implementer}, then: fix it.",
+               "target": {"model": "claude-test-1", "options": {"effort": "medium"}}}
+    },
+    {
+      "name": "a shared reviewer in a main checkout",
+      "args": {"role": "review", "isolation": "shared", "task": "Role: review\nAnswer reviewer-brief.md.",
+               "target": {"model": "gemini-test-1", "options": {"thought_level": "high"}}}
+    },
+    {
+      "name": "an empty task",
+      "args": {"role": "implementation", "task": "  "}
+    }
+  ],
+  "deny": [
+    {
+      "name": "a shared implementer in a main checkout",
+      "args": {"role": "implementation", "isolation": "shared", "task": "Role: implement\nRead {implementer}, then: fix it.",
+               "target": {"model": "claude-test-1", "options": {"effort": "medium"}}}
+    },
+    {
+      "name": "an implementer with no isolation in a main checkout",
+      "args": {"role": "implementation", "task": "Fix the parser in src/parse.ts."}
+    },
+    {
+      "name": "an implementer named only by its role line",
+      "args": {"role": "general", "task": "Role: implement\nFix the parser."}
+    },
+    {
+      "name": "a path that only mentions the word worktrees is not a worktree",
+      "args": {"role": "implementation", "task": "Fix how `git worktree list` output about worktrees is parsed."}
+    },
+    {
+      "name": "a session in a bundle delegating into another project",
+      "cwd": "{home}/.t3/worktrees/w/t3-1",
+      "args": {"role": "implementation", "task": "Role: implement\nRead {implementer}, then: fix it.",
+               "target": {"projectId": "other", "model": "claude-test-1", "options": {"effort": "medium"}}}
+    }
+  ]
+}

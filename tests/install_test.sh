@@ -230,7 +230,12 @@ check "the worktree refusal names the main checkout" said "install from the main
 check "a refused worktree changes nothing" cmp -s "$sf" "$scratch/settings.uninstalled"
 rm -f "$sf" "$scratch"/settings.json.mastack-backup-*
 install --only hooks
-check "a missing settings file is created" py "len($commands) == 2 and len($ours) == 1 and any(c.endswith('$root/hooks/agent_role.py') for c in $commands) and 'PostToolUse' not in s['hooks']"
+check "a missing settings file is created" py "len($commands) == 3 and len($ours) == 1 and any(c.endswith('$root/hooks/agent_role.py') for c in $commands) and 'PostToolUse' not in s['hooks']"
+check "the delegate_task brief hook is registered for T3 Code's tool" py "[g['hooks'][0]['command'].endswith('$root/hooks/delegate_brief.py') for g in s['hooks']['PreToolUse'] if g['matcher'] == 'mcp__t3-code__delegate_task'] == [True]"
+brief_command=$(python3 -c "import json, sys; s = json.load(open(sys.argv[1])); print(next(c for c in $commands if c.endswith('delegate_brief.py')))" "$sf")
+brief_call='{"tool_name": "mcp__t3-code__delegate_task", "tool_input": {"role": "research", "task": "Find why the queue stalls."}}'
+check "the registered brief hook puts the role on the task" sh -c "printf '%s' '$brief_call' | $brief_command | grep -q 'Role: research'"
+check "a removed checkout lets every delegate_task through" test -z "$(printf '%s' "$brief_call" | sh -c "${brief_command/delegate_brief.py/gone.py}")"
 printf '{"hooks": ' > "$sf"
 check "an unreadable settings file is refused" sh -c "! '$root/bin/install' --target '$t' --only hooks >'$scratch/out' 2>&1"
 check "an unreadable settings file is left alone" test "$(cat "$sf")" = '{"hooks": '
@@ -318,6 +323,11 @@ ag_command=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ma
 ag_deny=$(echo '{"toolCall": {"args": {"CommandLine": "git worktree remove ~/.t3/worktrees/w/t3-a/app"}}, "cwd": "/tmp"}' | sh -c "$ag_command")
 check "the registered command denies a bundle removal" grep -q '"decision": "deny"' <<< "$ag_deny"
 check "a missing guard file leaves the call alone" test "$(sh -c "${ag_command/antigravity_guard.py/gone.py}" < /dev/null)" = '{}'
+check "the Antigravity brief hook matches delegate_task under both names" ag_is 'd["mastack"]["PreToolUse"][1]["matcher"] == "mcp_t3-code_delegate_task|call_mcp_tool"'
+ag_brief=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["mastack"]["PreToolUse"][1]["hooks"][0]["command"])' "$ag/hooks.json")
+ag_rewrite=$(echo '{"toolCall": {"name": "mcp_t3-code_delegate_task", "args": {"role": "research", "task": "Find why the queue stalls."}}}' | sh -c "$ag_brief")
+check "the registered brief command overwrites the task" grep -q '"overwrite": {"task": "Role: research' <<< "$ag_rewrite"
+check "a missing brief file leaves the call alone" test "$(sh -c "${ag_brief/delegate_brief.py/gone.py}" < /dev/null)" = '{}'
 backups=$(find "$ag" -name '*backup*' | wc -l)
 install --only hooks
 check "a second install writes nothing" test "$(find "$ag" -name '*backup*' | wc -l)" = "$backups"

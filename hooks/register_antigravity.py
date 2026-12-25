@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Register hooks/antigravity_guard.py in Antigravity's hooks.json files; bin/install runs it.
+"""Register hooks/antigravity_guard.py and hooks/delegate_brief.py in Antigravity's hooks.json files; bin/install
+runs it.
 
     hooks/register_antigravity.py [--dry-run] [--uninstall] [--from-worktree]
 
-It writes one named hook, `mastack`, into hooks.json of every Antigravity config directory: ~/.gemini/config and the
+It writes one named hook, `mastack`, with a PreToolUse group for `run_command` (the guard) and one for T3 Code's
+`delegate_task` under both names Antigravity gives it (the brief hook), into hooks.json of every Antigravity config
+directory: ~/.gemini/config and the
 one T3 Code keeps per provider account (~/.t3/userdata/providers/antigravity/*/config), or those listed in
 $MASTACK_ANTIGRAVITY_CONFIGS (colon-separated; empty for none). Directories that do not exist are skipped, so run
 bin/install again after adding an account in T3 Code. Other hooks in the file stay. Before writing, the file is copied
@@ -25,9 +28,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "hooks"))
 
 import antigravity_guard
+import delegate_brief
 
 NAME = "mastack"
 GUARD = ROOT / "hooks" / "antigravity_guard.py"
+DELEGATE_BRIEF = ROOT / "hooks" / "delegate_brief.py"
 
 
 def directories() -> list[Path]:
@@ -40,11 +45,17 @@ def directories() -> list[Path]:
     return [directory for directory in found if directory.is_dir()]
 
 
+def command(script: Path) -> str:
+    """Runs a hook when its file exists and leaves the call alone when it does not (a removed checkout)."""
+    return f"sh -c '[ -f \"$0\" ] || {{ echo \"{{}}\"; exit 0; }}; exec python3 \"$0\"' {shlex.quote(str(script))}"
+
+
 def hook() -> dict:
-    """Runs the guard when its file exists and leaves the call alone when it does not (a removed checkout)."""
-    command = f"sh -c '[ -f \"$0\" ] || {{ echo \"{{}}\"; exit 0; }}; exec python3 \"$0\"' {shlex.quote(str(GUARD))}"
-    return {"PreToolUse": [{"matcher": "run_command", "hooks": [
-        {"type": "command", "command": command, "timeout": antigravity_guard.HOOK_TIMEOUT}]}]}
+    return {"PreToolUse": [
+        {"matcher": "run_command", "hooks": [
+            {"type": "command", "command": command(GUARD), "timeout": antigravity_guard.HOOK_TIMEOUT}]},
+        {"matcher": delegate_brief.ANTIGRAVITY_MATCHER, "hooks": [
+            {"type": "command", "command": command(DELEGATE_BRIEF), "timeout": delegate_brief.HOOK_TIMEOUT}]}]}
 
 
 def register(path: Path, uninstall: bool, dry_run: bool) -> bool:
@@ -72,7 +83,8 @@ def write(target: Path, uninstall: bool, dry_run: bool) -> bool:
     settings.pop(NAME, None)
     if wanted:
         settings[NAME] = wanted
-    print(f"  {'remove' if uninstall else 'add   '} PreToolUse run_command: {GUARD}")
+    for matcher, script in (("run_command", GUARD), (delegate_brief.ANTIGRAVITY_MATCHER, DELEGATE_BRIEF)):
+        print(f"  {'remove' if uninstall else 'add   '} PreToolUse {matcher}: {script}")
     if dry_run:
         return True
     if target.exists():

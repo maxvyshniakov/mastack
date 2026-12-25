@@ -11,14 +11,16 @@
 # (--pin-dir, default ~/.local/share/mastack/installed) and links skills and
 # hooks there instead of the live working checkout.
 # --only and --skip pick skills; --uninstall removes only the picked ones.
-# The name `hooks` picks the Bash hook (hooks/bash_guard.py) in the Claude Code
+# The name `hooks` picks the hooks (hooks/bash_guard.py for Bash, agent_role.py
+# for Agent, delegate_brief.py for T3 Code's delegate_task) in the Claude Code
 # settings, ~/.claude/settings.json or --settings FILE ($MASTACK_CLAUDE_SETTINGS):
 # install replaces the hooks it supersedes and backs the file up first,
 # --dry-run prints the diff, --uninstall removes only mastack's entries. It
 # needs ~/.config/mastack/hooks.json (hooks/hooks.example.json) and the main
 # checkout, not a worktree (MASTACK_HOOKS_FROM_WORKTREE=1 for tests). It also
-# registers hooks/antigravity_guard.py in Antigravity's hooks.json files
-# (hooks/register_antigravity.py; MASTACK_ANTIGRAVITY_CONFIGS replaces the list).
+# registers hooks/antigravity_guard.py and hooks/delegate_brief.py in
+# Antigravity's hooks.json files (hooks/register_antigravity.py;
+# MASTACK_ANTIGRAVITY_CONFIGS replaces the list).
 # A user-level skill wins over a project skill of the same name, so a picked
 # skill that a project also has (.claude/skills or .agents/skills) is reported
 # as a shadow and held back. Projects are every Git repository directly under
@@ -50,7 +52,7 @@ while (($#)); do
     --target) targets+=("${2:?--target needs a directory}"); shift ;;
     --project) projects+=("${2:?--project needs a directory}"); shift ;;
     --settings) settings=${2:?--settings needs a file}; shift ;;
-    -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "install: unknown argument: $1" >&2; exit 2 ;;
   esac
   shift

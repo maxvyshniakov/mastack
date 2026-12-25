@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Tests for hooks/delegate_brief.py: the header, the model and the main-checkout rule of a delegate_task call, as
+Claude Code and Antigravity each send and take it."""
+from __future__ import annotations
+
+import io
+import json
+import os
+import pathlib
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from hook_test_support import ROOT, HookCase, fixture, hook_io_reset  # noqa: E402
+
+TABLE = """\
+schema = 1
+[models.opus]
+id = "claude-test-1"
+family = "anthropic"
+cli = "claude"
+[models.neon]
+id = "gemini-test-1"
+family = "google"
+cli = "antigravity"
+[roles.implement]
+choices = [{ model = "opus", effort = "medium" }, { model = "neon", effort = "low" }]
+[roles.review]
+choices = [{ model = "neon", effort = "high" }, { model = "opus", effort = "high" }]
+[roles.specify]
+choices = [{ model = "opus", effort = "high" }]
+[roles.research]
+choices = [{ model = "opus", effort = "medium" }]
+[roles.ui-review]
+choices = [{ model = "opus", effort = "high" }]
+[roles.scout]
+choices = []
+"""
+IMPLEMENTER = ROOT / "skills" / "orchestrate" / "references" / "implementer.md"
+REVIEWER = ROOT / "skills" / "blind-review" / "references" / "reviewer-brief.md"
+COMPLETE = {"role": "implementation", "isolation": "worktree", "task": "Role: implement\nRead implementer.md, then: fix it.",
+            "target": {"model": "claude-test-1", "options": {"effort": "medium"}}}
+BARE = {"role": "implementation", "isolation": "worktree", "task": "Fix the parser."}
+
+
+def shapes(args: dict, cwd: str) -> dict:
+    """One delegate_task call as each harness sends it."""
+    return {
+        "claude": {"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__delegate_task", "tool_input": args,
+                   "cwd": cwd},
+        "antigravity": {"hookEventName": "PreToolUse", "cwd": cwd, "toolCall": {
+            "id": "call_1", "name": "mcp_t3-code_delegate_task", "args": {**args, "toolSummary": "Delegate"}}},
+        "antigravity-lazy": {"hookEventName": "PreToolUse", "cwd": cwd, "toolCall": {
+            "id": "call_1", "name": "call_mcp_tool",
+            "args": {"ServerName": "t3-code", "ToolName": "delegate_task", "Arguments": args}}},
+    }
+
+
+class DelegateBriefTests(HookCase):
+    def setUp(self):
+        super().setUp()
+        table = self.tmp / "models.toml"
+        table.write_text(TABLE, encoding="utf-8")
+        self.env["MASTACK_MODELS"] = str(table)
+
+    def fill(self, value):
+        """`{home}` and the reference files of this checkout, in every string of a fixture value."""
+        if isinstance(value, dict):
+            return {key: self.fill(item) for key, item in value.items()}
+        if isinstance(value, str):
+            return super().fill(value).replace("{implementer}", str(IMPLEMENTER)).replace("{reviewer}", str(REVIEWER))
+        return value
+
+    def main(self, payload: dict | str) -> str:
+        """What the hook prints for `payload`, in this process."""
+        import delegate_brief
+        stdin = payload if isinstance(payload, str) else json.dumps(payload)
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch("sys.stdin", io.StringIO(stdin)), \
+                mock.patch("sys.stdout", io.StringIO()) as out:
+            hook_io_reset()
+            try:
+                self.assertEqual(0, delegate_brief.main())
+            finally:
+                hook_io_reset()
+        return out.getvalue()
+
+    def answers(self, args: dict, cwd: str = "{home}/app") -> dict:
+        """The hook's parsed answer to one call, per harness; None where it printed nothing."""
+        return {harness: json.loads(out) if out else None
+                for harness, payload in shapes(args, self.fill(cwd)).items() for out in [self.main(payload)]}
+
+    def rewritten(self, args: dict, cwd: str = "{home}/app") -> dict:
+        """The arguments the call runs with after the hook, which every harness must agree on."""
+        answers = self.answers(args, cwd)
+        output = answers["claude"]["hookSpecificOutput"]
+        self.assertNotIn("permissionDecision", output, "the rewritten call still goes through the permission flow")
+        after = output["updatedInput"]
+        changed = {key: value for key, value in after.items() if args.get(key) != value}
+        self.assertEqual({"overwrite": changed}, answers["antigravity"], "only the changed keys, each whole")
+        self.assertEqual({"overwrite": {"Arguments": after}}, answers["antigravity-lazy"], "Arguments whole")
+        return after
+
+    def assertPasses(self, args: dict, cwd: str = "{home}/app"):
+        self.assertEqual({"claude": None, "antigravity": {}, "antigravity-lazy": {}}, self.answers(args, cwd))
+
+    def test_a_brief_missing_its_header_or_model_is_completed_once(self):
+        for case in fixture("delegate-brief.json")["rewrite"]:
+            with self.subTest(case["name"]):
+                args = self.fill(case["args"])
+                after = self.rewritten(args, case.get("cwd", "{home}/app"))
+                self.assertEqual({**args, **self.fill(case["changed"])}, after)
+                self.assertPasses(after, case.get("cwd", "{home}/app"))
+
+    def test_a_complete_brief_and_a_task_without_a_role_pass_untouched(self):
+        for case in fixture("delegate-brief.json")["pass"]:
+            with self.subTest(case["name"]):
+                self.assertPasses(self.fill(case["args"]), case.get("cwd", "{home}/app"))
+
+    def test_an_implementer_bound_for_a_main_checkout_is_denied_in_each_harness(self):
+        for case in fixture("delegate-brief.json")["deny"]:
+            with self.subTest(case["name"]):
+                answers = self.answers(self.fill(case["args"]), case.get("cwd", "{home}/app"))
+                reason = self.denied(answers["claude"])
+                self.assertIn("[main-checkout]", reason)
+                self.assertIn('isolation: "worktree"', reason)
+                self.assertIn(".local/state/mastack/worktrees/<repo>/<name>", reason)
+                for harness in ("antigravity", "antigravity-lazy"):
+                    self.assertEqual({"decision": "deny", "reason": reason}, answers[harness])
+
+    def test_a_session_in_a_linked_worktree_may_share_its_checkout(self):
+        lane = self.home / "lanes" / "fix-1"
+        lane.mkdir(parents=True)
+        (lane / ".git").write_text(f"gitdir: {self.project}/.git/worktrees/fix-1\n")
+        (lane / "src").mkdir()
+        shared = {**COMPLETE, "isolation": "shared"}
+        self.assertPasses(shared, str(lane / "src"))
+        self.assertIn("deny", json.dumps(self.answers(shared, str(self.home / "lanes"))), "no repository at all")
+        self.assertIn("deny", json.dumps(self.answers(shared, "")), "an unknown directory is not a worktree")
+
+    def test_a_pin_and_a_cooldown_pick_the_model_as_bin_role_does(self):
+        want = {"model": "claude-test-1", "options": {"effort": "medium"}, "driverKind": "claudeAgent"}
+        self.assertEqual(want, self.rewritten({**COMPLETE, "target": None})["target"])
+        (self.tmp / "state").mkdir()
+        (self.tmp / "state" / "provider-health.json").write_text(json.dumps({"cooldowns": {"anthropic": 9e12}}))
+        cooled = {"model": "gemini-test-1", "options": {"thought_level": "low"}, "driverKind": "antigravity"}
+        self.assertEqual(cooled, self.rewritten({key: value for key, value in COMPLETE.items() if key != "target"})["target"])
+        (self.tmp / "state" / "provider-health.json").unlink()
+        (self.config / "role-pins.json").write_text(json.dumps(
+            {"v": 1, "pins": {"implement": {"model": "neon", "effort": "high", "set_at": "2026-01-01"}}}))
+        pinned = {"model": "gemini-test-1", "options": {"thought_level": "high"}, "driverKind": "antigravity"}
+        self.assertEqual(pinned, self.rewritten({**COMPLETE, "target": {}})["target"])
+        self.assertEqual({"model": "gemini-test-1", "options": {"thought_level": "high"}},
+                         self.rewritten({**COMPLETE, "target": {"model": "gemini-test-1"}})["target"],
+                         "the pin's effort for the pinned model")
+        self.assertPasses(COMPLETE)  # a stated model and effort outlive the pin
+
+    def test_an_unreadable_table_still_gets_the_header_and_leaves_the_model(self):
+        self.env["MASTACK_MODELS"] = str(self.tmp / "missing.toml")
+        after = self.rewritten(BARE)
+        self.assertTrue(after["task"].startswith("Role: implement\nRead "), after["task"])
+        self.assertNotIn("target", after)
+        self.assertPasses({**BARE, "role": "general", "task": "Role: scout\nList callers."})  # not a role it can check
+
+    def test_a_checkout_without_the_reference_file_adds_only_the_role(self):
+        import delegate_brief
+        gone = {"implement": self.tmp / "gone" / "implementer.md"}
+        with mock.patch.object(delegate_brief, "REFERENCES", gone):
+            self.assertEqual("Role: implement\n\nFix the parser.", self.rewritten({**BARE, "target": COMPLETE["target"]})["task"])
+
+    def test_other_tools_and_unreadable_calls_pass(self):
+        claude = shapes(BARE, "/tmp")["claude"]
+        for payload in ({**claude, "tool_name": "Agent"}, {**claude, "tool_name": "mcp__other__delegate_task"},
+                        {**claude, "tool_input": "text"}, {**claude, "tool_input": {**BARE, "task": 3}}):
+            with self.subTest(payload=payload):
+                self.assertEqual("", self.main(payload))
+        lazy = shapes(BARE, "/tmp")["antigravity-lazy"]["toolCall"]["args"]
+        for call in ({"name": "run_command", "args": {"CommandLine": "ls"}},
+                     {"name": "mcp_other_delegate_task", "args": BARE},
+                     {"name": "call_mcp_tool", "args": {**lazy, "ServerName": "notion"}},
+                     {"name": "call_mcp_tool", "args": {**lazy, "ToolName": "task_status"}},
+                     {"name": "call_mcp_tool", "args": {**lazy, "Arguments": json.dumps(BARE)}},
+                     {"name": "mcp_t3-code_delegate_task", "args": None}, None):
+            with self.subTest(call=call):
+                self.assertEqual("{}", self.main({"hookEventName": "PreToolUse", "toolCall": call}))
+        self.assertEqual("{}", self.main("not json"))
+        self.assertEqual({}, self.run_hook_subprocess("delegate_brief.py", "not json"))
+
+    def test_a_malformed_target_is_left_alone_and_the_header_still_added(self):
+        for target in ("opus", ["opus"], {"model": "claude-test-1", "options": "high"}, {"driverKind": ["x"]}):
+            with self.subTest(target=target):
+                after = self.rewritten({**BARE, "target": target})
+                self.assertEqual(target, after["target"])
+                self.assertTrue(after["task"].startswith("Role: implement\n"))
+
+    def test_an_error_in_the_hook_passes_and_is_logged(self):
+        import delegate_brief
+        with mock.patch.object(delegate_brief, "judge", side_effect=RuntimeError("boom")):
+            payloads = shapes(BARE, "/tmp")
+            self.assertEqual("", self.main(payloads["claude"]))
+            self.assertEqual("{}", self.main(payloads["antigravity"]))
+        self.assertIn("delegate-brief error RuntimeError('boom')", (self.tmp / "state" / "guard.log").read_text())
+
+    def test_the_hook_runs_as_registered(self):
+        payloads = shapes(BARE, str(self.project))
+        updated = self.run_hook_subprocess("delegate_brief.py", payloads["claude"])["hookSpecificOutput"]["updatedInput"]
+        self.assertEqual("claude-test-1", updated["target"]["model"])
+        overwrite = self.run_hook_subprocess("delegate_brief.py", payloads["antigravity"])["overwrite"]
+        self.assertEqual(["target", "task"], sorted(overwrite))
+
+    def test_every_typed_role_maps_to_a_role_of_the_shipped_table(self):
+        import delegate_brief
+        import model_roles
+        roles = set(model_roles.load(ROOT / "models.toml")["roles"])
+        self.assertLessEqual(set(delegate_brief.ROLES.values()) | set(delegate_brief.REFERENCES), roles)
+        for reference in delegate_brief.REFERENCES.values():
+            self.assertTrue(reference.is_file(), reference)
+
+    def test_both_installers_register_the_hook_for_the_names_each_harness_gives_the_tool(self):
+        import delegate_brief
+        import register
+        import register_antigravity
+        groups = register.updated({}, False, set(), [])["hooks"]["PreToolUse"]
+        mine = [group for group in groups if group["matcher"] == "mcp__t3-code__delegate_task"]
+        self.assertEqual([[{"type": "command", "command": register.delegate_brief_command(), "timeout": 10}]],
+                         [group["hooks"] for group in mine])
+        self.assertTrue(register.delegate_brief_command().endswith("/hooks/delegate_brief.py"))
+        antigravity = {group["matcher"]: group["hooks"][0] for group in register_antigravity.hook()["PreToolUse"]}
+        self.assertEqual({"run_command", "mcp_t3-code_delegate_task|call_mcp_tool"}, set(antigravity))
+        self.assertTrue(antigravity[delegate_brief.ANTIGRAVITY_MATCHER]["command"].endswith("/hooks/delegate_brief.py"))
+        self.assertIn('echo "{}"', antigravity[delegate_brief.ANTIGRAVITY_MATCHER]["command"])
+
+
+if __name__ == "__main__":
+    unittest.main()
