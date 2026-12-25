@@ -242,7 +242,11 @@ class Scanner:
             kept[cwd] = str(repo)
         return kept[cwd]
 
+    # `--since` skips old findings and turns only here: the formats still read the calls before it, because their
+    # outputs may come after it.
     def tool_output(self, ctx: dict, text: str, cwd, ts) -> None:
+        if self.too_old(ts):
+            return
         ctx.pop("repo", None)  # older versions kept one repository for the whole session
         repo = self.repo_of(ctx, cwd) if cwd else None
         cwd = self.workspace(cwd)
@@ -272,7 +276,7 @@ class Scanner:
         self.events.append(item)
 
     def human(self, ctx: dict, raw: str, cwd, ts) -> None:
-        text = human_text(raw)
+        text = None if self.too_old(ts) else human_text(raw)
         if text:
             self.owner_turns.append({"ts": ts or fj.now_iso(), "project": fj.project_name(self.workspace(cwd)),
                                      "session": ctx.get("session") or "", "text": text[:500]})
@@ -333,7 +337,7 @@ class Scanner:
 
         for item in self.items(path, wanted):
             ts, cwd = item.get("timestamp"), item.get("cwd")
-            if item.get("type") not in ("user", "assistant") or self.too_old(ts):
+            if item.get("type") not in ("user", "assistant"):
                 continue
             message = item.get("message")
             content = message.get("content") if isinstance(message, dict) else None
@@ -378,8 +382,6 @@ class Scanner:
                     entry["child"] = bool(payload.get("parent_thread_id"))
                 if payload.get("cwd"):
                     entry["cwd"] = payload["cwd"]
-            elif self.too_old(ts):
-                continue
             elif payload.get("type") == "message":
                 if payload.get("role") == "user" and not entry.get("child"):
                     self.human(ctx, texts(payload.get("content")), entry.get("cwd"), ts)
@@ -420,8 +422,6 @@ class Scanner:
         for item in records:
             ts, kind = item.get("created_at") or item.get("timestamp"), item.get("type")
             content = item.get("content") if isinstance(item.get("content"), str) else ""
-            if self.too_old(ts):
-                continue
             if kind != "GENERIC" and isinstance(item.get("step_index"), int):
                 for call in pending:  # a message among the outputs takes a step: those after it come one later
                     if len(call) > 2 and isinstance(call[2], int) and call[2] >= item["step_index"]:

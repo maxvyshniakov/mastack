@@ -1128,6 +1128,46 @@ class LintFindingTests(FrictionCase):
         self.assertEqual([(e["project"], e["file"]) for e in self.events()], [("app", f"src/app-{name}.tsx") for name in (
             "single", "settled", "mixed", "plain", "after", "string")])
 
+    def test_since_counts_the_output_of_a_command_called_before_it(self):
+        kit, before, after = str(self.kit_repo), "2026-12-09T23:59:58Z", "2026-12-10T00:00:03Z"
+
+        def lint(name: str) -> str:
+            return f"  src/{name}.tsx:3:7  ui-kit/no-restyle\n"
+
+        def claude(kind: str, ts: str, **block) -> dict:
+            return {"type": kind, "timestamp": ts, "cwd": str(self.app), "message": {"content": [block]}}
+
+        def codex(ts: str, **payload) -> dict:
+            return {"type": "response_item", "timestamp": ts, "payload": payload}
+
+        def ran(name: str) -> str:
+            return json.dumps({"wall_time_seconds": 1, "exit_code": 1, "output": lint(name)})
+
+        for source, name, items in (
+                ("claude", "app/s-since.jsonl", [
+                    claude("user", before, type="text", text="An old request"),
+                    *(claude("assistant", before, type="tool_use", id=call, name="Bash", input={"command": command})
+                      for call, command in (("bash-0", "lint"), ("bash-1", "lint"), ("bash-2", f"cd {kit} && lint"))),
+                    *(claude("user", ts, type="tool_result", tool_use_id=call, content=lint(file))
+                      for ts, call, file in ((before, "bash-0", "old"), (after, "bash-1", "claude"), (after, "bash-2", "own")))]),
+                ("codex", "rollout-since.jsonl", [
+                    {"type": "session_meta", "timestamp": before, "payload": {"id": "cx-since", "cwd": str(self.app)}},
+                    codex(before, type="custom_tool_call", name="exec", call_id="c0", input='tools.exec_command({cmd:"lint"})'),
+                    codex(before, type="custom_tool_call_output", call_id="c0", output=ran("old-codex")),
+                    codex(before, type="custom_tool_call", name="exec", call_id="c1", input='tools.exec_command({cmd:"lint"})'),
+                    codex(before, type="function_call", name="exec_command", call_id="c2",
+                          arguments=json.dumps({"cmd": "lint", "workdir": kit})),
+                    codex(after, type="custom_tool_call_output", call_id="c1", output=ran("codex")),
+                    codex(after, type="function_call_output", call_id="c2", output=lint("own-codex"))])):
+            path = self.tmp / source / name
+            path.parent.mkdir(parents=True)
+            path.write_text("".join(json.dumps(item) + "\n" for item in items))
+        (self.config / "friction.json").write_text(json.dumps({**self.config_data(), "sources": {
+            "claude": str(self.tmp / "claude"), "codex": str(self.tmp / "codex"), "t3": str(self.tmp / "t3")}}))
+        self.run_friction("scan", "--quiet", "--since", "2026-12-10")
+        self.assertEqual([e["file"] for e in self.events()], ["src/claude.tsx", "src/codex.tsx"])
+        self.assertFalse((self.tmp / "hook-state" / "owner-turns.jsonl").exists(), "the old request is not indexed")
+
     def test_a_relative_cd_starts_from_the_session_directory_when_the_call_names_none(self):
         self.lint_session("s-no-cwd", ("2026-12-15T11:00:00Z", self.app, "true", "ok"),
                           ("2026-12-15T11:00:01Z", None, "cd ../ui-kit && bun run lint", "  src/a.tsx:3:7  ui-kit/no-restyle\n"))
