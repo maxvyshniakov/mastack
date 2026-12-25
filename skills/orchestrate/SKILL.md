@@ -37,9 +37,10 @@ manual worktree path (when `docs/agents/publishing.md` names none):
 
 ## Launch
 
-Hooks (`hooks/delegate_brief.py`, `hooks/agent_role.py`) fill default role
-models, effort, and `Role:` headers on launch; call
-`<this skill's directory>/scripts/role <role>` explicitly for overrides
+Include `Role: <role>` in every launch brief so hooks
+(`hooks/delegate_brief.py`, `hooks/agent_role.py`) fill default role models
+and effort on launch; run `<this skill's directory>/scripts/role <role>`
+explicitly when no hook runs (e.g. Codex) or for overrides
 (`--against <author-model>`, `--pair`, `--family`, `--exclude-family`,
 `--exclude-model`, `--harness auto|claude|t3`).
 For task-shape balance in `implement`, use the default (`opus`) for migrations,
