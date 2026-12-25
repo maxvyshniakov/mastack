@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **`bin/friction scan` reads what delegated agents' commands print.** It
+  opened T3 Code's Antigravity transcripts but missed commands that finished
+  in the background, outputs too long for the transcript, and lint output with
+  a terminal's line ends. A command that starts with `cd DIR` now counts as
+  work in that repository, and a session that moves to another repository is no
+  longer pinned to its first one, so linting a package's own stories is not
+  friction for whoever ran it. A finding printed again without its message, or
+  copied into a resumed session's file, counts once; `report` also leaves out
+  the copies already journaled. `turns` leaves out every `Delegated task ...`
+  report. Run `bin/friction scan --all` once to pick up what was missed;
+  events journaled under a wrong project stay as they are.
 - **A delegation keeps its brief after a compaction.** New hook
   `hooks/delegate_brief.py` runs before T3 Code's `delegate_task`, in Claude
   Code and in Antigravity. An orchestrator that lost the `orchestrate` skill

@@ -670,6 +670,7 @@ class TurnsTests(FrictionCase):
                    ("2026-11-10T10:00:01Z", "app", "s1", "[T3 Code: scheduled task \"b\" sent this prompt, not the user typing in this chat.]\nGo"),
                    ("2026-11-10T10:00:02Z", "app", "s1", "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\nGo"),
                    ("2026-11-10T10:00:03Z", "app", "s1", "Delegated task node:delegated-task:x [completed]: Go"),
+                   ("2026-11-10T10:00:03Z", "app", "s1", "Delegated task \"Fix it\" [completed] in child thread ab-1. Go"),
                    ("2026-11-10T10:00:03Z", "app", "s1", "Continue where you left off. Your last turn was cut short, Go"),
                    ("2026-11-10T10:00:03Z", "app", "s1", "Note: the T3 server restarted, and this background work was cancelled. Go"),
                    ("2026-11-10T10:00:04Z", "app", "s1", "Go: agents wrote \"not the user\" above"))
@@ -950,6 +951,62 @@ class LintFindingTests(FrictionCase):
         self.assertEqual(len(scan_events), 2)
         self.assertEqual({e["source"] for e in scan_events}, {"mastack-scan"})
         self.assertEqual({e["kind"] for e in scan_events}, {"lint-finding"})
+
+    def lint_session(self, name: str, *steps) -> None:
+        """A Claude transcript of (timestamp, cwd, command, output) steps."""
+        folder = self.tmp / "claude" / "app"
+        folder.mkdir(parents=True, exist_ok=True)
+        cfg = {**self.config_data(), "sources": {
+            "claude": str(folder.parent), "codex": str(self.tmp / "codex"), "t3": str(self.tmp / "t3")}}
+        (self.config / "friction.json").write_text(json.dumps(cfg))
+        with open(folder / f"{name}.jsonl", "a") as handle:
+            for number, (ts, cwd, command, output) in enumerate(steps):
+                call = f"{ts}-{number}"
+                for kind, block in (("assistant", {"type": "tool_use", "id": call, "name": "Bash", "input": {"command": command}}),
+                                    ("user", {"type": "tool_result", "tool_use_id": call, "content": output})):
+                    handle.write(json.dumps({"type": kind, "timestamp": ts, "cwd": str(cwd), "message": {"content": [block]}}) + "\n")
+
+    def test_scan_attributes_a_command_to_the_repository_it_ran_in(self):
+        other = self.home / "other"
+        (other / ".git").mkdir(parents=True)
+        lint = "  src/{}.stories.tsx:3:7  ui-kit/no-restyle\n    Use its size prop.\n"
+        self.lint_session("s-cd",
+                          ("2026-12-15T10:00:00Z", self.app, f"cd {self.kit_repo}; bun run lint", lint.format("own")),
+                          ("2026-12-15T10:00:01Z", self.app, "cd ~/ui-kit && bun run lint", lint.format("tilde")),
+                          ("2026-12-15T10:00:02Z", self.app, f'S=/tmp/x\ncd "{self.kit_repo}"\nbun run lint', lint.format("quoted")),
+                          ("2026-12-15T10:00:03Z", self.app, "cd src && bun run lint", lint.format("inner")),
+                          ("2026-12-15T10:00:04Z", self.app, "cd $SOMEWHERE && bun run lint", lint.format("unknown")),
+                          ("2026-12-15T10:00:05Z", self.app, "bun run lint; cd ../ui-kit", lint.format("later")),
+                          ("2026-12-15T10:00:05Z", self.app, f"cd {self.tmp} && cat lint.log", lint.format("log")),
+                          # The session moves on: the first repository must not stick.
+                          ("2026-12-15T10:00:06Z", self.kit_repo, "bun run lint", lint.format("moved")),
+                          ("2026-12-15T10:00:07Z", other, "bun run lint", lint.format("other")))
+        self.run_friction("scan", "--quiet")
+        self.assertEqual([(e["project"], e["file"]) for e in self.events()], [
+            ("app", "src/inner.stories.tsx"), ("app", "src/unknown.stories.tsx"), ("app", "src/later.stories.tsx"),
+            ("app", "src/log.stories.tsx"),
+            ("other", "src/other.stories.tsx")])
+
+    def test_a_finding_read_again_or_copied_with_its_session_counts_once(self):
+        told = "  src/a.tsx:3:7  ui-kit/no-restyle\n    Use its size prop.\n"
+        bare = "  src/a.tsx:3:7  ui-kit/no-restyle\n"
+        steps = [("2026-12-16T21:36:00Z", self.app, "bun run lint | grep a.tsx", bare),
+                 ("2026-12-16T21:36:01Z", self.app, "bun run lint", told),
+                 ("2026-12-16T21:36:02Z", self.app, "bun run lint | grep a.tsx", bare)]
+        self.lint_session("s-first", *steps)
+        self.lint_session("s-fork", *steps)
+        self.run_friction("scan", "--quiet")
+        self.assertEqual([(e["session"], e["detail"]) for e in self.events()],
+                         [("s-first", "ui-kit/no-restyle: Use its size prop.")])
+
+        self.lint_session("s-late-fork", *steps)  # copied after the first scan
+        self.lint_session("s-other", ("2026-12-17T09:00:00Z", self.app, "bun run lint", told))
+        self.run_friction("scan", "--quiet")
+        self.assertEqual([e["session"] for e in self.events()], ["s-first", "s-other"])
+
+        # An older version journaled the copies: the report leaves them out.
+        friction_journal.append([{**self.events()[0], "session": "s-old-fork"}], {"FRICTION_JOURNAL": str(self.journal)})
+        self.assertEqual(json.loads(self.run_friction("report", "--json").stdout)["total"], 2)
 
     def test_multi_hunk_baseline_diff_resets_file_and_supports_star_and_custom_lint_prefixes(self):
         multi_hunk = """diff --git a/lint-baseline.json b/lint-baseline.json
