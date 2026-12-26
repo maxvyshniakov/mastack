@@ -35,7 +35,10 @@ Without that, look for
 
 1. Confirm the failing law first (RED), then fix production code (GREEN).
 2. After changing a function a suite owns, or the suite itself, run the gap
-   command on that source file through the project's slot wrapper.
+   command on that source file through the project's slot wrapper. (`@tanstack/oracles`
+   `0.0.11+` shares its evidence store across worktrees in `~/.cache/oracle-gaps/store`,
+   reports `uncovered` instead of `unowned`, and supports `oracle-gaps start` / `watch`
+   / `stop` for long sweeps.)
 3. A surviving gap in a function you changed gets a stronger law or a ticket.
    Report the gaps before and after.
 4. Order-dependent code no suite owns: write the law as the RED test in a new
