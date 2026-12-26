@@ -55,6 +55,15 @@ or interleaved (webhook, retry, concurrent request, second tab).
   FS only for unproducible OS errors like `ENOSPC`/`EACCES`), a `local
   stand-in` or contract-checked adapter for `owned remote`, and mocks/injection
   only for `true external` boundaries (third-party network, clock, randomness).
+- Test our code, not the library or static types. Before testing a wrapper,
+  ask: would this still pass if our wrapper were a bare passthrough to the
+  underlying library? If so, delete it and test only the behavior we add or
+  constrain. Skip runtime checks for exports, `typeof === 'function'`, union
+  members, or prop shapes the static type checker already enforces.
+- Test living contracts, not tombstones. Negative assertions belong on active
+  behavior (e.g., a handler does not fire when disabled). Never keep tombstones
+  asserting a deleted export, prop, class, or option stays absent when nothing
+  live depends on it — git history owns removals.
 - Never weaken or delete a new, edited, or existing assertion to get green or
   satisfy a hygiene checker (such as `calls.length > 0` or asserting CSS class
   names): when the spec genuinely changed the behavior, update
@@ -66,7 +75,8 @@ or interleaved (webhook, retry, concurrent request, second tab).
 
 Pure styling and docs use visual, link, or lint checks, not TDD. When no stable
 automated test can observe the outcome, say so and use focused runtime or
-device evidence. Source-text grep is not a behavior test.
+device evidence. Regex-grepping a component's source is not a behavior test;
+source scans belong only to repo-wide invariant, manifest, or lint-like checks.
 
 ## Cost of a test
 
@@ -76,8 +86,9 @@ Every test runs on every gate for as long as it exists, so its cost counts.
   and state; non-browser render (server render, DOM emulator) for markup, text,
   roles; real browser only for layout, focus, pointer/keyboard events, paint;
   subprocess only for exit codes, signals, real I/O (rest in-process). A DOM
-  emulator cannot resolve the cascade, so class-name/CSS asserts pass while
-  paint is wrong.
+  emulator cannot resolve the cascade, so asserting class names or CSS text in
+  one passes while paint is wrong; test styling against the real compiled
+  stylesheet (selectors, tokens) or a real browser (contrast, geometry, paint).
 - **No fixed sleeps.** Fake or inject the clock, or wait for the condition or
   event. To prove something did not happen, advance an injected/faked clock
   past the spec's threshold or flush the event/queue that would have carried

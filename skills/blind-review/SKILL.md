@@ -22,9 +22,11 @@ description: Use whenever asked to review a branch, diff or change or to check i
      catches).
    - **Design:** fits existing structure vs bolting on beside it; duplicates
      existing repo behavior (cite existing code).
-   - **Tests:** tautologies (constant asserts, recomputing code), testing
-     mocks/fakes over real behavior, wrong layer, fixed sleeps or wall-clock
-     asserts outside perf suites, duplicate rule tests.
+   - **Tests:** tautologies (constant asserts, recomputing code), framework
+     passthrough tests, tombstones of removed features, type-checker
+     duplicates, DOM-emulator class-name/CSS-text asserts, component
+     source-grep, testing mocks/fakes over real behavior, wrong layer, fixed
+     sleeps or wall-clock asserts outside perf suites, duplicate rule tests.
    - **Oracles:** in a repository with oracle suites, pass
      [oracles](../tdd/references/oracles.md) with every non-exempt review, and
      the project's oracle review guide when `docs/agents/checks.md` names one.

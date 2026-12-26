@@ -92,6 +92,11 @@ When run periodically (or across sessions), audit the feedback loop itself:
    that are stale, redundant with current tooling/models, noisy (high false
    positives), or repeatedly cost tokens/turns without catching defects — and
    **propose deleting them**. Rules only stay if they still earn their keep.
+4. **Dead-weight test pruning:** audit tests for high-churn, zero-catch suites
+   (replay historical fixes to see what actually bit), tombstones of removed
+   features, framework passthroughs, DOM-emulator style asserts, and
+   type-checker duplicates — delete tests that add gate cost without catching
+   regressions.
 
 ## Report
 
