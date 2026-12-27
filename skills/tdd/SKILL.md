@@ -63,7 +63,12 @@ or interleaved (webhook, retry, concurrent request, second tab).
 - Test living contracts, not tombstones. Negative assertions belong on active
   behavior (e.g., a handler does not fire when disabled). Never keep tombstones
   asserting a deleted export, prop, class, or option stays absent when nothing
-  live depends on it — git history owns removals.
+  live depends on it — git history owns removals. Treat migration-parity and
+  source-patching replay harnesses as temporary scaffolding to delete once
+  native unit or domain suites own the contract.
+- Isolate parallel tests: never mutate process-global state (`cwd`, env vars,
+  singletons, or fixed ports) across concurrent tests without a mutex or
+  subprocess isolation, and always restore it in a cleanup/drop guard.
 - Never weaken or delete a new, edited, or existing assertion to get green or
   satisfy a hygiene checker (such as `calls.length > 0` or asserting CSS class
   names): when the spec genuinely changed the behavior, update
@@ -85,10 +90,17 @@ Every test runs on every gate for as long as it exists, so its cost counts.
 - **Cheapest layer that observes the behavior.** Model/reducer test for rules
   and state; non-browser render (server render, DOM emulator) for markup, text,
   roles; real browser only for layout, focus, pointer/keyboard events, paint;
-  subprocess only for exit codes, signals, real I/O (rest in-process). A DOM
+  subprocess only for exit codes, signals, real I/O (rest in-process). Never mix
+  pure unit tests into a browser or native test file (one slow test pulls the
+  whole file's `--changed` routing into the slow layer). A DOM
   emulator cannot resolve the cascade, so asserting class names or CSS text in
   one passes while paint is wrong; test styling against the real compiled
   stylesheet (selectors, tokens) or a real browser (contrast, geometry, paint).
+- **Amortize setup and don't multiply test binaries.** Add cases as submodules
+  of an existing integration test target rather than adding a new per-ticket
+  top-level compiled binary (e.g., Rust `tests/<ticket>.rs`). Reuse the runner's
+  shared browser/server pool or hoist one read-only build per run instead of
+  compiling binaries (`swiftc`/`cargo`) or booting servers inside a `test()`.
 - **No fixed sleeps.** Fake or inject the clock, or wait for the condition or
   event. To prove something did not happen, advance an injected/faked clock
   past the spec's threshold or flush the event/queue that would have carried
