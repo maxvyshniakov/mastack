@@ -37,11 +37,15 @@ first-hand before writing findings.
    --pins` to flag stale local pins (>30 days old or superseded by defaults).
    Separate machine bottlenecks (slot contention, CPU/RAM) from provider
    rate-limit bottlenecks.
-4. **Verify, flake, and suite timing.** From `docs/agents/checks.md` stats or
-   CI history, collect per-suite runs, p50/p90 duration, failure/retry share,
-   and fixed per-test cost (browser page, subprocess, fresh repo, compiled
-   binary). Rank by `runs × time`; a speedup pays back in proportion to run
-   frequency. Name each number's source.
+4. **Verify, flake, and suite timing.** First check local build-cache health
+   (warm vs cold hit rate and free disk vs cache retention floors) so 100%-evicted
+   cold compiles are not misattributed to slow tests. From `docs/agents/checks.md`
+   stats or CI history, collect per-suite runs, p50/p90 duration, failure/retry
+   share, and fixed per-test cost (browser page, subprocess, fresh repo, compiled
+   binary). Trace the **DAG critical path and single-check tail**, and compare
+   leased slots vs actual active cores and peak RSS/swap (`slotfather stats`).
+   Rank by `runs × time` and wall-clock critical path; a speedup pays back in
+   proportion to run frequency. Name each number's source.
 
 ## Questions
 
@@ -69,6 +73,9 @@ Answer each with measured numbers (never generalize from one session):
    - **Oracle suites:** keep fast property checks in the
      model-layer gate and mutation/gap scans on-demand under a
      slot (never weaken an adopted law to cut gate time).
+   - **Ratchet blindspots:** check what existing lint, sleep, or size ratchets
+     fail to scan (missed patterns or path globs) rather than trusting their
+     baselined counts alone.
 
 Also list what is already fast and clean so a fix does not regress it.
 
@@ -88,7 +95,10 @@ Also list what is already fast and clean so a fix does not regress it.
    measured or estimated gain, target layer).
 3. **Proposals (always include without being asked):** prioritized concrete
    actions (`what we do` → `what finding/cost it addresses` → `expected gain` →
-   target layer, flagging owner-gated decisions). Tag tracker issues created
+   target layer, flagging owner-gated decisions). Before recommending any
+   speedup, verify it introduces no shared-directory write race, no
+   `--testable`/debug-to-production provenance mix, no stale-artifact trap in
+   single-file TDD, and stays within peak RAM bounds. Tag tracker issues created
    from audit findings with the `audit` label (create the label if missing);
    `audit` tickets follow the close rule in
    [retro](../retro/SKILL.md#prove-it-bites).
