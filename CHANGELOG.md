@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`bin/worktree-gc --landed` takes the owner's word for a squash.** A
+  bundle whose several commits landed as one squash stayed `unknown` for
+  ever, since Git cannot prove it. With `--landed` and explicit paths the two
+  proofs about commits are skipped; clean, unlocked, idle and ignored
+  settings files are checked as before. Not with `--prune`.
 - **`bin/eval --agent codex` populates `$EVAL/agent.jsonl`.** Passes `--json` to
   `codex exec`, saves the raw NDJSON stream to `codex.jsonl`, and translates
   Codex events (`command_execution`, `file_change`, `mcp_tool_call`,

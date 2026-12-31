@@ -72,7 +72,7 @@ SAFE = {
                          "worktree -- git worktree add ...` so it has an owner.",
     BUNDLE_RULE: "remove whole bundles with `{gc} {bundles}`: it checks that every repository is clean, merged "
                        "and idle, then removes them and their merged branches. If it refuses, leave the bundle and "
-                       "report its reason.",
+                       "report its reason; add `--landed` only after the owner says its commits have landed.",
 }
 
 

@@ -188,6 +188,39 @@ class WorktreeGcTests(unittest.TestCase):
             self.assertFalse(wt.exists())
             self.assertEqual(git(repo, "branch", "--list", "feat/squash"), "")
 
+    def test_landed_removes_a_squash_of_several_commits_and_still_keeps_a_dirty_one(self):
+        with tempfile.TemporaryDirectory(prefix="mastack-wtgc-") as td:
+            tmp = pathlib.Path(td)
+            repo, _ = init_repo_with_origin(tmp, "repo", branch="main")
+            wt = tmp / "t3" / "repo" / "t3-many"
+            wt.parent.mkdir(parents=True)
+            git(repo, "worktree", "add", "-b", "feat/many", str(wt))
+            for name in ("one.txt", "two.txt"):
+                (wt / name).write_text(name)
+                git(wt, "add", name)
+                git(wt, "commit", "-m", name)
+            git(repo, "merge", "--squash", "feat/many")
+            git(repo, "commit", "-m", "feat: both")
+            git(repo, "push", "origin", "main")
+
+            proc = run_gc(str(wt), "--json")
+            self.assertNotEqual(json.loads(proc.stdout)[0]["status"], "removed")
+            self.assertTrue(wt.exists())
+
+            proc = run_gc("--prune", "--landed", "--root", str(tmp / "t3"))
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertTrue(wt.exists())
+
+            (wt / "left.txt").write_text("not committed")
+            proc = run_gc(str(wt), "--landed", "--json")
+            self.assertEqual(json.loads(proc.stdout)[0]["status"], "skipped", proc.stdout)
+            (wt / "left.txt").unlink()
+
+            proc = run_gc(str(wt), "--landed", "--json")
+            self.assertEqual(json.loads(proc.stdout)[0]["status"], "removed", proc.stdout + proc.stderr)
+            self.assertFalse(wt.exists())
+            self.assertEqual(git(repo, "branch", "--list", "feat/many"), "")
+
     def test_refuses_primary_checkout_and_caller_cwd(self):
         with tempfile.TemporaryDirectory(prefix="mastack-wtgc-") as td:
             tmp = pathlib.Path(td)

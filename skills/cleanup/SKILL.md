@@ -48,7 +48,10 @@ Safe without asking:
   threads untouched; a bundle in which nothing was committed goes after 24
   idle hours, an empty `t3-*` folder after one). It lists as `unknown` what it
   cannot prove, such as an ignored `.env` that exists only there: show the owner the path, never the
-  content, and copy the file out or delete it as they say;
+  content, and copy the file out or delete it as they say. A bundle whose
+  commits landed as a squash of several stays `unknown` too: check that the
+  work is in the base, show the owner, and run it again on those paths with
+  `--landed` only when they say so;
 - processes and temporary files this task started.
 
 Never without the user's yes:

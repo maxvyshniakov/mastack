@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Safely garbage-collect merged, clean, idle git worktrees and T3 worktree bundles.
 
-    bin/worktree-gc [--dry-run] [--json] [--keep-branches]
+    bin/worktree-gc [--dry-run] [--json] [--keep-branches] [--landed]
                     [--root DIR] [--workspace NAME]... (--prune | PATH...)
 
 T3 Code's `delegate_task(isolation: "worktree")` creates linked worktrees under
@@ -43,6 +43,11 @@ active processes right before deleting, so it can still return `skipped` or
     remove` deletes ignored files too. An ignored repository inside is
     unknown as well, since Git does not look into it. Folders that are made
     again (REGENERATED) do not count. Paths are named, contents never.
+  - `--landed` is the owner's word that every commit of the named targets has
+    landed, for what Git cannot prove (a squash of several commits). It
+    replaces the two proofs about commits and nothing else: clean, unlocked,
+    idle and the ignored files are checked as always. It needs paths, never
+    `--prune`, and its branches go with `git branch -D`.
 Besides:
   - Never uses `rm -rf`; removes worktrees via `git worktree remove`, deletes
     merged non-protected branches with `git branch -d` (`-D` only for
@@ -99,7 +104,7 @@ class WorktreeCheck:
     repo_root: pathlib.Path | None = None
     head_sha: str | None = None
     branch: str | None = None
-    merged_by: str | None = None  # "ancestry" | "content"
+    merged_by: str | None = None  # "ancestry" | "content" | "owner" (--landed)
     merged_into: str | None = None
     keep: str | None = None  # why it must stay
     unknown: str | None = None  # what could not be proven
@@ -425,7 +430,7 @@ def not_abandoned(checks: list[WorktreeCheck], now: float) -> list[str]:
     return why
 
 
-def inspect_worktree(wt: pathlib.Path, removed: list[pathlib.Path]) -> WorktreeCheck:
+def inspect_worktree(wt: pathlib.Path, removed: list[pathlib.Path], landed: bool = False) -> WorktreeCheck:
     check = WorktreeCheck(path=wt)
     common = run_git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir")
     if common.returncode != 0 or not common.stdout.strip():
@@ -474,8 +479,11 @@ def inspect_worktree(wt: pathlib.Path, removed: list[pathlib.Path]) -> WorktreeC
         check.unknown = f"{wt.name}: no base ref (origin/dev, origin/main, origin/master) found"
         return check
     find_merge(check, repo_root, bases)
+    if landed and not check.merged_by:
+        check.merged_by, check.keep, check.unknown = "owner", None, None
     if check.merged_by:
-        find_own_commits(check, bases)
+        if not landed:
+            find_own_commits(check, bases)
         find_ignored_losses(check, removed)
     return check
 
@@ -571,7 +579,7 @@ def only_copy(here: pathlib.Path, there: pathlib.Path, removed: list[pathlib.Pat
         return True
 
 
-def decide(target: pathlib.Path, processes: ProcessCheck, caller_cwd: pathlib.Path) -> Decision:
+def decide(target: pathlib.Path, processes: ProcessCheck, caller_cwd: pathlib.Path, landed: bool = False) -> Decision:
     """Remove, keep or unknown, for a dry run and a real run alike. Changes nothing."""
     is_bundle, worktrees, err = classify_target(target)
     if err == NO_WORKTREES and target.name.startswith("t3-"):
@@ -583,7 +591,7 @@ def decide(target: pathlib.Path, processes: ProcessCheck, caller_cwd: pathlib.Pa
     if active_reason:
         return Decision("keep", is_bundle, [active_reason], worktrees=paths)
 
-    checks = [inspect_worktree(wt, worktrees) for wt in worktrees]
+    checks = [inspect_worktree(wt, worktrees, landed) for wt in worktrees]
     keep = [c.keep for c in checks if c.keep]
     if keep:
         return Decision("keep", is_bundle, keep, checks, paths)
@@ -591,7 +599,7 @@ def decide(target: pathlib.Path, processes: ProcessCheck, caller_cwd: pathlib.Pa
     # Sibling repositories a bundle's task never changed are normal; a target where none changed is not proven done
     # until it has been left alone for a day.
     without = [c.no_commits for c in checks if c.no_commits]
-    if len(without) == len(checks) and (waiting := not_abandoned(checks, time.time())):
+    if not landed and len(without) == len(checks) and (waiting := not_abandoned(checks, time.time())):
         unknown += without + waiting
     if processes.failure:
         unknown.append(processes.failure)
@@ -623,6 +631,7 @@ def process_target(
     delete_branches: bool,
     processes: ProcessCheck,
     caller_cwd: pathlib.Path,
+    landed: bool = False,
 ) -> TargetResult:
     # A link is never followed: what it points at may lie outside the root that was asked for. Links above it
     # (macOS: /var) are resolved as before.
@@ -631,7 +640,7 @@ def process_target(
         return TargetResult(target=named, is_bundle=False, status="skipped",
                             reasons=[f"refusing a symbolic link (to {os.path.realpath(str(raw_target))})"])
     target = pathlib.Path(os.path.realpath(str(raw_target)))
-    decision = decide(target, processes, caller_cwd)
+    decision = decide(target, processes, caller_cwd, landed)
     is_bundle, checks = decision.is_bundle, decision.checks
     if decision.answer != "remove" or dry_run:
         return TargetResult(
@@ -675,7 +684,7 @@ def process_target(
         if delete_branches and c.branch and c.branch not in PROTECTED_BRANCHES and c.head_sha:
             ref_check = run_git(c.repo_root, "rev-parse", "--verify", "-q", f"refs/heads/{c.branch}")
             if ref_check.returncode == 0 and ref_check.stdout.strip() == c.head_sha:
-                flag = "-D" if c.merged_by == "content" else "-d"
+                flag = "-D" if c.merged_by in ("content", "owner") else "-d"
                 br = run_git(c.repo_root, "branch", flag, c.branch)
                 if br.returncode == 0:
                     deleted_branches.append(f"{c.repo_root.name}:{c.branch}")
@@ -784,6 +793,9 @@ def main(argv: list[str] | None = None) -> int:
         help="Do not delete merged temporary branches after removing worktrees.",
     )
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON summary.")
+    parser.add_argument("--landed", action="store_true",
+                        help="The owner's word that every commit of the named paths has landed (a squash of several "
+                             "commits). Skips only the proofs about commits. Needs paths; not with --prune.")
     parser.add_argument("paths", nargs="*", help="Explicit worktree or multi-repo bundle path(s) to remove.")
     args = parser.parse_args(argv)
 
@@ -791,6 +803,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("pass either --prune or explicit PATH arguments, not both")
     if not args.prune and not args.paths:
         parser.error("pass --prune or at least one PATH")
+    if args.landed and args.prune:
+        parser.error("--landed needs explicit PATH arguments, not --prune")
 
     if args.prune:
         roots = [pathlib.Path(r).expanduser() for r in args.roots] if args.roots else default_prune_roots()
@@ -809,6 +823,7 @@ def main(argv: list[str] | None = None) -> int:
             delete_branches=not args.keep_branches,
             processes=processes,
             caller_cwd=caller_cwd,
+            landed=args.landed,
         )
         for target in targets
     ]
