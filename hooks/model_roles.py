@@ -583,9 +583,9 @@ def resolve_panel(table: dict, role: str, size: int,
     order = [choice["model"] for choice in role_of(table, role)["choices"]]
     families = {info["family"] for info in table["models"].values()}
 
-    def next_choice(only: str | None, passed: list[str], no_pins: bool) -> tuple[Choice | None, list[dict]]:
+    def next_choice(only: str | None, passed: list[str]) -> tuple[Choice | None, list[dict]]:
         choice, left_out, _ = resolve(table, role, family=only, exclude_families=exclude_families, harness=harness,
-                                      ignore_pins=no_pins, exclude_models=[*(exclude_models or ()), *passed],
+                                      ignore_pins=True, exclude_models=[*(exclude_models or ()), *passed],
                                       against=against)
         return choice, left_out
 
@@ -595,17 +595,22 @@ def resolve_panel(table: dict, role: str, size: int,
 
     while len(seats) < size:
         taken = [seat.model for seat in seats]
-        offers = [choice for choice in (next_choice(name, taken, True)[0] for name in families) if choice]
+        offers = [choice for choice in (next_choice(name, taken)[0] for name in families) if choice]
         if not offers:
             break
         seats.append(min(offers, key=preference))
     # Pass over every model that could take a seat: what `resolve` still skips then is ruled out whatever its family.
     able = [seat.model for seat in seats]
     while True:
-        spare, skipped = next_choice(None, able, ignore_pins)
+        spare, ruled_out = next_choice(None, able)
         if spare is None:
-            return seats, [entry for entry in skipped if entry["model"] not in able]
+            break
         able.append(spare.model)
+    # Only seat 1 looked at the pin, so only its answer says why the pin was passed over.
+    pin = [entry for entry in skipped
+           if entry["reason"].startswith(f"{entry['model']} (pin") and entry["model"] not in able]
+    named = {*able, *(entry["model"] for entry in pin)}
+    return seats, pin + [entry for entry in ruled_out if entry["model"] not in named]
 
 
 T3_DRIVER = {"claude": "claudeAgent", "codex": "codex", "antigravity": "antigravity"}

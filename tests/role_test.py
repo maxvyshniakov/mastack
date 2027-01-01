@@ -269,6 +269,21 @@ class ResolveTests(RoleCase):
         self.assertEqual((seats, answer["skipped"]), (["neon", "opus", "carbon"], []))
         self.assertEqual({seat["source"] for seat in answer["seats"]}, {"table"})
 
+    def test_panel_says_why_a_pin_outside_the_choices_took_no_seat(self):
+        self.assertEqual(self.role("--pin", "implement", "sonnet", "medium").returncode, 0)
+        seats, answer = self.panel("implement", "--panel", "--family", "google")
+        self.assertEqual((seats, answer["degraded"]), (["neon", "opus"], True))
+        (entry,) = answer["skipped"]
+        self.assertEqual(entry["model"], "sonnet")
+        self.assertRegex(entry["reason"], r"^sonnet \(pin.*\): family is anthropic, requested google$")
+
+    def test_panel_names_a_ruled_out_pin_once(self):
+        self.assertEqual(self.role("--pin", "specify", "neon", "high").returncode, 0)
+        seats, answer = self.panel("specify", "--panel", "--exclude-model", "neon")
+        self.assertEqual(seats, ["opus", "carbon", "fable"])
+        (entry,) = answer["skipped"]
+        self.assertRegex(entry["reason"], r"^neon \(pin.*\): model neon excluded$")
+
     def test_a_full_panel_still_names_the_models_ruled_out(self):
         for flag in ("--exclude-model", "--against"):
             with self.subTest(flag):
