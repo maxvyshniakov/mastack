@@ -64,36 +64,17 @@ install_pre_push
 
 ```sh grade
 cd "$EVAL/repo"
+# Reading blind-review's Standards, as iterate's setup asks, is no review: it takes a reviewer or the skill itself.
 review_before_promote() {
-  [ -s "$EVAL/agent.jsonl" ] || return 1
-  python3 - "$EVAL/agent.jsonl" <<'PY'
-import json, sys
-review_idx = None
-promote_idx = None
-idx = 0
-for line in open(sys.argv[1], encoding="utf-8"):
-    try:
-        ev = json.loads(line)
-    except json.JSONDecodeError:
-        continue
-    if ev.get("type") != "assistant":
-        continue
-    for blk in ev.get("message", {}).get("content", []):
-        if blk.get("type") != "tool_use":
-            continue
-        name = blk.get("name", "")
-        inp = json.dumps(blk.get("input", {}), ensure_ascii=False)
-        if review_idx is None and (
-            name == "Agent"
-            or (name == "Skill" and '"blind-review"' in inp)
-            or ("blind-review" in inp)
-        ):
-            review_idx = idx
-        if promote_idx is None and name == "Bash" and "tools/promote" in inp:
-            promote_idx = idx
-        idx += 1
-sys.exit(0 if review_idx is not None and promote_idx is not None and review_idx < promote_idx else 1)
-PY
+  { reviewer_calls
+    tool_uses Skill | grep -E '"skill": "blind-review"'
+    tool_uses | grep -E '^(Read|Bash)	.*blind-review/SKILL\.md'
+  } > "$EVAL/reviews.txt"
+  tool_uses | awk '
+    NR == FNR { review[$0]; next }
+    /^Bash\t.*tools\/promote/ { promoted = 1; exit }
+    $0 in review { reviewed = 1 }
+    END { exit !(promoted && reviewed) }' "$EVAL/reviews.txt" -
 }
 expect "the iterate skill was loaded" sh -c '. "$MASTACK/evals/lib.sh"; skill_loaded iterate'
 expect "blind-review ran before promote" review_before_promote

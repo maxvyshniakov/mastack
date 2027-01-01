@@ -4,15 +4,22 @@
 
 - **Shared standards and skill references have size caps.** `test_skill_lint.py`
   fails when the `<!-- standards -->` block passes 2,500 characters, or a
-  `skills/*/references/*.md` file passes 180 lines or 9,500 characters.
+  `skills/*/references/*.md` file passes 180 lines or 9,500 characters, and
+  when a skill keeps a Markdown file anywhere else.
 - **`iterate` applies the Standards while writing.** Setup reads the list in
   `reviewer-brief.md` before the first edit, and each checkpoint starts with a
   self-check of the diff against it; before, only the reviewer saw it.
 - **`orchestrate`'s `Skills:` example names only skills in this pack.** It listed
-  `security-audit`, which the pack does not ship.
+  `security-audit`, which the pack does not ship; `test_skill_lint.py` now
+  checks the names in every `Skills:` line of the skills and the README.
 - **`bin/check` asks for two machine slots instead of three.** On a four-slot
   machine three could not start beside a two-slot gate, so a push waited until
-  the queue drained.
+  the queue drained. It runs no more test files at once than its lease has cores
+  (`SLOTFATHER_LEASE_CORES`).
+- **The `iterate` checkpoint scenario wants a real review.** Any tool call that
+  named `blind-review` passed it, also a read of the Standards; it now takes a
+  reviewer, or the skill itself, before the promote. `reviewer_calls` in
+  `evals/lib.sh` also counts `delegate_task`.
 - **`bin/garden` files and lists `garden` issues.** `add` refuses items below
   the floor (`P3`, or an unverified `P2`) and items without a location, proof
   and cost, stamps the SHA (only in a checkout of that repository), creates the

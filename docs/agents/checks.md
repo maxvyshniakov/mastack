@@ -20,8 +20,8 @@
   slots from `slotfather` where that is installed, so do not wrap it.
 
 ## Slot wrapper
-- `slotfather run -n <cores/2> --label "mastack <what>" -- <command>` for any other
-  run that keeps two or more cores busy, such as a replay over recorded commands.
+- `slotfather run --cores <C> --label "mastack <what>" -- <command>` for any other
+  run that keeps `C` cores busy, two or more, such as a replay over recorded commands.
 
 ## Heavy checks
 - `bin/eval` starts real agent sessions and costs tokens, not CPU; run it on

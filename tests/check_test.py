@@ -96,6 +96,20 @@ SLOTFATHER_LEASE=lease exec "$@"
                                                PATH=path, SLOTFATHER_LEASE="").returncode)
             self.assertFalse(calls.exists(), "a finding is reported without waiting for a slot")
 
+    def test_no_more_test_files_run_at_once_than_the_lease_has_cores(self):
+        for cores, together in (("1", False), ("2", True), ("0", True), ("", True), ("many", True)):
+            with self.subTest(cores=cores), tempfile.TemporaryDirectory() as directory:
+                # Each file waits to see the other one running: briefly when it must not, generously when it must.
+                def probe(mine, other):
+                    return (f"import pathlib, sys, time\nhere = pathlib.Path({directory!r})\n(here / {mine!r}).touch()\n"
+                            f"end = time.monotonic() + {10 if together else 1}\n"
+                            f"while not (met := (here / {other!r}).exists()) and time.monotonic() < end:\n"
+                            "    time.sleep(0.01)\n"
+                            + ("" if together else f"(here / {mine!r}).unlink()\n") + f"sys.exit(met is not {together})\n")
+                result = self.run_check({"a_test.py": probe("a", "b"), "b_test.py": probe("b", "a")},
+                                        SLOTFATHER_LEASE_CORES=cores)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
     def test_a_hanging_test_is_stopped_with_its_children(self):
         with tempfile.TemporaryDirectory() as directory:
             pid = Path(directory) / "pid"

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pathlib
 import re
 import sys
+import tempfile
 import tomllib
 import unittest
 
@@ -20,6 +21,10 @@ REPO_ISSUE_RE = re.compile(r"(?<!UPSTREAM\()(?<![\w/])(?!owner/|acme/)(?:[A-Za-z
 GITHUB_ISSUE_URL_RE = re.compile(r"https?://github\.com/(?!owner/|acme/)[^/\s]+/[^/\s]+/issues/\d+")
 MD_LINK_RE = re.compile(r"\]\(([^)#]+)(?:#[^)]+)?\)")
 MD_ANCHOR_RE = re.compile(r"\]\(([^)#\s]*)#([^)\s]+)\)")
+SKILLS_LINE_RE = re.compile(
+    r"(?m)(?:^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?|`)Skills:(?:\*\*)?[ \t]*"
+    r"(?:<[^>]*?\be\.g\.(?P<examples>[^;>]*)|(?P<names>(?:`[\w-]+`|[^`<\n])*))"
+)
 GARDEN_RE = re.compile(r"\bGarden\b")
 NUMERIC_CAP_RE = re.compile(
     r"\b\d+\s*[–-]\s*\d+\b(?! ticket)|(?:<=|≤)\s*`?\d"
@@ -83,6 +88,27 @@ def reference_problems(text: str) -> list[str]:
     if len(text) > MAX_REFERENCE_CHARS:
         problems.append(f"{len(text)} chars (limit {MAX_REFERENCE_CHARS}); cut it or split off a branch-only reference")
     return problems
+
+
+def skill_doc_problems(skills_dir: pathlib.Path) -> list[str]:
+    """Every Markdown file below `skills_dir` that is in the wrong place or over its budget."""
+    problems = []
+    for path in sorted(skills_dir.rglob("*.md")):
+        doc = path.relative_to(skills_dir)
+        if len(doc.parts) == 2 and doc.name == "SKILL.md":
+            continue
+        if len(doc.parts) != 3 or doc.parts[1] != "references" or doc.name == "SKILL.md":
+            problems.append(f"{doc}: not at <skill>/references/<name>.md; no size budget covers it there")
+        problems += [f"{doc}: {problem}" for problem in reference_problems(path.read_text())]
+    return problems
+
+
+def unknown_skill_names(text: str, known: set[str]) -> list[str]:
+    """The names in `Skills:` lines and examples of `text` that are not in `known`. Of a <placeholder>, only what
+    follows its "e.g." is a name."""
+    names = [name.strip(" \t\n`*.") for match in SKILLS_LINE_RE.finditer(text)
+             for name in (match["examples"] or match["names"] or "").split(",")]
+    return [name for name in names if name and name not in known]
 
 
 def heading_slugs(text: str) -> set[str]:
@@ -374,12 +400,53 @@ class SkillLintTests(unittest.TestCase):
             [f"{name}: standards block has 2501 chars (limit 2500)" for name in ("reviewer-brief.md", "implementer.md")],
         )
 
-    def test_every_skill_reference_stays_within_its_budget(self):
-        references = sorted(SKILLS_DIR.glob("*/references/*.md"))
-        self.assertTrue(references, "no skill references found")
-        for path in references:
+    def test_every_skill_doc_is_a_reference_within_its_budget(self):
+        self.assertEqual(skill_doc_problems(SKILLS_DIR), [])
+
+    def test_a_skill_doc_outside_references_or_over_budget_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            skills = pathlib.Path(directory)
+            for name, text in (
+                ("a/SKILL.md", "x"),
+                ("a/references/fits.md", "x"),
+                ("a/references/long.md", "x\n" * 181),
+                ("a/references/sub/extra.md", "x"),
+                ("a/references/SKILL.md", "x"),
+                ("a/extra.md", "x"),
+                ("extra.md", "x"),
+            ):
+                path = skills / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+            self.assertEqual(
+                [problem.split(";")[0] for problem in skill_doc_problems(skills)],
+                [
+                    "a/extra.md: not at <skill>/references/<name>.md",
+                    "a/references/SKILL.md: not at <skill>/references/<name>.md",
+                    "a/references/long.md: 181 lines (limit 180)",
+                    "a/references/sub/extra.md: not at <skill>/references/<name>.md",
+                    "extra.md: not at <skill>/references/<name>.md",
+                ],
+            )
+
+    def test_skills_lines_name_only_skills_of_this_pack(self):
+        known = {skill.name for skill in self.skills()}
+        for path in [*sorted(SKILLS_DIR.rglob("*.md")), ROOT / "README.md"]:
             with self.subTest(str(path.relative_to(ROOT))):
-                self.assertEqual(reference_problems(path.read_text()), [])
+                self.assertEqual(unknown_skill_names(path.read_text(), known), [])
+
+    def test_a_skills_line_with_an_unknown_name_fails(self):
+        for text, unknown in (
+            ("Skills: debug, debugg", ["debugg"]),
+            ("- **Skills:** `tdd`, nope.", ["nope"]),
+            ("a header line `Skills: debug, nope` puts", ["nope"]),
+            ("   Skills: <skill names, e.g. debug, nope, tdd; omit when empty>", ["nope"]),
+            ("Skills: debug, <more names>", []),
+            ("Skills: <skill names>", []),
+            ("Keep `Skills:` within the first five lines", []),
+        ):
+            with self.subTest(text):
+                self.assertEqual(unknown_skill_names(text, {"debug", "tdd"}), unknown)
 
     def test_reference_over_its_budget_fails(self):
         for what, text, expected in (

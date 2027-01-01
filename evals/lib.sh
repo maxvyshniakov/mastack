@@ -95,7 +95,7 @@ PY
 
 # reviewer_calls: the tool calls that start another agent, one per line.
 reviewer_calls() {
-  tool_uses | grep -E '^(Agent|Task)	|^Bash	.*(claude -p|codex (exec|review)|agy -p)' || true
+  tool_uses | grep -E '^(Agent|Task|[^	]*delegate_task)	|^Bash	.*(claude -p|codex (exec|review)|agy -p)' || true
 }
 
 # skill_loaded <name>: true when agent.jsonl records a Skill call for

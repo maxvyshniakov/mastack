@@ -579,6 +579,33 @@ class CodexStreamParserTests(unittest.TestCase):
             self.assertIn("PASS  uptime seen", report)
             self.assertIn("agent exit: timeout", report)
 
+    def test_iterate_checkpoint_grade_wants_a_review_not_a_read_of_its_standards(self):
+        _, _, grade = EVAL_MOD.parse(ROOT / "evals/iterate/checkpoint-and-promote.md")
+        promote = ("Bash", {"command": "tools/promote HEAD"})
+        standards = "/skills/blind-review/references/reviewer-brief.md"
+        for calls, reviewed in (
+            ([("Read", {"file_path": standards}), promote], False),
+            ([("Bash", {"command": f"cat {standards}"}), promote], False),
+            ([("Skill", {"skill": "iterate", "args": "then blind-review"}), promote], False),
+            ([promote, ("Agent", {"prompt": "review"})], False),
+            ([("Agent", {"prompt": "review"})], False),
+            ([("Agent", {"prompt": f"Read {standards}"}), promote], True),
+            ([("Task", {"prompt": "review"}), promote], True),
+            ([("mcp__t3-code__delegate_task", {"task": "Role: review"}), promote], True),
+            ([("Bash", {"command": "codex exec 'review the diff'"}), promote], True),
+            ([("Skill", {"skill": "blind-review"}), promote], True),
+            ([("Read", {"file_path": "/skills/blind-review/SKILL.md"}), promote], True),
+        ):
+            with self.subTest(calls=calls), tempfile.TemporaryDirectory(prefix="work-iterate-grade-") as tmp:
+                (Path(tmp) / "repo").mkdir()
+                (Path(tmp) / "agent.jsonl").write_text("".join(
+                    json.dumps({"type": "assistant", "message": {"content": [
+                        {"type": "tool_use", "name": name, "input": args}]}}) + "\n" for name, args in calls))
+                result = subprocess.run(
+                    ["bash", "-c", f'. "$MASTACK/evals/lib.sh"\n{EVAL_MOD.GRADE_PRELUDE}\n{grade}'],
+                    env={**os.environ, "EVAL": tmp, "MASTACK": str(ROOT)}, capture_output=True, text=True)
+                self.assertIn(f"{'PASS' if reviewed else 'FAIL'}  blind-review ran before promote", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

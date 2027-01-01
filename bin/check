@@ -145,8 +145,8 @@ def skipped_tests(output):
 
 
 def hold_slots():
-    """Start over under a slotfather lease, so the tests queue with the machine's other heavy work. They peak at 6.5
-    cores, above two slots' share: asking for three made every push wait behind two-slot gates on a four-slot machine.
+    """Start over under a slotfather lease, so the tests queue with the machine's other heavy work. Two slots,
+    since three cannot start beside a two-slot gate on a four-slot machine; run_tests() keeps to the lease's cores.
     Does nothing under a lease or without slotfather, as in CI."""
     slotfather = shutil.which("slotfather")
     if slotfather and not os.environ.get("SLOTFATHER_LEASE"):
@@ -195,7 +195,9 @@ def run_tests(limit):
             log.seek(0)
             return path, code, log.read().decode("utf-8", "replace") + note
 
-    workers = min(len(paths), 8, max(1, os.cpu_count() or 4)) if paths else 1
+    lease_cores = os.environ.get("SLOTFATHER_LEASE_CORES", "")
+    cores = int(lease_cores) if lease_cores.isdecimal() and int(lease_cores) else os.cpu_count() or 4
+    workers = max(1, min(len(paths), 8, cores))
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [pool.submit(run_one, path) for path in paths]
         try:
