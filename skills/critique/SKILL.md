@@ -1,12 +1,21 @@
 ---
 name: critique
-description: Use when the user asks what you think of an idea, plan or piece of work, whether something is worth doing, or asks for a multi-model council on a plan. Judge it; do not execute it.
+description: Use when the user asks what you think of an idea, plan or piece of work, whether something is worth doing, or asks for a council or other models' opinions; also on your own at a hard-to-reverse architecture or process fork. Judge it; do not execute it.
 ---
 
 # Critique
 
 The user asked for judgment, not work. Wait until they ask for action before
 implementing.
+
+Pick the mode first:
+
+- **[Council](#council)**: the default for a non-trivial plan or idea. An
+  orchestrator may convene it unasked at a hard-to-reverse architecture or
+  process fork, since it only reads; genuine owner trade-offs still go to the
+  owner.
+- **[Solo](#solo-critique)**: a quick or trivial check, a delegated agent (it
+  launches nobody), or fewer than two models available (say so).
 
 ## Solo critique
 
@@ -22,29 +31,39 @@ implementing.
 Verify code or world claims before judging them, and state what you could not
 verify. Three strong points beat ten weak ones; skip flattery and hedging.
 
-## Multi-model council
+## Council
 
-Use for expensive, hard-to-reverse, or architectural plans (or when the user
-asks for second opinions from other models). Default: three models across
-families, two rounds.
+Several models judge the same question. Resolve the seats with
+`<this skill's directory>/scripts/role specify --panel` (three by default;
+`--pair` for an explicit two-seat check; `--exclude-family` when a provider is
+down). A `degraded` answer still makes a council: name the missing seat.
 
-1. **Members.** Resolve two with
-   `<this skill's directory>/scripts/role specify --pair` and the third with
-   `scripts/role research --exclude-model <first> --exclude-model <second>`, run
-   at the pair's effort (for example Opus, Neon and Carbon). Pass
-   `--exclude-family` if a provider is unavailable. Where `delegate_task` is
-   unavailable for other models, fall back to one fresh `review` role or a solo
-   critique, and say so.
-2. **Round 1, blind, in parallel.** Each member is read-only and flat
-   (`0` subagents, `depth <= 1`) and gets only the settled decisions, open
-   questions, and repository path — never your own justifications, scout
-   summaries, or another member's output. Members verify codebase claims
-   first-hand via batched parallel whole-file reads/greps, challenge every
-   decision, find blind spots, and give out-of-scope advice.
-3. **Round 2, cross-critique.** In each member's existing thread
-   (`t3_thread_send`, or the harness's resume), send the others' arguments and the
-   key disagreements. Ask it to attack the assumptions, its own included, say what
-   changed its mind and on what evidence, and return one ranked plan.
-4. **Synthesize** one ranked plan: what converged, what stayed disputed and why,
-   and concrete blind spots or bugs found. Agreement is not proof: verify
-   load-bearing claims yourself. Do not act until the user confirms.
+1. **Round 1, blind, in parallel.** Each seat is read-only and flat (`0` child
+   subagents, `depth <= 1`) and gets only the question, settled decisions, open
+   questions and repository path: never your own preference, a scout summary or
+   another seat's output. It verifies claims first-hand in batched whole-file
+   reads, cites primary sources (`file:line`, command output, official docs),
+   and answers in four sections: `Diagnosis`, `Ranked proposals`,
+   `What NOT to do`, `Least sure`.
+2. **Check facts before arguing.** Settle the cheap checkable claims yourself in
+   `<= 3` direct reads or commands, including claims every seat shares:
+   agreement is not evidence.
+3. **Round 2 only for a crux**: a surviving disagreement that could change the
+   recommendation, the core mechanism or the execution order. Skip it when the
+   seats converge, the facts settled the split, or what is left is the owner's
+   preference. Run it once; two rounds are the hard cap.
+
+   Send one digest to each seat's existing thread (`t3_thread_send`, or the
+   harness's resume): `<= 40` lines, each crux with the strongest argument per
+   side and your checked facts, which seats may dispute. Leave out model names,
+   vote counts and full essays, and if you lean to a side, say so in the digest.
+   Include verbatim:
+
+   ```text
+   Change your mind only on primary evidence you verified yourself or a flaw you can name; say which. Otherwise keep your position.
+   Don't split the difference. A hybrid must be simpler than both parents, or fix a verified defect in each; state its added cost.
+   ```
+
+4. **Synthesize** one ranked plan: the recommendation, what converged, what stays
+   disputed and on what evidence, blind spots or bugs found, and the decisions
+   only the owner can make. Act only once the user confirms.
