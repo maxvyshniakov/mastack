@@ -27,7 +27,10 @@ The agent:
 2. Runs a small probe when reading cannot settle it (script against the real
    API or library), and says so.
 3. Writes one file: answer first, then findings with links (file:line or anchor,
-   version), then what stayed unknown.
+   version), then what stayed unknown, plus an optional **Nearby / Follow-ups**
+   tail (`"none"` is valid): group related items by root cause and list only
+   concrete, verified adjacent debt/leads worth filing or deciding on (one line
+   each, no filler), to be filed or dropped at approval.
 4. Marks what it inferred, as opposed to read.
 
 Read the file and spot-check load-bearing claims before relying on it.

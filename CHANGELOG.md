@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **`bin/role --against` excludes only the author model.** Dropped the
+  cross-family retry from `model_roles.resolve()` so `--against <model>` lets a
+  local role pin or the next table choice win regardless of vendor family
+  (`review --against opus` → `fable`, while `--pair` keeps its cross-family
+  partner preference). Also added an optional **Nearby / Follow-ups** tail
+  (grouped by root cause, concrete verified leads only) to
+  `skills/to-spec/SKILL.md`, `skills/architecture/SKILL.md`, and
+  `skills/research/SKILL.md`.
 - **`bin/worktree-gc --landed` takes the owner's word for a squash.** A
   bundle whose several commits landed as one squash stayed `unknown` for
   ever, since Git cannot prove it. With `--landed` and explicit paths the two

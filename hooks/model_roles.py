@@ -410,22 +410,12 @@ def resolve(table: dict, role: str,
     `cli` limits the choice to models that run in that CLI (hooks/agent_role.py: an Agent launch takes only Claude).
 
     When `against` names a model (short name or id, e.g. the implementer for a blind review),
-    excludes that model and prefers a different vendor family first, falling back to another
-    distinct model in the same family only when no cross-family choice qualifies."""
+    excludes that model only; family plays no part in `--against`."""
     excluded = set(exclude_families or ())
     excluded_models = set(exclude_models or ())
     if against is not None:
-        against_name, against_info = resolve_model_ref(table, against)
+        against_name, _ = resolve_model_ref(table, against)
         excluded_models.add(against_name)
-        against_family = against_info["family"]
-        if family is None and against_family not in excluded:
-            cross_choice, _, _ = resolve(
-                table, role,
-                family=None, exclude_families=excluded | {against_family}, harness=harness,
-                ignore_pins=ignore_pins, exclude_models=excluded_models, cli=cli,
-            )
-            if cross_choice is not None:
-                return cross_choice, [], {}
     entry = role_of(table, role)
     cooldowns = load_cooldowns()
     skipped = []

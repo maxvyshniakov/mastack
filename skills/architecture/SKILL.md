@@ -69,6 +69,10 @@ callers cross the same surface.
 Present candidates: files, problem, proposed change, benefit (locality, leverage,
 tests), strength (strong, worth exploring, speculative). Ask which to explore
 before proposing interfaces; findings are hypotheses and refactoring is the owner's call.
+Add an optional **Nearby / Follow-ups** tail (`"none"` is valid): group related
+items by root cause and list only concrete, verified adjacent debt/leads worth
+filing or deciding on (one line each, no filler), to be filed or dropped at
+approval.
 
 ## Design it twice
 

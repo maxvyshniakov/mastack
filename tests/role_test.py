@@ -158,29 +158,55 @@ class ResolveTests(RoleCase):
         self.assertEqual((rev_pair["primary"]["model"], rev_pair["primary"]["family"]), ("opus", "anthropic"))
         self.assertEqual((rev_pair["partner"]["model"], rev_pair["partner"]["family"]), ("neon", "google"))
 
-    def test_against_and_exclude_model_pick_independent_cross_family_reviewers(self):
-        # Single-pass blind review against opus picks cross-family neon first (short name or model id).
+    def test_against_and_exclude_model_exclude_named_models_only(self):
+        # Single-pass blind review against opus excludes opus only and picks next table choice fable (short name or id).
         for ref in ("opus", model_id("opus")):
             with self.subTest(against=ref):
                 ans = self.answer("review", "--against", ref)
-                self.assertEqual((ans["model"], ans["family"], ans["effort"]), ("neon", "google", "high"))
+                self.assertEqual((ans["model"], ans["family"], ans["effort"]), ("fable", "anthropic", "high"))
 
-        # Against neon picks cross-family opus.
-        vs_neon = self.answer("review", "--against", "neon")
-        self.assertEqual((vs_neon["model"], vs_neon["family"], vs_neon["effort"]), ("opus", "anthropic", "high"))
+        # Against neon, fable, or sonnet picks first qualifying table choice opus.
+        for ref in ("neon", "fable", "sonnet"):
+            with self.subTest(against=ref):
+                ans = self.answer("review", "--against", ref)
+                self.assertEqual((ans["model"], ans["family"], ans["effort"]), ("opus", "anthropic", "high"))
 
-        # Against opus when google is excluded falls back to distinct same-family fable.
+        # Against opus when google is excluded still picks fable.
         vs_opus_no_google = self.answer("review", "--against", "opus", "--exclude-family", "google")
         self.assertEqual((vs_opus_no_google["model"], vs_opus_no_google["family"]), ("fable", "anthropic"))
 
-        # Against opus in ui-review (anthropic-only) falls back to fable.
+        # Against opus in ui-review picks fable.
         ui_vs_opus = self.answer("ui-review", "--against", "opus")
         self.assertEqual((ui_vs_opus["model"], ui_vs_opus["family"]), ("fable", "anthropic"))
 
-        # Two-model review against opus excludes opus and pairs cross-family (neon + fable).
+        # Two-model review against opus excludes opus (primary fable) and pairs cross-family (partner neon).
         pair_vs_opus = self.answer("review", "--against", "opus", "--pair")
-        self.assertEqual((pair_vs_opus["primary"]["model"], pair_vs_opus["primary"]["family"]), ("neon", "google"))
-        self.assertEqual((pair_vs_opus["partner"]["model"], pair_vs_opus["partner"]["family"]), ("fable", "anthropic"))
+        self.assertEqual((pair_vs_opus["primary"]["model"], pair_vs_opus["primary"]["family"]), ("fable", "anthropic"))
+        self.assertEqual((pair_vs_opus["partner"]["model"], pair_vs_opus["partner"]["family"]), ("neon", "google"))
+
+        # When --family and --against eliminate all choices, exit 1.
+        no_impl = self.role("implement", "--family", "anthropic", "--against", "opus")
+        self.assertEqual(no_impl.returncode, 1)
+
+        # Pins honor --against by model only: a pin on a different model wins regardless of family.
+        self.assertEqual(self.role("--pin", "review", "fable", "high").returncode, 0)
+        pin_vs_opus = self.answer("review", "--against", "opus")
+        self.assertEqual((pin_vs_opus["model"], pin_vs_opus["source"]), ("fable", "pin"))
+
+        pin_pair_vs_opus = self.answer("review", "--against", "opus", "--pair")
+        self.assertEqual((pin_pair_vs_opus["primary"]["model"], pin_pair_vs_opus["primary"]["source"]),
+                         ("fable", "pin"))
+        self.assertEqual((pin_pair_vs_opus["partner"]["model"], pin_pair_vs_opus["partner"]["family"]),
+                         ("neon", "google"))
+
+        pin_vs_self = self.answer("review", "--against", "fable")
+        self.assertEqual((pin_vs_self["model"], pin_vs_self["source"]), ("opus", "table"))
+        self.assertTrue(any("fable (pin" in s["reason"] and "model fable excluded" in s["reason"]
+                            for s in pin_vs_self["skipped"]))
+
+        self.assertEqual(self.role("--pin", "review", "carbon", "high").returncode, 0)
+        pin_carbon_vs_neon = self.answer("review", "--against", "neon")
+        self.assertEqual((pin_carbon_vs_neon["model"], pin_carbon_vs_neon["source"]), ("carbon", "pin"))
 
         # --exclude-model skips named models directly (including local pins).
         self.assertEqual(self.role("--pin", "review", "opus", "high").returncode, 0)

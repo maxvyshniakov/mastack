@@ -10,8 +10,8 @@ present and valid, else the role's first available choice in models.toml and pri
 each headless command of its `[cli.*]` with {id} and {effort} filled (or its `delegate_task` target and option for
 Antigravity / T3 Code), its note, and why every earlier choice was skipped. With `--pair`, resolves a
 `(primary, partner)` pair of two distinct models, preferring a partner from a different vendor family first
-(exiting 1 if fewer than two models qualify). `--against M` excludes model M (short name or id) and prefers
-a different family for independent blind review. `--family` restricts selection to one provider family
+(exiting 1 if fewer than two models qualify). `--against M` excludes model M (short name or id) for
+independent blind review. `--family` restricts selection to one provider family
 (e.g. `google`, `anthropic`); `--exclude-family` and `--exclude-model` (repeatable) skip unavailable choices.
 
 MASTACK_MODELS names another table; MASTACK_ROLE_PINS names another local pins file.
@@ -43,7 +43,7 @@ def main() -> int:
     parser.add_argument("--exclude-model", metavar="M", action="append", default=[],
                         help="skip specific model M by short name (repeatable)")
     parser.add_argument("--against", metavar="M",
-                        help="exclude author model M (short name or id) and prefer a different family")
+                        help="exclude author model M (short name or id)")
     parser.add_argument("--harness", choices=("auto", "claude", "codex", "t3"), default="auto",
                         help="target harness for launch output (filters incompatible choices)")
     parser.add_argument("--cooldown", nargs=2, metavar=("FAMILY", "DURATION"),

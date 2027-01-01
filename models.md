@@ -34,15 +34,15 @@ process.
 - **Review is bounded.** One review, one round of fixes, every finding marked
   fixed or rejected. A strong reviewer can find something forever; a second
   round rarely pays for itself.
-- **Cross-family diversity for `--pair` and `--against`.** `bin/role <role> --pair`
-  picks `primary`, then prefers a `partner` from a **different vendor family**
-  before falling back to a second distinct model in the same family (`review --pair`
-  and `specify --pair` therefore default to `opus` + `neon`, falling back to
-  `opus` + `fable` when Google is excluded or in cooldown; `ui-review --pair`
-  pairs `opus` + `fable`). For single-pass independent reviews,
-  `bin/role review --against <author-model>` excludes the author model and
-  prefers a different vendor family first (`--against opus` → `neon`, falling
-  back to `fable` when Google is unavailable).
+- **Cross-family diversity for `--pair`; model-only exclusion for `--against`.**
+  `bin/role <role> --pair` picks `primary`, then prefers a `partner` from a
+  **different vendor family** before falling back to a second distinct model in
+  the same family (`review --pair` and `specify --pair` therefore default to
+  `opus` + `neon`, falling back to `opus` + `fable` when Google is excluded or
+  in cooldown; `ui-review --pair` pairs `opus` + `fable`). For single-pass
+  independent reviews, `bin/role review --against <author-model>` excludes the
+  author model only (a local pin or the next table choice takes it, regardless
+  of family: `--against opus` → `fable`).
 - **Task-shape routing inside a role.** `models.toml` holds the default order,
   while coordinators may pick a secondary family on purpose when task shape calls
   for it: in `implement`, use `opus` for migrations, security, and cross-surface
@@ -134,7 +134,7 @@ review: opus (claude-opus-5-6, anthropic), effort high
   review: claude -p --model claude-opus-5-6 --effort high
 ```
 
-With `--against opus` (or `--exclude-family anthropic`), it picks `neon` (`high`).
+With `--against opus`, it picks `fable` (`high`); with `--exclude-family anthropic`, it picks `neon` (`high`).
 `bin/role scout` picks `hydrogen` (`medium`) with `sonnet` (`medium`) as fallback;
 `bin/role research` picks `opus` (`medium`) with `carbon` (`medium`) as fallback.
 Any role configured with `choices = []` is open and answers that the caller picks

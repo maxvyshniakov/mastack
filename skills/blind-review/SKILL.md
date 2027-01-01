@@ -34,9 +34,8 @@ description: Use whenever asked to review a branch, diff or change or to check i
      between orders of events.
 4. **Reviewer.** Use the Review model in `docs/agents/checks.md`, else run
    `<this skill's directory>/scripts/role review --against <implementer>` for a
-   single-pass review (excludes the implementer model and prefers a different
-   vendor family first, falling back to a second distinct model when only one
-   family is available), or `scripts/role review --pair` for two-model panels
+   single-pass review (excludes only the implementer model; a pin or the next
+   table choice takes it), or `scripts/role review --pair` for two-model panels
    (which automatically prefers a cross-family pair; never read `models.toml`
    by eye — only `role` evaluates local pins, `active_families`, and cooldowns).
    Launch per [orchestrate Launch](../orchestrate/SKILL.md#launch) and include

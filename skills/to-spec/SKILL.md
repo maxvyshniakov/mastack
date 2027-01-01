@@ -20,6 +20,10 @@ Read the glossary and ADRs (`docs/agents/domain.md`) and use their words.
   beats prose (a reducer, a type).
 - **Seams**: where tests observe behavior — as few and high as possible, existing ones first.
 - **Out of scope**, explicitly.
+- **Nearby / Follow-ups** (optional; `"none"` is valid): group related items by
+  root cause and list only concrete, verified adjacent debt/leads worth filing
+  or deciding on (one line each, no filler), to be filed or dropped at approval
+  — never conflated with rejected Out-of-scope items.
 
 ## Tickets
 
