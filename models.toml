@@ -120,6 +120,7 @@ choices = [
   { model = "opus", effort = "high" },
   { model = "fable", effort = "high" },
   { model = "neon", effort = "high" },
+  { model = "carbon", effort = "medium" },
 ]
 
 [roles.research]

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Which model takes a role now, by models.toml (offline, zero subprocesses).
 
-    bin/role <role> [--family F] [--exclude-family F] [--exclude-model M] [--against M] [--pair] [--no-pins] [--json]
+    bin/role <role> [--family F] [--exclude-family F] [--exclude-model M] [--against M] [--pair | --panel [N]]
+                    [--no-pins] [--json]
     bin/role --pin <role> <model> [effort] [--force]
     bin/role --unpin <role> | --unpin-all | --pins [--json]
 
@@ -10,17 +11,20 @@ present and valid, else the role's first available choice in models.toml and pri
 each headless command of its `[cli.*]` with {id} and {effort} filled (or its `delegate_task` target and option for
 Antigravity / T3 Code), its note, and why every earlier choice was skipped. With `--pair`, resolves a
 `(primary, partner)` pair of two distinct models, preferring a partner from a different vendor family first
-(exiting 1 if fewer than two models qualify). `--against M` excludes model M (short name or id) for
-independent blind review. `--family` restricts selection to one provider family
-(e.g. `google`, `anthropic`); `--exclude-family` and `--exclude-model` (repeatable) skip unavailable choices.
+(exiting 1 if fewer than two models qualify). `--panel [N]` (default 3) seats N distinct models: the role's own
+answer first, then each next seat from the family with the fewest, ties going to the lower `tier_multiplier`, then
+to table order; with fewer than N but at least two it answers with those, marked degraded.
+`--against M` excludes model M (short name or id) for independent blind review. `--family` restricts selection to one provider family
+(e.g. `google`, `anthropic`); `--exclude-family` and `--exclude-model` (repeatable) skip unavailable choices. With
+`--pair` or `--panel`, `--family` applies to the first model only.
 
 MASTACK_MODELS names another table; MASTACK_ROLE_PINS names another local pins file.
 
 A role whose `choices` list is empty is open: with no local pin it answers that no model is set and the caller
 picks one for the task (`"open": true`, `"model": null` in JSON), and exits 0.
 
-Exit 0 with a choice (or pair) or for an open role, 1 when no choice (or second model for `--pair`) qualifies,
-2 when the table or the role cannot be read.
+Exit 0 with a choice (or pair) or for an open role, 1 when no choice (or second model for `--pair` and `--panel`)
+qualifies, 2 when the table or the role cannot be read, or a flag names an unknown family or model.
 """
 from __future__ import annotations
 
@@ -60,10 +64,15 @@ def main() -> int:
                         help="list active local role pins")
     parser.add_argument("--no-pins", action="store_true",
                         help="ignore local role pins and evaluate raw models.toml defaults")
-    parser.add_argument("--pair", action="store_true",
-                        help="resolve a (primary, partner) pair of two distinct models")
+    several = parser.add_mutually_exclusive_group()
+    several.add_argument("--pair", action="store_true",
+                         help="resolve a (primary, partner) pair of two distinct models")
+    several.add_argument("--panel", nargs="?", const=3, type=int, metavar="N",
+                         help="seat N distinct models across families (default 3)")
     parser.add_argument("--json", action="store_true", help="print the answer as JSON")
     args = parser.parse_args()
+    if args.panel is not None and args.panel < 2:
+        parser.error("--panel takes 2 seats or more")
     mutated = False
     if args.cooldown:
         fam, dur = args.cooldown
@@ -127,7 +136,14 @@ def main() -> int:
     try:
         table = model_roles.load()
         open_role = model_roles.is_open(table, args.role)
-        if args.pair:
+        if args.panel:
+            seats, skipped = model_roles.resolve_panel(
+                table, args.role, args.panel,
+                family=args.family, exclude_families=args.exclude_family,
+                harness=args.harness, ignore_pins=args.no_pins,
+                exclude_models=args.exclude_model, against=args.against,
+            )
+        elif args.pair:
             primary, partner, skipped, quotas = model_roles.resolve_pair(
                 table, args.role,
                 family=args.family, exclude_families=args.exclude_family,
@@ -144,6 +160,14 @@ def main() -> int:
     except model_roles.TableError as error:
         print(f"role: {error}", file=sys.stderr)
         return 2
+    if args.panel:
+        if args.json:
+            print(json.dumps(model_roles.as_panel_json(args.role, seats, args.panel, skipped,
+                                                       harness=args.harness, open_role=open_role), indent=2))
+        else:
+            print(model_roles.describe_panel(args.role, seats, args.panel, skipped,
+                                             harness=args.harness, open_role=open_role))
+        return 0 if len(seats) >= 2 or open_role else 1
     if args.pair:
         if args.json:
             print(json.dumps(model_roles.as_pair_json(args.role, primary, partner, skipped, quotas,

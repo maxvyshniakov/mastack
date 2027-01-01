@@ -480,6 +480,8 @@ another language. See [evals/README.md](evals/README.md).
   pull request.
 - `bin/sync-docs --check` verifies `README.md` skills and `models.md` role
   tables against `skills/` and `models.toml`.
+- `bin/role <role> --panel [N]` seats N models across families (default 3; two
+  are enough, marked degraded), `--pair` two; an unknown family or model exits 2.
 - `bin/role <role> --harness <auto|claude|codex|t3>` prints ready-to-use launch
   targets; `bin/role --cooldown <family> <duration>` temporarily skips an
   exhausted family via `provider-health.json`.

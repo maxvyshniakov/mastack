@@ -17,7 +17,7 @@ process.
 | implement | Opus, medium | Neon, medium | Structural, architectural, UI, and regular code against a spec or ticket contract. |
 | review | Opus, high | Fable, high; Neon, high | Independent blind review of finished work. |
 | ui-review | Opus, high | Fable, high | Visual, product, and design-system UI critique of assembled screens across themes, widths, and interactive states before promotion. |
-| specify | Opus, high | Fable, high; Neon, high | Specs, interface design, critiques, audits, and mid-flight Advisor calls. |
+| specify | Opus, high | Fable, high; Neon, high; Carbon, medium | Specs, interface design, critiques, audits, and mid-flight Advisor calls. |
 | research | Opus, medium | Carbon, medium | Analytical read-only investigation: primary-source research, root-cause tracing, hypothesis verification against source code, and classification. |
 | scout | Hydrogen, medium | Sonnet, medium | Mechanical read-only search: repository mapping, call-site discovery, log/issue counts, doc verification, and pointer-only manifests. |
 
@@ -43,6 +43,11 @@ process.
   independent reviews, `bin/role review --against <author-model>` excludes the
   author model only (a local pin or the next table choice takes it, regardless
   of family: `--against opus` → `fable`).
+- **`--panel [N]` seats a council (default 3).** Seat 1 is the role's own answer,
+  pins included. Each next seat goes to the family with the fewest seats; when
+  families tie, the lower `tier_multiplier` wins, then table order, so
+  `specify --panel` is `opus` + `neon` + `carbon`. Two seats out of more still
+  answer (`"degraded": true`, exit `0`); fewer than two exit `1`.
 - **Task-shape routing inside a role.** `models.toml` holds the default order,
   while coordinators may pick a secondary family on purpose when task shape calls
   for it: in `implement`, use `opus` for migrations, security, and cross-surface
@@ -68,7 +73,8 @@ process.
   Give every delegated task the role's model explicitly.
 - **Effort is part of the choice.** Each provider names its reasoning option
   differently (`effort` for Claude, `thought_level` for Antigravity / Google).
-  Judgment roles (`review`, `specify`, `ui-review`) run at `high`.
+  Judgment roles (`review`, `specify`, `ui-review`) run at `high`, except `carbon`,
+  which runs at `medium`.
 - **Cache windows and context budgets live in `[providers.<family>]`.** Skills
   and coordinators read `cache_ttl_minutes`, `subagent_cache_ttl_minutes`,
   `warm_idle_minutes`, `compact_window_tokens`, and `warm_context_tokens` per
@@ -98,7 +104,7 @@ Judgment models follow a three-tier boundary for spawning read-only subagents
   `blind-review` needs mechanical doc or changelog verification, the coordinator
   spawns that `scout` sibling flat beside the reviewer.
 - **Tier 2 — Delegated Council (`0` sub-scouts by default):**
-  Council members (`bin/role specify --pair` plus a third model) execute flat
+  Council members (`bin/role specify --panel`) execute flat
   (`depth <= 1`, `0` child subagents) and verify codebase claims first-hand in
   batched reads so members never duplicate scouting passes or filter subtle
   seams through lossy summaries.
@@ -120,7 +126,7 @@ Judgment models follow a three-tier boundary for spawning read-only subagents
 
 ## Running a role
 
-`bin/role <role> [--family F] [--exclude-family F] [--exclude-model M] [--against M] [--pair] [--no-pins] [--json]`
+`bin/role <role> [--family F] [--exclude-family F] [--exclude-model M] [--against M] [--pair | --panel [N]] [--no-pins] [--json]`
 decides, so nobody reads the table by eye: it takes the role's first available
 choice (or local pin) and prints the model, id, family, effort, each command of
 its `[cli.*]` with `{id}` and `{effort}` filled (or the `delegate_task` target
@@ -140,10 +146,10 @@ With `--against opus`, it picks `fable` (`high`); with `--exclude-family anthrop
 Any role configured with `choices = []` is open and answers that the caller picks
 the model.
 
-For two-model review panels and the first two members of a multi-model council,
-`--pair` resolves two distinct models in one call, preferring different vendor
-families first (exiting `1` if cooldowns or exclusions leave fewer than two
-qualifying models):
+For a council, `--panel` resolves the seats in one call. For a two-model review,
+`--pair` resolves two distinct models, preferring different vendor families
+first (exiting `1` if cooldowns or exclusions leave fewer than two qualifying
+models):
 
 ```
 $ bin/role review --pair
@@ -155,7 +161,9 @@ review (pair):
     delegate_task: target.model="gemini-4-neon", target.options.thought_level="high"
 ```
 
-Exit 0 with a choice, a pair or an open role, 1 when no choice (or second model
-for `--pair`) qualifies, 2 when the table or the role cannot be read. `MASTACK_MODELS` names another table. Every
+Exit 0 with a choice, a pair, a panel or an open role, 1 when no choice (or
+second model for `--pair` and `--panel`) qualifies, 2 when the table or the role
+cannot be read or a flag names an unknown family or model. `MASTACK_MODELS`
+names another table. Every
 skill that starts another model runs it through `scripts/role` in its own
 directory (a symlink to `bin/role`), and uses its answer.

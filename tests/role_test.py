@@ -141,7 +141,7 @@ class ResolveTests(RoleCase):
         self.assertEqual((same_fam_pair["primary"]["family"], same_fam_pair["partner"]["family"]),
                          ("anthropic", "anthropic"))
 
-        proc_missing = self.role("specify", "--pair", "--exclude-family", "anthropic", "--json")
+        proc_missing = self.role("implement", "--pair", "--exclude-family", "anthropic", "--json")
         self.assertEqual(proc_missing.returncode, 1)
         missing = json.loads(proc_missing.stdout)
         self.assertEqual(missing["primary"]["model"], "neon")
@@ -150,7 +150,7 @@ class ResolveTests(RoleCase):
         self.assertIn("no second model qualifies", missing["error"])
         self.assertIn("only neon available", missing["error"])
 
-        proc_missing_text = self.role("specify", "--pair", "--exclude-family", "anthropic")
+        proc_missing_text = self.role("implement", "--pair", "--exclude-family", "anthropic")
         self.assertEqual(proc_missing_text.returncode, 1)
         self.assertIn("no second model qualifies", proc_missing_text.stdout)
 
@@ -215,10 +215,90 @@ class ResolveTests(RoleCase):
         excl_both = self.answer("review", "--exclude-model", "opus", "--exclude-model", "fable")
         self.assertEqual(excl_both["model"], "neon")
 
-        # Unknown --against model fails with exit 2.
-        bad = self.role("review", "--against", "nonexistent-model")
-        self.assertEqual(bad.returncode, 2)
-        self.assertIn("unknown model", bad.stderr)
+        self.assertEqual(self.answer("review", "--exclude-model", model_id("opus"))["model"], "fable")
+
+    def test_unknown_names_in_a_filter_exit_2(self):
+        for flag, says in (("--against", "unknown model"), ("--exclude-model", "unknown model"),
+                           ("--family", "unknown family"), ("--exclude-family", "unknown family")):
+            for shape in ((), ("--pair",), ("--panel",)):
+                with self.subTest(flag=flag, shape=shape):
+                    proc = self.role("specify", *shape, flag, "nonesuch")
+                    self.assertEqual((proc.returncode, proc.stdout), (2, ""))
+                    self.assertIn(f"{says} `nonesuch`", proc.stderr)
+
+    def panel(self, *args: str, code: int = 0, **env: str) -> tuple[list[str], dict]:
+        """(the seated models in order, the JSON answer) of `role <args> --json`."""
+        proc = self.role(*args, "--json", **env)
+        self.assertEqual(proc.returncode, code, proc.stderr + proc.stdout)
+        answer = json.loads(proc.stdout)
+        return [seat["model"] for seat in answer["seats"]], answer
+
+    def test_panel_seats_three_models_across_families_by_default(self):
+        seats, answer = self.panel("specify", "--panel")
+        self.assertEqual(seats, ["opus", "neon", "carbon"])
+        self.assertEqual([seat["effort"] for seat in answer["seats"]], ["high", "high", "medium"])
+        self.assertEqual((answer["requested"], answer["degraded"], answer["open"], answer["skipped"]),
+                         (3, False, False, []))
+        self.assertNotIn("error", answer)
+        self.assertEqual(self.panel("specify", "--panel", "2")[0], ["opus", "neon"])
+        self.assertEqual(self.panel("specify", "--panel", "4")[0], ["opus", "neon", "carbon", "fable"])
+
+        text = self.role("specify", "--panel").stdout
+        for line in ("specify (panel of 3):", "seat 1: opus", "seat 2: neon", "seat 3: carbon"):
+            self.assertIn(line, text)
+        _, t3 = self.panel("specify", "--panel", "--harness", "t3")
+        self.assertEqual([seat["launch"]["target"]["model"] for seat in t3["seats"]],
+                         [model_id(name) for name in ("opus", "neon", "carbon")])
+
+    def test_panel_seat_1_follows_pins_and_filters(self):
+        self.assertEqual(self.role("--pin", "specify", "fable", "high").returncode, 0)
+        seats, answer = self.panel("specify", "--panel")
+        self.assertEqual(seats, ["fable", "neon", "carbon"])
+        self.assertEqual([seat["source"] for seat in answer["seats"]], ["pin", "table", "table"])
+        self.assertEqual(self.panel("specify", "--panel", "--no-pins")[0], ["opus", "neon", "carbon"])
+        self.assertEqual(self.panel("specify", "--panel", "--against", "fable")[0], ["opus", "neon", "carbon"])
+        self.assertEqual(self.panel("specify", "--panel", "--exclude-model", "neon")[0], ["fable", "carbon", "opus"])
+        self.assertEqual(self.role("--pin", "specify", "neon").returncode, 0)
+        self.assertEqual(self.panel("specify", "--panel")[0], ["neon", "opus", "carbon"])
+        seats, answer = self.panel("specify", "--panel", "--no-pins", "--family", "google")
+        self.assertEqual(seats, ["neon", "opus", "carbon"])
+        self.assertNotIn("opus", [entry["model"] for entry in answer["skipped"]], "a seated model is not skipped")
+
+    def test_panel_breaks_a_family_tie_by_price_then_by_table_order(self):
+        def table(carbon_price: float) -> str:
+            text = (ROOT / "models.toml").read_text()
+            head, tail = text.split("[pricing.carbon]")
+            self.assertIn("tier_multiplier = 0.8", tail)
+            return self.table(head + "[pricing.carbon]"
+                              + tail.replace("tier_multiplier = 0.8", f"tier_multiplier = {carbon_price}", 1))
+        self.assertEqual(self.panel("specify", "--panel", MASTACK_MODELS=table(1.5))[0], ["opus", "neon", "fable"])
+        self.assertEqual(self.panel("specify", "--panel", MASTACK_MODELS=table(1.0))[0], ["opus", "neon", "fable"])
+
+    def test_panel_degrades_to_two_seats_and_fails_below_two(self):
+        for args, want in ((("--exclude-family", "google"), ["opus", "fable"]),
+                           (("--harness", "claude"), ["opus", "fable"]),
+                           (("--exclude-family", "anthropic"), ["neon", "carbon"])):
+            with self.subTest(args):
+                seats, answer = self.panel("specify", "--panel", *args)
+                self.assertEqual((seats, answer["degraded"]), (want, True))
+                self.assertEqual(len(answer["skipped"]), 2, "each model left out is explained once")
+                text = self.role("specify", "--panel", *args)
+                self.assertEqual(text.returncode, 0)
+                self.assertIn("2 of 3 seats (degraded)", text.stdout)
+
+        seats, answer = self.panel("implement", "--panel", "--exclude-family", "anthropic", code=1)
+        self.assertEqual((seats, answer["degraded"]), (["neon"], False))
+        self.assertIn("only neon available", answer["error"])
+        seats, answer = self.panel("specify", "--panel", "--exclude-family", "anthropic", "--exclude-family", "google",
+                                   code=1)
+        self.assertEqual((seats, answer["error"]), ([], "no choice qualifies"))
+        self.assertIn("no second model qualifies",
+                      self.role("implement", "--panel", "--exclude-family", "anthropic").stdout)
+
+    def test_panel_takes_two_seats_or_more_and_not_a_pair(self):
+        for args in (("--panel", "1"), ("--panel", "0"), ("--panel", "--pair")):
+            with self.subTest(args):
+                self.assertEqual(self.role("specify", *args).returncode, 2)
 
     def test_load_time_validation_enforces_active_families_and_forbid_models(self):
         bad_forbid = self.table(
@@ -333,7 +413,7 @@ class ResolveTests(RoleCase):
         self.assertEqual(after["model"], "neon")
         self.assertTrue(any("in cooldown" in s["reason"] for s in after["skipped"]))
 
-        pair_proc = self.role("specify", "--pair")
+        pair_proc = self.role("implement", "--pair")
         self.assertEqual(pair_proc.returncode, 1)
         self.assertIn("no second model qualifies", pair_proc.stdout)
 
@@ -451,6 +531,13 @@ class OpenRoleTests(RoleCase):
         self.assertEqual((pair["open"], pair["primary"], pair["partner"]), (True, None, None))
         self.assertIn("caller picks", pair["note"])
         self.assertNotIn("error", pair)
+
+    def test_open_role_panel_leaves_the_seats_to_the_caller(self):
+        path = self.open_table()
+        answer = self.answer("openrole", "--panel", MASTACK_MODELS=path)
+        self.assertEqual((answer["open"], answer["seats"], answer["degraded"]), (True, [], False))
+        self.assertIn("caller picks", answer["note"])
+        self.assertIn("openrole (panel of 3): open", self.role("openrole", "--panel", MASTACK_MODELS=path).stdout)
 
     def test_a_local_pin_on_an_open_role_still_wins(self):
         path = self.open_table()

@@ -16,6 +16,12 @@
   standard, in that order. `garden` issues left `orchestrate`'s frontier: small
   ones join tickets by path, one parallel lane may start with a wave, features
   never wait for it, and what it finds waits for a later session.
+- **`bin/role --panel [N]` seats N models across families.** `specify` gains
+  `carbon` (`medium`), so its panel is `opus` + `neon` + `carbon`; with two of
+  three available it answers `degraded`, below two it exits 1.
+- **`bin/role` refuses unknown names in its filters.** A misspelled `--family`,
+  `--exclude-family` or `--exclude-model` exits 2; it used to exclude nothing or
+  everything. `--exclude-model` now also takes a model id.
 - **`critique` convenes a multi-model council in two rounds.** Three models across
   families by default, instead of two: blind critiques in parallel, then each
   member answers the others' arguments in its own thread, and the result is one

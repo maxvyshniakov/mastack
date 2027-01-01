@@ -400,6 +400,15 @@ def resolve_model_ref(table: dict, ref: str) -> tuple[str, dict]:
     raise TableError(f"unknown model `{ref}` (defined in [models]: {', '.join(sorted(models))})")
 
 
+def _check_families(table: dict, names) -> None:
+    """Refuse a family no model has: a misspelled filter would otherwise exclude nothing, or everything."""
+    known = {info["family"] for info in (table.get("models") or {}).values()
+             if isinstance(info, dict) and isinstance(info.get("family"), str)}
+    for name in names:
+        if name not in known:
+            raise TableError(f"unknown family `{name}` (defined in [models]: {', '.join(sorted(known))})")
+
+
 def resolve(table: dict, role: str,
             family: str | None = None, exclude_families: set[str] | list[str] | tuple[str, ...] | None = None,
             harness: str = "auto", *, ignore_pins: bool = False,
@@ -412,10 +421,10 @@ def resolve(table: dict, role: str,
     When `against` names a model (short name or id, e.g. the implementer for a blind review),
     excludes that model only; family plays no part in `--against`."""
     excluded = set(exclude_families or ())
-    excluded_models = set(exclude_models or ())
+    _check_families(table, [*excluded, *([family] if family is not None else [])])
+    excluded_models = {resolve_model_ref(table, ref)[0] for ref in exclude_models or ()}
     if against is not None:
-        against_name, _ = resolve_model_ref(table, against)
-        excluded_models.add(against_name)
+        excluded_models.add(resolve_model_ref(table, against)[0])
     entry = role_of(table, role)
     cooldowns = load_cooldowns()
     skipped = []
@@ -510,7 +519,7 @@ def resolve_pair(table: dict, role: str,
     another distinct model in `primary.family` when no other family qualifies. `partner` is None
     when cooldowns, exclusions, or table choices leave fewer than two qualifying models."""
     caller_excluded = set(exclude_families or ())
-    caller_excluded_models = set(exclude_models or ())
+    caller_excluded_models = {resolve_model_ref(table, ref)[0] for ref in exclude_models or ()}
     primary, primary_skipped, _ = resolve(
         table, role,
         family=family, exclude_families=caller_excluded, harness=harness,
@@ -548,6 +557,51 @@ def resolve_pair(table: dict, role: str,
             seen.add(key)
             skipped.append(item)
     return primary, partner, skipped, {}
+
+
+def _tier_multiplier(table: dict, name: str) -> float:
+    pricing = table.get("pricing") or {}
+    return (pricing.get(name) or pricing.get("default") or {}).get("tier_multiplier", 1.0)
+
+
+def resolve_panel(table: dict, role: str, size: int,
+                  family: str | None = None,
+                  exclude_families: set[str] | list[str] | tuple[str, ...] | None = None,
+                  harness: str = "auto", *, ignore_pins: bool = False,
+                  exclude_models: set[str] | list[str] | tuple[str, ...] | None = None,
+                  against: str | None = None) -> tuple[list[Choice], list[dict]]:
+    """(up to `size` distinct models, [{model, reason}] for each choice left out).
+
+    Seat 1 is what `resolve` answers; `family` limits only that seat, as in `resolve_pair`. Each further seat goes to
+    the family with the fewest seats so far. Families that tie offer their first qualifying choice each, and the lower
+    `tier_multiplier` wins, then the order of the role's choices."""
+    first, skipped, _ = resolve(table, role, family=family, exclude_families=exclude_families, harness=harness,
+                                ignore_pins=ignore_pins, exclude_models=exclude_models, against=against)
+    if first is None:
+        return [], skipped
+    seats = [first]
+    order = [choice["model"] for choice in role_of(table, role)["choices"]]
+    families = {info["family"] for info in table["models"].values()}
+
+    def next_choice(only: str | None) -> tuple[Choice | None, list[dict]]:
+        taken = [*(exclude_models or ()), *(seat.model for seat in seats)]
+        choice, left_out, _ = resolve(table, role, family=only, exclude_families=exclude_families, harness=harness,
+                                      ignore_pins=ignore_pins, exclude_models=taken, against=against)
+        return choice, left_out
+
+    def preference(choice: Choice) -> tuple:
+        held = sum(seat.family == choice.family for seat in seats)
+        place = order.index(choice.model) if choice.model in order else len(order)
+        return held, _tier_multiplier(table, choice.model), place
+
+    while len(seats) < size:
+        offers = [choice for choice in (next_choice(name)[0] for name in families) if choice]
+        if not offers:
+            skipped = next_choice(None)[1]
+            break
+        seats.append(min(offers, key=preference))
+    seated = {seat.model for seat in seats}
+    return seats, [entry for entry in skipped if entry["model"] not in seated]
 
 
 T3_DRIVER = {"claude": "claudeAgent", "codex": "codex", "antigravity": "antigravity"}
@@ -639,6 +693,31 @@ def describe_pair(role: str, primary: Choice | None, partner: Choice | None, ski
     return "\n".join(lines)
 
 
+def panel_degraded(seats: list[Choice], size: int, open_role: bool) -> bool:
+    return not open_role and 2 <= len(seats) < size
+
+
+def describe_panel(role: str, seats: list[Choice], size: int, skipped: list, harness: str = "auto",
+                   open_role: bool = False) -> str:
+    head = f"{role} (panel of {size}):"
+    if open_role and len(seats) < size:
+        head += f" open, {OPEN_PAIR_NOTE}"
+    elif not seats:
+        head += " no choice qualifies"
+    elif len(seats) < 2:
+        head += f" {_missing_partner_error(seats[0])}"
+    elif panel_degraded(seats, size, open_role):
+        head += f" {len(seats)} of {size} seats (degraded)"
+    lines = [head]
+    for number, seat in enumerate(seats, 1):
+        lines.append(f"  seat {number}: {seat.model} ({seat.id}, {seat.family}), effort {seat.effort}")
+        lines += _choice_lines(seat, harness=harness, indent="    ")
+    if skipped:
+        lines.append("skipped:")
+        lines += [f"  {entry['reason']}" for entry in skipped]
+    return "\n".join(lines)
+
+
 def _choice_json(choice: Choice | None, harness: str = "auto") -> dict | None:
     if choice is None:
         return None
@@ -676,4 +755,21 @@ def as_pair_json(role: str, primary: Choice | None, partner: Choice | None, skip
         result["error"] = _missing_partner_error(primary)
     result["skipped"] = skipped
     result["quotas"] = {}
+    return result
+
+
+def as_panel_json(role: str, seats: list[Choice], size: int, skipped: list, harness: str = "auto",
+                  open_role: bool = False) -> dict:
+    result: dict = {
+        "role": role,
+        "open": open_role and len(seats) < size,
+        "requested": size,
+        "degraded": panel_degraded(seats, size, open_role),
+        "seats": [_choice_json(seat, harness) for seat in seats],
+    }
+    if result["open"]:
+        result["note"] = OPEN_PAIR_NOTE
+    elif len(seats) < 2:
+        result["error"] = _missing_partner_error(seats[0]) if seats else "no choice qualifies"
+    result["skipped"] = skipped
     return result
