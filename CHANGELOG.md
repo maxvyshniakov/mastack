@@ -16,6 +16,10 @@
   standard, in that order. `garden` issues left `orchestrate`'s frontier: small
   ones join tickets by path, one parallel lane may start with a wave, features
   never wait for it, and what it finds waits for a later session.
+- **`critique` convenes a multi-model council in two rounds.** Three models across
+  families by default, instead of two: blind critiques in parallel, then each
+  member answers the others' arguments in its own thread, and the result is one
+  ranked plan.
 - **`ui-review` always takes the role's first choice.** The skill no longer passes
   `--against <implementer>`, which dropped the default critic (`opus`) whenever
   the same model had built the screens.

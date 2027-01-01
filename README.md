@@ -123,10 +123,10 @@ flowchart TD
 
 - **Design & Plan**: `grill-me` settles an idea one question at a time with
   recommendations, updating the glossary and ADRs; `prototype` and `research`
-  answer questions talk cannot; `critique` gives a verdict (or two-model
-  council) without executing. Multi-session work starts in `roadmap` (a map of
-  decision tickets), checks boundaries with `architecture`, and joins at
-  `to-spec` to produce contract tickets.
+  answer questions talk cannot; `critique` gives a verdict (or convenes
+  a multi-model council) without executing. Multi-session work starts in
+  `roadmap` (a map of decision tickets), checks boundaries with `architecture`,
+  and joins at `to-spec` to produce contract tickets.
 - **Build & Check**: `iterate` is the default day-to-day workflow (one worktree,
   fast commits, checkpoint blind-review, single gate + promote); `orchestrate`
   is for 2+ parallel implementer agents, each in its own worktree via T3

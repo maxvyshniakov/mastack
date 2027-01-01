@@ -98,10 +98,10 @@ Judgment models follow a three-tier boundary for spawning read-only subagents
   `blind-review` needs mechanical doc or changelog verification, the coordinator
   spawns that `scout` sibling flat beside the reviewer.
 - **Tier 2 — Delegated Council (`0` sub-scouts by default):**
-  Blind Council reviewers (`bin/role specify --pair`) execute flat (`depth <= 1`,
-  `0` child subagents) and verify codebase claims first-hand in batched reads so
-  two Council members never duplicate scouting passes or filter subtle seams
-  through lossy summaries.
+  Council members (`bin/role specify --pair` plus a third model) execute flat
+  (`depth <= 1`, `0` child subagents) and verify codebase claims first-hand in
+  batched reads so members never duplicate scouting passes or filter subtle
+  seams through lossy summaries.
 - **Tier 3 — Wide `specify` (`1–3` pointer-only scouts):**
   Only when target files are unknown across `>= 2` repositories or `> 25`
   candidate files (or when a brief explicitly grants `Scout budget: 1..3`), a
@@ -140,9 +140,10 @@ With `--against opus`, it picks `fable` (`high`); with `--exclude-family anthrop
 Any role configured with `choices = []` is open and answers that the caller picks
 the model.
 
-For Council critiques or two-model panels, `--pair` resolves two distinct
-models in one call, preferring different vendor families first (exiting `1` if
-cooldowns or exclusions leave fewer than two qualifying models):
+For two-model review panels and the first two members of a multi-model council,
+`--pair` resolves two distinct models in one call, preferring different vendor
+families first (exiting `1` if cooldowns or exclusions leave fewer than two
+qualifying models):
 
 ```
 $ bin/role review --pair
