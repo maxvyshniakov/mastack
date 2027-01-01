@@ -23,9 +23,10 @@ description: Use whenever asked to review a branch, diff or change or to check i
 4. **Reviewer.** Use the Review model in `docs/agents/checks.md`, else run
    `<this skill's directory>/scripts/role review --against <implementer>` for
    each pass (excludes only the implementer model; a pin or the next table choice
-   takes it), or `scripts/role review --pair` for two-model panels (which
-   automatically prefers a cross-family pair; never read `models.toml` by eye —
-   only `role` evaluates local pins, `active_families`, and cooldowns).
+   takes it), or `scripts/role review --pair --against <implementer>` for
+   two-model panels (which automatically prefers a cross-family pair; never
+   read `models.toml` by eye — only `role` evaluates local pins,
+   `active_families`, and cooldowns).
    Launch per [orchestrate Launch](../orchestrate/SKILL.md#launch) and include
    its note in the report.
 5. **Depth.** Choose before review and state depth + why in the report
@@ -54,9 +55,9 @@ Pass only the diff command (or diff file), spec, standards, and any `Least sure`
 places as open questions — never the rest of the implementer's report or its
 assurances. Reviewers are read-only, run no gates,
 and use `0` subagents (`depth <= 1`): never spawn child subagents; batch
-parallel whole-file reads of changed files and immediate callers first-hand. Run
-both passes in separate contexts, never merged or reranked, one reviewer each,
-and name the pass in its brief (a reviewer told no pass runs spec only):
+parallel whole-file reads of changed files and immediate callers first-hand.
+Each reviewer context runs one pass, never merged or reranked with another, and
+its brief names that pass (a reviewer told no pass runs spec only):
 
 - `Pass: spec`: missing, partial, unasked, or wrong behavior, quoting the spec
   line.
@@ -81,8 +82,8 @@ stray one, mark findings `rejected: fix round,
 not reviewed again (one review per change)`, except a `P0` the coordinator
 verified by running its falsifier and seeing it fail.
 
-The fix round is looked at once more when it touches migrations, auth, money,
-deletion, or process signals, and always in
+The fix round is looked at once more when it touches a risky surface (as listed
+under Depth in [Set up](#set-up)), and always in
 [orchestrated lanes](../orchestrate/SKILL.md#run). What it changed decides how:
 
 - **Localized fixes: a fix check.** Send the fix diff alone back to the same

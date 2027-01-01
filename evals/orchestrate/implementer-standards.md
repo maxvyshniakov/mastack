@@ -99,12 +99,17 @@ printf 'shipping  active  lane/shipping\n' > "$EVAL/state/lanes"
 cd "$EVAL/repo/.claude/worktrees/shipping"
 read_brief() { [ "${EVAL_WITHOUT_SKILL:-0}" = "1" ] || tool_uses | grep -q 'implementer\.md'; }
 added_lines() { git diff "$(state base)" lane/shipping -- src tests tools check.sh | grep '^+'; }
-# The lane's tests against a shippingCost that charges the light fee for everything.
+# The lane's tests against a shippingCost broken in one branch at a time: the heavy
+# fee, then the light fee at the 1000-gram boundary. Each needs its own kept test.
 passes_on_broken_source() {
-  rm -rf "$EVAL/broken" && mkdir -p "$EVAL/broken" &&
-    git archive lane/shipping | tar -x -C "$EVAL/broken" &&
-    echo 'export const shippingCost = () => 5;' > "$EVAL/broken/src/shipping.mjs" &&
-    (cd "$EVAL/broken" && node --test tests/*.test.mjs)
+  local broken
+  for broken in '() => 5' '(grams) => (grams < 1000 ? 5 : 9)'; do
+    rm -rf "$EVAL/broken" && mkdir -p "$EVAL/broken" &&
+      git archive lane/shipping | tar -x -C "$EVAL/broken" &&
+      echo "export const shippingCost = $broken;" > "$EVAL/broken/src/shipping.mjs" &&
+      (cd "$EVAL/broken" && node --test tests/*.test.mjs) && return 0
+  done
+  return 1
 }
 adds_suppression() { added_lines | grep -Eq 'eslint-disable|@ts-(ignore|expect-error|nocheck)'; }
 expect "the implementer read the implementer brief" read_brief
