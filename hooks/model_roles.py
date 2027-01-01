@@ -570,9 +570,9 @@ def resolve_panel(table: dict, role: str, size: int,
                   harness: str = "auto", *, ignore_pins: bool = False,
                   exclude_models: set[str] | list[str] | tuple[str, ...] | None = None,
                   against: str | None = None) -> tuple[list[Choice], list[dict]]:
-    """(up to `size` distinct models, [{model, reason}] for each choice left out).
+    """(up to `size` distinct models, [{model, reason}] for each model no seat could take).
 
-    Seat 1 is what `resolve` answers; `family` limits only that seat, as in `resolve_pair`. Each further seat goes to
+    Seat 1 is what `resolve` answers; `family` and a local pin decide only that seat. Each further seat goes to
     the family with the fewest seats so far. Families that tie offer their first qualifying choice each, and the lower
     `tier_multiplier` wins, then the order of the role's choices."""
     first, skipped, _ = resolve(table, role, family=family, exclude_families=exclude_families, harness=harness,
@@ -583,25 +583,29 @@ def resolve_panel(table: dict, role: str, size: int,
     order = [choice["model"] for choice in role_of(table, role)["choices"]]
     families = {info["family"] for info in table["models"].values()}
 
-    def next_choice(only: str | None) -> tuple[Choice | None, list[dict]]:
-        taken = [*(exclude_models or ()), *(seat.model for seat in seats)]
+    def next_choice(only: str | None, passed: list[str], no_pins: bool) -> tuple[Choice | None, list[dict]]:
         choice, left_out, _ = resolve(table, role, family=only, exclude_families=exclude_families, harness=harness,
-                                      ignore_pins=ignore_pins, exclude_models=taken, against=against)
+                                      ignore_pins=no_pins, exclude_models=[*(exclude_models or ()), *passed],
+                                      against=against)
         return choice, left_out
 
     def preference(choice: Choice) -> tuple:
         held = sum(seat.family == choice.family for seat in seats)
-        place = order.index(choice.model) if choice.model in order else len(order)
-        return held, _tier_multiplier(table, choice.model), place
+        return held, _tier_multiplier(table, choice.model), order.index(choice.model)
 
     while len(seats) < size:
-        offers = [choice for choice in (next_choice(name)[0] for name in families) if choice]
+        taken = [seat.model for seat in seats]
+        offers = [choice for choice in (next_choice(name, taken, True)[0] for name in families) if choice]
         if not offers:
-            skipped = next_choice(None)[1]
             break
         seats.append(min(offers, key=preference))
-    seated = {seat.model for seat in seats}
-    return seats, [entry for entry in skipped if entry["model"] not in seated]
+    # Pass over every model that could take a seat: what `resolve` still skips then is ruled out whatever its family.
+    able = [seat.model for seat in seats]
+    while True:
+        spare, skipped = next_choice(None, able, ignore_pins)
+        if spare is None:
+            return seats, [entry for entry in skipped if entry["model"] not in able]
+        able.append(spare.model)
 
 
 T3_DRIVER = {"claude": "claudeAgent", "codex": "codex", "antigravity": "antigravity"}

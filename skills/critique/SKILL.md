@@ -56,8 +56,7 @@ down). A `degraded` answer still makes a council: name the missing seat.
    Send one digest to each seat's existing thread (`t3_thread_send`, or the
    harness's resume): `<= 40` lines, each crux with the strongest argument per
    side and your checked facts, which seats may dispute. Leave out model names,
-   vote counts and full essays, and if you lean to a side, say so in the digest.
-   Include verbatim:
+   vote counts, full essays and your own preference. Include verbatim:
 
    ```text
    Change your mind only on primary evidence you verified yourself or a flaw you can name; say which. Otherwise keep your position.
@@ -66,4 +65,5 @@ down). A `degraded` answer still makes a council: name the missing seat.
 
 4. **Synthesize** one ranked plan: the recommendation, what converged, what stays
    disputed and on what evidence, blind spots or bugs found, and the decisions
-   only the owner can make. Act only once the user confirms.
+   only the owner can make. Where you broke a split the seats left open, tell the
+   user so and why. Act only once the user confirms.

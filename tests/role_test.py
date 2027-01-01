@@ -261,8 +261,24 @@ class ResolveTests(RoleCase):
         self.assertEqual(self.role("--pin", "specify", "neon").returncode, 0)
         self.assertEqual(self.panel("specify", "--panel")[0], ["neon", "opus", "carbon"])
         seats, answer = self.panel("specify", "--panel", "--no-pins", "--family", "google")
-        self.assertEqual(seats, ["neon", "opus", "carbon"])
-        self.assertNotIn("opus", [entry["model"] for entry in answer["skipped"]], "a seated model is not skipped")
+        self.assertEqual((seats, answer["skipped"]), (["neon", "opus", "carbon"], []))
+
+    def test_panel_pin_decides_seat_1_only(self):
+        self.assertEqual(self.role("--pin", "specify", "fable", "high").returncode, 0)
+        seats, answer = self.panel("specify", "--panel", "--family", "google")
+        self.assertEqual((seats, answer["skipped"]), (["neon", "opus", "carbon"], []))
+        self.assertEqual({seat["source"] for seat in answer["seats"]}, {"table"})
+
+    def test_a_full_panel_still_names_the_models_ruled_out(self):
+        for flag in ("--exclude-model", "--against"):
+            with self.subTest(flag):
+                seats, answer = self.panel("specify", "--panel", flag, "neon")
+                self.assertEqual(seats, ["opus", "carbon", "fable"])
+                self.assertEqual([entry["reason"] for entry in answer["skipped"]], ["neon: model neon excluded"])
+        self.assertEqual(self.role("--cooldown", "google", "2h").returncode, 0)
+        seats, answer = self.panel("specify", "--panel", "2")
+        self.assertEqual((seats, [entry["model"] for entry in answer["skipped"]]),
+                         (["opus", "fable"], ["neon", "carbon"]))
 
     def test_panel_breaks_a_family_tie_by_price_then_by_table_order(self):
         def table(carbon_price: float) -> str:

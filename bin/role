@@ -23,7 +23,7 @@ MASTACK_MODELS names another table; MASTACK_ROLE_PINS names another local pins f
 A role whose `choices` list is empty is open: with no local pin it answers that no model is set and the caller
 picks one for the task (`"open": true`, `"model": null` in JSON), and exits 0.
 
-Exit 0 with a choice (or pair) or for an open role, 1 when no choice (or second model for `--pair` and `--panel`)
+Exit 0 with a choice, a pair, a panel or an open role, 1 when no choice (or second model for `--pair` and `--panel`)
 qualifies, 2 when the table or the role cannot be read, or a flag names an unknown family or model.
 """
 from __future__ import annotations
@@ -45,7 +45,7 @@ def main() -> int:
     parser.add_argument("--exclude-family", metavar="F", action="append", default=[],
                         help="skip choices from family F (repeatable)")
     parser.add_argument("--exclude-model", metavar="M", action="append", default=[],
-                        help="skip specific model M by short name (repeatable)")
+                        help="skip specific model M by short name or id (repeatable)")
     parser.add_argument("--against", metavar="M",
                         help="exclude author model M (short name or id)")
     parser.add_argument("--harness", choices=("auto", "claude", "codex", "t3"), default="auto",

@@ -89,7 +89,8 @@ When run periodically (or across sessions), audit the feedback loop itself:
    rerun each proof at HEAD, close what no longer holds and keep what does.
    Where no proof can be rerun, close single-sighting items whose paths were
    worked since without a re-sighting. Give the reason in the closing comment,
-   and promote items seen `>= 2` times to the next wave.
+   and promote a class (`>= 2` sites, or seen again) the way that page says: API,
+   then check, then review standard.
 3. **Escaped incidents:** inspect CI, gate, or production failures that reviews
    and tests missed; trace which producer or rule had the blind spot.
 4. **Rule pruning (mandatory on periodic retros):** review existing agent

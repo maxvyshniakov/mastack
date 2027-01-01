@@ -4,8 +4,9 @@
 
 - **`bin/garden` files and lists `garden` issues.** `add` refuses items below
   the floor (`P3`, or an unverified `P2`) and items without a location, proof
-  and cost, stamps the SHA, creates the label when missing, and stops when an
-  open item already covers the file or directory; `seen` comments a repeated
+  and cost, stamps the SHA (only in a checkout of that repository), creates the
+  label when missing, and stops when an open item already covers the file or its
+  nested directory; `seen` comments a repeated
   sighting; `list --paths` returns the items on given paths, worst first;
   `migrate` labels old issues titled `(Garden)`. `orchestrate` carries it as
   `scripts/garden`.
