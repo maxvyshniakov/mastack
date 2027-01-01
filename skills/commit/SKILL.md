@@ -39,7 +39,9 @@ The user may have local edits in the primary checkout.
   worktree under `~/.local/state/mastack/worktrees/<repo>/`, and reuse a result whose inputs have not
   changed).
 - Message: behavior changed, in repo convention; for diagnosed bugs, name the
-  verified root cause.
+  verified root cause. State `Fixes #N` (done) or `Refs #N` (partial/context)
+  for every ticket mentioned, repeating the keyword on each (`Fixes #N, #M`
+  only closes `#N` on GitHub).
 
 ## Report
 
