@@ -30,7 +30,7 @@ The agent:
    version), then what stayed unknown, plus an optional **Nearby / Follow-ups**
    tail (`"none"` is valid): group related items by root cause and list only
    concrete, verified adjacent debt/leads worth filing or deciding on (one line
-   each, no filler), to be filed or dropped at approval.
+   each, no filler), to be filed or dropped when the coordinator reviews the file.
 4. Marks what it inferred, as opposed to read.
 
 Read the file and spot-check load-bearing claims before relying on it.
