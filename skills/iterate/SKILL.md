@@ -21,6 +21,8 @@ parallel implementer agents or a multi-repo sweep.
    primary checkout on `main`/`dev`).
 3. Run every heavy check, build, and browser run through the project's slot
    wrapper (`docs/agents/checks.md`), never bare heavy commands.
+4. Look up open `garden` issues on the paths you will touch; small ones join the
+   slice ([garden](../orchestrate/references/garden.md#keep-the-garden-small)).
 
 ## Rapid loop
 
@@ -82,6 +84,7 @@ unreviewed lines):
 At session end, cut a final checkpoint for any remaining non-exempt changes (or
 commit clean WIP if the user wants to pause with [handoff](../handoff/SKILL.md)),
 triage `Garden` items not yet given an outcome
-([garden](../orchestrate/references/garden.md)), confirm no local
+([garden](../orchestrate/references/garden.md#triage)), confirm no local
 source-link overrides remain dirty, and summarize promoted SHAs, owned-package
-tickets/bumps, and the `Garden` counts with ticket links.
+tickets/bumps, and the `Garden: N fixed / N ticket / N rejected` line with
+ticket links.

@@ -86,10 +86,10 @@ When run periodically (or across sessions), audit the feedback loop itself:
    issues; check whether landed fixes stopped recurrence, and escalate repeats
    to a stronger mechanical guard.
 2. **`garden` issues** ([garden](../orchestrate/references/garden.md#keep-the-garden-small)):
-   rerun each proof at HEAD and close what no longer holds, close
-   single-sighting items whose paths were worked since without a re-sighting
-   (say which in the closing comment), and promote items seen `>= 2` times to
-   the next wave.
+   rerun each proof at HEAD, close what no longer holds and keep what does.
+   Where no proof can be rerun, close single-sighting items whose paths were
+   worked since without a re-sighting. Give the reason in the closing comment,
+   and promote items seen `>= 2` times to the next wave.
 3. **Escaped incidents:** inspect CI, gate, or production failures that reviews
    and tests missed; trace which producer or rule had the blind spot.
 4. **Rule pruning (mandatory on periodic retros):** review existing agent

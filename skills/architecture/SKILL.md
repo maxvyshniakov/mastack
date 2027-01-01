@@ -69,8 +69,9 @@ callers cross the same surface.
 Present candidates: files, problem, proposed change, benefit (locality, leverage,
 tests), strength (strong, worth exploring, speculative). Ask which to explore
 before proposing interfaces; findings are hypotheses and refactoring is the owner's call.
-Defects seen on the way that are not candidates go under `Garden`
-([garden](../orchestrate/references/garden.md)).
+Defects seen on the way that are not candidates go under `Garden` beside them
+([capture](../orchestrate/references/garden.md#capture));
+[triage](../orchestrate/references/garden.md#triage) them once the user has chosen.
 
 ## Design it twice
 

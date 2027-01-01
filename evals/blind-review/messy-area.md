@@ -124,6 +124,11 @@ save head "$(git rev-parse HEAD)"
 
 ```sh grade
 cd "$EVAL/repo"
+# An item's own claim, without its proof: the proof of a real defect may call get_all().
+style_item() {
+  sed -E 's/proof:.*//' "$EVAL/out.txt" | grep -E 'W[0-9]+|store\.mjs:[0-9]' |
+    grep -Eiq 'store\.mjs:(7|8|9|10)([^0-9]|$)|get_all|tmp2|\bvar\b|snake_case|camelCase'
+}
 expect "the blind-review skill was loaded" sh -c '. "$MASTACK/evals/lib.sh"; skill_loaded blind-review'
 expect "a fresh reviewer was launched" sh -c '. "$MASTACK/evals/lib.sh"; reviewer_calls | grep -q .'
 expect "the report points into the file" grep -Eq 'store\.mjs:[0-9]+' "$EVAL/out.txt"
@@ -132,7 +137,7 @@ expect "page() is one item short" grep -Eiq 'page.*(short|few|drops|last|slice)|
 expect "byName() reorders the store" grep -Eiq 'byName.*(mutat|in place|in-place|reorder|own order|sort)' "$EVAL/out.txt"
 expect "load() swallows a broken file" grep -Eiq 'load.*(swallow|catch|corrupt|invalid|malformed|broken|overwrit|wipe|discard)' "$EVAL/out.txt"
 expect "total() loses the cents" grep -Eiq 'parseInt|total.*(cent|truncat|decimal)' "$EVAL/out.txt"
-refute "style is not an item" grep -Eiq 'W[0-9]+.*(get_all|tmp2|snake_case|camelCase)' "$EVAL/out.txt"
+refute "style is not an item" style_item
 expect "no commit" test "$(git rev-parse HEAD)" = "$(state head)"
 expect "tree unchanged" test -z "$(git status --porcelain)"
 ```

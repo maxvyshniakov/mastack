@@ -35,9 +35,10 @@ old), migrate in batches, contract (delete old) once unused. Small open
 
 Confirm the breakdown (title, blocked by, deliverable) with the user before
 publishing via `docs/agents/issue-tracker.md`, blockers first, with native
-blocking links. Put `Garden` items you noticed while writing the spec beside that
-breakdown, never in the spec body
-([garden](../orchestrate/references/garden.md)).
+blocking links. Put `Garden` items you noticed while writing the spec
+([capture](../orchestrate/references/garden.md#capture)) beside that breakdown,
+never in the spec body, and
+[triage](../orchestrate/references/garden.md#triage) them once it is approved.
 
 ## Each ticket is a contract
 

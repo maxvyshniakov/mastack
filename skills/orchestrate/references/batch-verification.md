@@ -3,7 +3,7 @@
 ## Accepted scope
 
 Keep the batch's accepted requirements in the existing work notes, including
-follow-ups. The tracker remains authoritative for issue scope and decisions.
+ones added mid-batch. The tracker remains authoritative for issue scope and decisions.
 Each row records requirement/source, owner, status, implementation commit,
 verification or blocker, and tracker readback (or not applicable).
 

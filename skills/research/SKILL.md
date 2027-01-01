@@ -28,7 +28,8 @@ The agent:
    API or library), and says so.
 3. Writes one file: answer first, then findings with links (file:line or anchor,
    version), then what stayed unknown, then `Garden` for defects seen in
-   this repository ([garden](../orchestrate/references/garden.md)).
+   this repository ([capture](../orchestrate/references/garden.md#capture)).
 4. Marks what it inferred, as opposed to read.
 
-Read the file and spot-check load-bearing claims before relying on it.
+Read the file, spot-check load-bearing claims before relying on it, and
+[triage](../orchestrate/references/garden.md#triage) its `Garden` items.

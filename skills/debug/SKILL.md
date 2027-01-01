@@ -74,6 +74,7 @@ owe an oracle law ([oracles](../tdd/references/oracles.md)).
 Original loop green, regression test passing, tagged logs and throwaway
 harnesses removed, every lead outside this bug (another flaky test, a defect
 §3 did not fix) captured per
-[garden](../orchestrate/references/garden.md) (`Garden:` in a lane
-report, triaged yourself otherwise), commit message naming the hypothesis that
-proved true, and secrets redacted from all output.
+[garden](../orchestrate/references/garden.md#capture) (`Garden:` in a lane
+report, else [triage](../orchestrate/references/garden.md#triage) it yourself),
+commit message naming the hypothesis that proved true, and secrets redacted
+from all output.

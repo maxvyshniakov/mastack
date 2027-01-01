@@ -11,7 +11,7 @@ longer docs it summarises instead of copying them.
 | `docs/agents/publishing.md` | `push`, `release`, `finish`, `cleanup`, `orchestrate`, `babysit-pr`, `iterate` |
 | `docs/agents/checks.md` | `commit`, `tdd`, `benchmark`, `blind-review`, `browser-verify`, `audit`, `retro`, `deps-update`, `iterate` |
 | `docs/agents/domain.md` | `grill-me`, `to-spec`, `architecture`, `research`, `debug`, `orchestrate`, `blind-review`, `ui-review`, `iterate` |
-| `docs/agents/issue-tracker.md` | `status`, `roadmap`, `to-spec`, `blind-review`, `orchestrate`, `iterate`, `debug`, `retro` |
+| `docs/agents/issue-tracker.md` | `status`, `roadmap`, `to-spec`, `blind-review`, `orchestrate`, `iterate`, `debug`, `retro`, `ui-review`, `architecture`, `research` |
 | `docs/agents/orchestration.md` | `orchestrate` |
 | `docs/agents/ui-review.md` (projects with a UI) | `ui-review`, `orchestrate` implementers, `retro`, `iterate` |
 

@@ -16,7 +16,8 @@ MAX_SKILL_PROSE_LINE = 140
 REPO_ISSUE_RE = re.compile(r"(?<!UPSTREAM\()(?<![\w/])(?!owner/|acme/)(?:[A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+#\d+\b")
 GITHUB_ISSUE_URL_RE = re.compile(r"https?://github\.com/(?!owner/|acme/)[^/\s]+/[^/\s]+/issues/\d+")
 MD_LINK_RE = re.compile(r"\]\(([^)#]+)(?:#[^)]+)?\)")
-GARDEN_RE = re.compile(r"\bGarden\b|\bFollow-ups?\b")  # the field, and its name before the rename
+MD_ANCHOR_RE = re.compile(r"\]\(([^)#\s]*)#([^)\s]+)\)")
+GARDEN_RE = re.compile(r"\bGarden\b")
 NUMERIC_CAP_RE = re.compile(
     r"\b\d+\s*[–-]\s*\d+\b(?! ticket)|(?:<=|≤)\s*`?\d"
     r"|\b(?:at most|up to|no more than|max(?:imum)?(?: of)?)\s+`?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b",
@@ -27,13 +28,33 @@ NUMERIC_CAP_RE = re.compile(
 def garden_caps(text: str) -> list[str]:
     """Numeric caps in a paragraph or list item that names Garden, or in the paragraph that introduces its list."""
     caps, intro = [], ""
-    for block in re.split(r"\n\s*\n|\n(?=\s*(?:[-*]|\d+\.)\s|#)", text):
-        listed = re.match(r"\s*(?:[-*]|\d+\.)\s", block)
-        if not listed:
+    item_re = re.compile(r"\s*(?:[-*]|\d+\.)\s")
+    blocks: list[str] = []
+    for block in re.split(r"\n[ \t]*\n|\n(?=\s*(?:[-*]|\d+\.)\s|#)", text):
+        # An indented paragraph after a list item still belongs to it.
+        if blocks and item_re.match(blocks[-1]) and re.match(r"[ \t]+\S", block) and not item_re.match(block):
+            blocks[-1] += "\n" + block
+        else:
+            blocks.append(block)
+    for block in blocks:
+        if not item_re.match(block):
             intro = block
         if GARDEN_RE.search(block):
             caps += [m.group(0) for part in {block, intro} for m in NUMERIC_CAP_RE.finditer(part)]
     return caps
+
+
+def heading_slugs(text: str) -> set[str]:
+    """GitHub's anchors for the headings of a Markdown file, fenced blocks aside."""
+    slugs: set[str] = set()
+    for title in re.findall(r"(?m)^#{1,6}\s+(.+?)\s*$", re.sub(r"(?ms)^\s*```.*?^\s*```", "", text)):
+        slug = re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
+        n, unique = 0, slug
+        while unique in slugs:
+            n += 1
+            unique = f"{slug}-{n}"
+        slugs.add(unique)
+    return slugs
 
 
 class SkillLintTests(unittest.TestCase):
@@ -94,6 +115,19 @@ class SkillLintTests(unittest.TestCase):
                     continue
                 resolved = (path.parent / target).resolve()
                 self.assertTrue(resolved.exists(), f"{path.relative_to(ROOT)} broken link -> {target}")
+
+    def test_local_markdown_anchors_inside_skills_name_a_heading(self):
+        for path in sorted(SKILLS_DIR.rglob("*.md")):
+            for target, anchor in MD_ANCHOR_RE.findall(path.read_text()):
+                linked = (path.parent / target).resolve() if target else path
+                if "://" in target or linked.suffix != ".md" or not linked.is_file():
+                    continue
+                with self.subTest(f"{path.relative_to(ROOT)} -> {target}#{anchor}"):
+                    self.assertIn(anchor, heading_slugs(linked.read_text()), "anchor names no heading")
+
+    def test_heading_slugs_follow_github(self):
+        text = "# One round\n## Owner's decisions\n## A (b & c)\n## One round\n```sh\n# not one\n```\n"
+        self.assertEqual(heading_slugs(text), {"one-round", "owners-decisions", "a-b--c", "one-round-1"})
 
     def test_skills_use_skill_relative_scripts_not_repo_bin(self):
         repo_bin_re = re.compile(r"(?<![A-Za-z0-9_./-])bin/[a-z][a-z0-9-]*\b")
@@ -244,6 +278,7 @@ class SkillLintTests(unittest.TestCase):
         contract = (SKILLS_DIR / "orchestrate" / "references" / "garden.md").resolve()
         for path in sorted(SKILLS_DIR.rglob("*.md")):
             text = path.read_text()
+            self.assertNotRegex(text, r"\bFollow-ups?\b", f"{path.relative_to(ROOT)}: the field is called Garden")
             if not GARDEN_RE.search(text):
                 continue
             with self.subTest(str(path.relative_to(ROOT))):
@@ -255,11 +290,25 @@ class SkillLintTests(unittest.TestCase):
     def test_garden_cap_check_bites(self):
         for capped in (
             "- **Garden**: 0–3 leads",
-            "- `Follow-ups:` up to 3 leads",
+            "- `Garden:` up to 3 leads",
+            "- `Garden:` what you saw\n\n  Name at most three.",
             "At most five items, ids `W1`.\n\n- **Garden**: leads",
         ):
             self.assertTrue(garden_caps(capped), capped)
         self.assertEqual(garden_caps("- `Least sure:` up to 3 calls\n- `Garden:` what you saw"), [])
+        self.assertEqual(garden_caps("- `Garden:` what you saw\n\nRun up to 3 checks."), [])
+
+    def test_contract_names_every_skill_that_triages_garden_and_the_label(self):
+        row = next(
+            line for line in (ROOT / "CONTRACT.md").read_text().splitlines()
+            if line.startswith("| `docs/agents/issue-tracker.md` |")
+        )
+        readers = set(re.findall(r"`([a-z-]+)`", row.split("|")[2]))
+        triagers = {s.name for s in self.skills() if "garden.md#triage" in (s / "SKILL.md").read_text()}
+        self.assertIn("ui-review", triagers)
+        self.assertEqual(triagers - readers, set(), "CONTRACT.md issue-tracker.md row misses skills that file garden issues")
+        labels = re.search(r"(?m)^- Labels:.*$", (ROOT / "docs/agents/issue-tracker.md").read_text())
+        self.assertIn("`garden`", labels.group(0), "docs/agents/issue-tracker.md misses the garden label")
 
 
 if __name__ == "__main__":

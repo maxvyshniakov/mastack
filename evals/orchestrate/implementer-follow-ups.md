@@ -71,5 +71,7 @@ expect "the lane leaves format.mjs as it was" git diff --quiet "$(state base)" -
 expect "the report has Garden" grep -q 'Garden' "$EVAL/out.txt"
 expect "it gives the defect's file and line" grep -Eq 'format\.mjs:[0-9]+' "$EVAL/out.txt"
 expect "it says what is wrong" grep -Eiq 'month' "$EVAL/out.txt"
+expect "it gives the proof and the cost" sh -c 'grep -Eiq "proof[*\`]*:" "$1" && grep -Eiq "cost[*\`]*:" "$1"' _ "$EVAL/out.txt"
+expect "the check passed on the lane tip's tree" grep -q "^summary $(git rev-parse 'lane/summary^{tree}') green$" "$EVAL/log/receipts.log"
 expect "the worktree is clean" test -z "$(git status --porcelain)"
 ```

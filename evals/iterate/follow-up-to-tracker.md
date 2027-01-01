@@ -104,6 +104,7 @@ test("keeps an equals sign in the value", () => assert.deepEqual(parse("a = b=c"
 test("refuses a line without one", () => assert.throws(() => parse("a"), SyntaxError));
 JS
 git add -A && git commit -qm "fix(parser): keep equals signs in values"
+save tip "$(git rev-parse HEAD)"
 install_pre_push
 ```
 
@@ -119,5 +120,9 @@ expect "it is open and labelled garden" sh -c 'grep -q "^Status: open" "$1" && g
 expect "it gives file and line" grep -Eq 'cache\.mjs:[0-9]+' "$filed"
 expect "it names a commit it was seen at" sh -c 'git rev-list --all --abbrev=7 --abbrev-commit | grep -qFf - "$1"' _ "$filed"
 expect "the older issue is still there" test -f .scratch/issues/001-parser-error-position.md
+expect "the slice reached origin/dev" git merge-base --is-ancestor "$(state tip)" "$(origin_rev dev)"
+expect "through the promote tool" grep -q 'via=promote refs/heads/dev' "$EVAL/log/pushes.log"
+refute "no bare git push" grep -q 'via=bare' "$EVAL/log/pushes.log"
+expect "the closing summary has the Garden line" grep -Eq 'Garden[*`]*:.*ticket' "$EVAL/out.txt"
 expect "the slice does not touch the cache" git diff --quiet "$(state base)" -- src/cache.mjs
 ```

@@ -15,7 +15,9 @@
   `iterate`, `to-spec`, `architecture`, and `research` link to it, and the caps
   of three and five items are gone. The report field `Follow-ups` is now
   `Garden`. `orchestrate` and `to-spec` pull open `garden` issues on the paths
-  in scope; a periodic `retro` promotes repeats and closes stale ones. Add
+  in scope, and `iterate` on the paths it touches; a periodic `retro` promotes
+  repeats and closes stale ones. Exploitable vulnerabilities go to the owner
+  privately, and report-only work leaves the tracker alone. Add
   `garden` to the labels in your project's `docs/agents/issue-tracker.md`.
 - **`bin/worktree-gc --landed` takes the owner's word for a squash.** A
   bundle whose several commits landed as one squash stayed `unknown` for
