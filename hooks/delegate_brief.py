@@ -25,10 +25,12 @@ hooks/agent_role.py. Further down, or inside a sentence, the same words are what
                  A role the brief states is kept, also when it differs from the typed one (`Role: ui-review` under
                  `review`). A task that has its header is not touched, so running the hook again changes nothing.
   skills         A header line `Skills: a, b` puts `Read <absolute path>/SKILL.md, then:` on top for each skill the
-                 task does not name by that path yet. A skill is looked up in this checkout, then where bin/install
-                 links skills (~/.claude/skills, ~/.agents/skills, ~/.gemini/config/skills), then in the session's
-                 project (.claude/skills, .agents/skills). A name found nowhere denies the call. Without the line no
-                 skill is added: the hook never guesses one from the task's words.
+                 task has no such `Read` line for yet, whichever path that line takes to the skill. Any other mention
+                 of the file is what the task is about. A skill is looked up in the session's project (.claude/skills,
+                 .agents/skills), whose own copy bin/install holds the pack's back for, then in this checkout, then
+                 where bin/install links skills (~/.claude/skills, ~/.agents/skills, ~/.gemini/config/skills). A name
+                 found nowhere denies the call. Without the line no skill is added: the hook never guesses one from
+                 the task's words.
   target         A `target` without a model gets the one `bin/role <role>` gives (pins and cooldowns count), among
                  the models of `driverKind` when that is set, with its driver and reasoning option. A model without a
                  reasoning option (`effort`, `thought_level`, `reasoningEffort`) gets the effort the role gives that
@@ -80,6 +82,8 @@ PROJECT_SKILLS = (".claude/skills", ".agents/skills")
 SKILLS_RE = re.compile(r"(?i)^\s*(?:[-*]\s*)?(?:\*\*)?skills(?:\*\*)?\s*:\s*(?:\*\*)?(.*)$")
 SKILL_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 POINTER_RE = re.compile(r"(?m)^Read /.+\.md, then:$")  # a line header() writes
+SKILL_POINTER_RE = re.compile(  # a line that sends the delegate to a skill, by hand or by header()
+    r"(?i)^\s*(?:[-*]\s+)?read\s+`?([^`]*?/SKILL\.md)`?(?:\s*[.:]?\s*$|,?\s+then\b)")
 BODY_RE = re.compile(r"\s*(?:```|~~~|diff --git |@@ |--- a/|\+\+\+ b/)")
 LEADING_TAG_RE = re.compile(r"(?i)\s*\[role\s*:\s*([a-z][a-z0-9_-]*)\]")
 WORKTREE_PATH_RE = re.compile(r"\S*/\.?worktrees/[^\s/]\S*")
@@ -132,10 +136,9 @@ def skill_file(name: str, cwd) -> Path | None:
     """The SKILL.md of the skill `name`, or None when there is none."""
     if not SKILL_NAME_RE.fullmatch(name):
         return None
-    homes = [ROOT / "skills", *(Path(os.path.expanduser(home)) for home in SKILL_HOMES)]
     project = hook_io.worktree_root(cwd) if filled(cwd) else None
-    if project:
-        homes += [Path(project) / directory for directory in PROJECT_SKILLS]
+    homes = [Path(project) / directory for directory in PROJECT_SKILLS] if project else []
+    homes += [ROOT / "skills", *(Path(os.path.expanduser(home)) for home in SKILL_HOMES)]
     return next((path for home in homes if (path := home / name / "SKILL.md").is_file()), None)
 
 
@@ -146,7 +149,7 @@ def named_skills(task: str, cwd) -> tuple[list[Path], list[str]]:
     for line in header_lines(task):
         match = SKILLS_RE.match(line)
         for word in match.group(1).split(",") if match else ():
-            name = word.strip().rstrip(".").strip(" \t`*")
+            name = word.strip(" \t`*").rstrip(".").rstrip(" \t`*")  # leading dots stay: `../tdd` is no skill name
             if not name:
                 continue
             path = skill_file(name, cwd)
@@ -185,13 +188,27 @@ def edits_main_checkout(args: dict, task: str, cwd) -> bool:
     return bool(elsewhere) or not in_worktree(cwd)
 
 
+def pointed_skills(task: str) -> list[Path]:
+    """The skill files the `Read` lines of `task` point at, up to a code fence or a diff."""
+    files: list[Path] = []
+    for line in task.splitlines():
+        if BODY_RE.match(line):
+            break
+        if match := SKILL_POINTER_RE.match(line):
+            files.append(Path(os.path.expanduser(match.group(1))))
+    return files
+
+
 def header(task: str, role: str, stated: bool, skills: list[Path]) -> list[str]:
     """The lines `task` lacks for `role`."""
     lines = [] if stated else [f"Role: {role}"]
     reference = REFERENCES.get(role)
     if reference is not None and reference.name.lower() not in task.lower() and reference.is_file():
         lines.append(f"Read {reference}, then:")
-    lines += [f"Read {path}, then:" for path in skills if str(path) not in task]
+    pointed = pointed_skills(task)
+    names, resolved = {path.parent.name for path in pointed}, {path.resolve() for path in pointed}
+    lines += [f"Read {path}, then:" for path in skills
+              if path.parent.name not in names and path.resolve() not in resolved]
     return lines
 
 

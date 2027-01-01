@@ -9,7 +9,9 @@ description: Use whenever asked to review a branch, diff or change or to check i
 
 1. **Fixed point.** Resolve base SHA/branch/tag; confirm `git diff <base>...HEAD`
    is non-empty.
-2. **Spec.** The issue, spec, or brief answered. None: skip spec pass, say so.
+2. **Spec.** The issue, spec, or brief answered. None: skip the spec pass,
+   say so, write `Spec: None`, and ask the single `Pass: standards` brief for
+   Part 2 and Part 3 too, which the spec reviewer otherwise answers.
 3. **Standards.** The baselines are in the brief every reviewer reads
    ([Standards](references/reviewer-brief.md#standards)); pass only what it
    cannot know: where this project keeps its own rules.
@@ -73,19 +75,26 @@ every finding before promotion or release: `fixed: <commit>`, `ticket: <link>`,
 or `rejected: <reason>` (wrong premise, out of scope, or falsifier passes).
 
 Take one fix round only. A new reviewer always finds something new, so the fix
-round gets no second full review: on a stray one, mark findings `rejected: fix round,
+round gets no second full review, the structural rewrite below aside: on a
+stray one, mark findings `rejected: fix round,
 not reviewed again (one review per change)`, except a `P0` the coordinator
 verified by running its falsifier and seeing it fail.
 
-**Risky surfaces get a fix check.** When the fixes touch migrations, auth, money,
-deletion, or process signals, send the fix diff alone back to the same reviewer
-(a fresh run of the same model with its findings, when the session is gone).
-Orchestrated lanes check every fix round, and a structural rewrite goes to a
-fresh reviewer instead
-([orchestrate](../orchestrate/SKILL.md#run), step 5). The check
-answers two questions: is each finding resolved, and did a fix break something?
-Nothing else is a finding. Fix what it confirms, run the falsifiers, and stop:
-there is no third look.
+The fix round is looked at once more when it touches migrations, auth, money,
+deletion, or process signals, and always in
+[orchestrated lanes](../orchestrate/SKILL.md#run). What it changed decides how:
+
+- **Localized fixes: a fix check.** Send the fix diff alone back to the same
+  reviewer (a fresh run of the same model with its findings, when the session is
+  gone). It answers two questions: is each finding resolved, and did a fix break
+  something? Nothing else is a finding.
+- **Structural rewrite** (new module, new oracle law, changed lifecycle or state
+  machine): **a fresh blind review** of `<base>...HEAD`, without the earlier
+  findings. Nobody has reviewed that code, and a reviewer anchored on old
+  findings glosses over new defects. Its findings are normal ones: triage them.
+
+Either way, fix what it confirms once, run the falsifiers, and stop: there is no
+third look.
 
 Start each fix by running the finding's falsifier as a failing test; if it
 passes, reject with that test. A confirmed finding with `missed_by: oracle`

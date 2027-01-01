@@ -17,7 +17,7 @@ scripts strictly for `P0`/`P1` browser/codec/binary assumptions (use
 When the brief asks for the Standards pass or both passes, apply the
 [Standards](#standards) section below; no pass named: spec only, and say so.
 `Pass: standards` alone leaves the spec, Part 2 and Part 3 to the spec
-reviewer.
+reviewer, unless the brief asks for them (no spec, so no spec reviewer).
 
 ## Standards
 

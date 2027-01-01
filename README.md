@@ -334,8 +334,9 @@ no local publish tokens) rather than shell parsing.
   lost the skill to a context compaction still launches whole briefs. It puts
   `Role: <role>` and the pointer to `implementer.md` or `reviewer-brief.md` on
   top of a `task` that lacks them, turns a header line `Skills: debug, benchmark`
-  into a `Read <path>/SKILL.md` line per skill (an unknown name is denied, and
-  no skill is guessed without the line), fills a missing `target` model or reasoning
+  into a `Read <path>/SKILL.md` line per skill that has none yet (a project's
+  own skill wins over the pack's, an unknown name is denied, and no skill is
+  guessed without the line), fills a missing `target` model or reasoning
   option as `bin/role <role>` would (an explicit model with its option stays),
   and denies an implementer that would edit a main checkout: no
   `isolation: "worktree"`, no worktree path in the task, and a session that is

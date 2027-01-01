@@ -5,8 +5,9 @@
 - **Delegated agents get the skills and rules they need in the brief.** Agents
   read a skill reliably from an absolute path and rarely from its name.
   `hooks/delegate_brief.py` now turns a header line `Skills: debug, benchmark`
-  into one absolute `Read <path>/SKILL.md` line per skill, for every role, and
-  denies an unknown name; without the line it adds no skill. The `orchestrate`
+  into one absolute `Read <path>/SKILL.md` line per skill the brief does not
+  point at yet, for every role, and denies an unknown name; a project's own
+  skill wins over the pack's, and without the line it adds no skill. The `orchestrate`
   launch template has the line. `implementer.md` states the red-first rule
   itself instead of citing `tdd`, still links `debug` and the oracles page, and
   asks for a `Red:` line: the command and assertion that failed on the unfixed
@@ -19,7 +20,8 @@
   gets spec only.
 - **Orchestrated fix rounds are checked once, by the right reviewer.** The same
   reviewer thread checks a localized fix round; a fresh blind reviewer takes one
-  that rewrites structure or a state machine. Outside `orchestrate`, only risky
+  that rewrites structure or a state machine, as a normal review of
+  `<base>...HEAD` whose findings are fixed once. Outside `orchestrate`, only risky
   surfaces get a fix check, as before.
 - **`bin/role --against` excludes only the author model.** Dropped the
   cross-family retry from `model_roles.resolve()` so `--against <model>` lets a

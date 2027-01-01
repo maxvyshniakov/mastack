@@ -5,10 +5,8 @@ description: Use when orchestrating 2+ parallel implementer agents (multi-ticket
 
 # Orchestrate
 
-Use `orchestrate` whenever you launch **2+ parallel implementer agents**
-(multi-ticket batches, multi-repo sweeps/upgrades, or when the user asks to
-orchestrate). For single-worktree interactive iteration or tightly coupled
-tweaks, use [iterate](../iterate/SKILL.md) instead.
+For single-worktree interactive iteration or tightly coupled tweaks, use
+[iterate](../iterate/SKILL.md) instead.
 
 Read `docs/agents/orchestration.md`, `docs/agents/publishing.md`,
 `docs/agents/checks.md`, and `docs/agents/domain.md` (`## Owned dependencies`,
@@ -63,7 +61,8 @@ When the owner chooses or changes role models in a session (unless explicitly
 
 4. **Launch implementers.** Point at the spec and tickets; do not paste them.
    Give each worker its base branch, expected file scope, nearby parallel
-   scopes, focused check commands, and any project brief additions. Keep
+   scopes, focused check commands, and any project brief additions. Lanes run
+   focused checks only; the full gate runs once, on the merged batch. Keep
    `Skills:` within the first five lines, in any role's brief: the
    `delegate_task` hook turns each name there into a `Read <path>/SKILL.md` line
    and denies an unknown one. Where no hook runs, write those lines yourself: a
@@ -83,36 +82,32 @@ When the owner chooses or changes role models in a session (unless explicitly
 
 5. **Check and review before merge.** On hand-back (committed tree, green
    focused checks), run [blind-review](../blind-review/SKILL.md#one-round-of-fixes)
-   on `<base>...HEAD` before merging, one reviewer per pass its depth asks for:
+   on `<base>...HEAD`, one reviewer per pass its depth asks for:
 
    ```text
    Role: review
-   Pass: spec | standards
+   Pass: <spec | standards>
    Diff: <command or /tmp/review-<id>.diff>. Spec: <ticket text or link>.
    Gates already run: <checks>. Project standards: <paths>.
    Open questions: <`Least sure` places; a behavior lane's `Red: none`>
    Read <blind-review skill directory>/references/reviewer-brief.md, then review.
    ```
 
-   Pass nothing else of the implementer's report. When a behavior lane reports
-   `Red: none`, forward it as an open question beside `Least sure` ("no test was
-   seen failing without this change"): a doubt keeps the review blind, an
-   assurance does not. Diffs touching oracle
-   suites or code they own are never review-exempt; pass what
+   Pass nothing else of the implementer's report. `Red: none` goes in as an open
+   question ("no test was seen failing without this change"): a doubt keeps the
+   review blind, an assurance does not. Diffs touching oracle suites or code
+   they own are never review-exempt; pass what
    [Set up](../blind-review/SKILL.md#set-up) names for them and any
-   `Oracle gaps` output. Triage findings
-   on arrival and send check failures plus valid findings once to the
-   implementer (reuse the same worker if still fresh, else start a fresh one
-   with findings and diff). It fixes, the fix round is checked once, the final
-   check runs once, and you merge. What the fix round changed decides who checks
-   it:
-   - **Localized** (missed guard, test gap, doc or CSS tweak): continue the same
-     reviewer thread (`t3_thread_send`) with the fix diff for the
-     [fix check](../blind-review/SKILL.md#one-round-of-fixes).
-   - **Structural** (new module, new oracle law, changed lifecycle or state
-     machine): launch a fresh blind reviewer on the rewritten diff, without the
-     earlier findings. Nobody has reviewed that code, and a reviewer anchored on
-     old findings glosses over new defects.
+   `Oracle gaps` output. Triage findings on arrival and send check failures plus
+   valid findings once to the implementer (the same worker if still fresh, else
+   a fresh one with findings and diff). It fixes, the fix round is looked at once
+   ([how](../blind-review/SKILL.md#one-round-of-fixes)), the final check runs
+   once, and you merge:
+   - **Localized** (missed guard, test gap, doc or CSS tweak): send the fix diff
+     to the same reviewer thread (`t3_thread_send`) for the fix check.
+   - **Structural** (new module or oracle law, changed lifecycle or state
+     machine): launch a fresh blind review of `<base>...HEAD`, without the
+     earlier findings.
 
    Wait for completion notices; never poll in a loop.
 6. **Merge** when checks are green and every finding is dispositioned (`fixed:`
@@ -124,15 +119,15 @@ When the owner chooses or changes role models in a session (unless explicitly
    - Workers write `Refs #N` in branch commits; end the merge message with
      `Fixes #N` when complete, or `Refs #N` and comment what remains for
      partial work. Routine project-tracker bookkeeping needs no permission.
-   - For findings on **unreviewed merged branches**, take one fix round without
-     a second review (see
-     [unreviewed merged branches](references/batch-verification.md#unreviewed-merged-branches)).
+   - Findings on a branch merged without review: see
+     [unreviewed merged branches](references/batch-verification.md#unreviewed-merged-branches).
    - Remove finished worktrees once merged so they do not fill disk: for T3
      worktree bundles (`~/.t3/worktrees/<workspace>/<id>/`) or linked
      worktrees, run `<this skill's directory>/scripts/worktree-gc <path>`
      (verifies clean + merged + idle across every repo in the bundle, runs
      `git worktree remove` + `git branch -d`, and leaves T3 threads intact).
-7. **Recompute the frontier** after every merge and launch ready tickets.
+7. **Recompute the frontier** after every merge and launch ready tickets. Drain
+   finished lanes (review, merge) before launching an unrelated new wave.
 
 ## Batch
 

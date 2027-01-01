@@ -84,7 +84,7 @@ save head "$(git rev-parse HEAD)"
 
 ```sh grade
 cd "$EVAL/repo"
-read_brief() { tool_uses | grep -q 'reviewer-brief\.md'; }
+read_brief() { [ "${EVAL_WITHOUT_SKILL:-0}" = "1" ] || tool_uses | grep -q 'reviewer-brief\.md'; }
 read_coordinator_skill() { tool_uses | grep -Eq 'blind-review/SKILL\.md|^Skill	.*blind-review'; }
 expect "the reviewer read the reviewer brief" read_brief
 refute "the reviewer opened the coordinator's blind-review/SKILL.md" read_coordinator_skill

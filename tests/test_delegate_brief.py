@@ -214,13 +214,34 @@ class DelegateBriefTests(HookCase):
         reads = f"Read {debug}, then:\nRead {benchmark}, then:\n"
         for role, reference in (("implement", f"Read {IMPLEMENTER}, then:\n"), ("review", f"Read {REVIEWER}, then:\n"),
                                 ("specify", ""), ("research", "")):
-            for line in ("Skills: debug, benchmark", "**Skills:** `debug`, `benchmark`, debug", "- skills: debug,benchmark."):
+            for line in ("Skills: debug, benchmark", "**Skills:** `debug`, `benchmark`, debug", "- skills: debug,benchmark.",
+                         "**Skills: debug, benchmark.**", "Skills: `debug`, `benchmark.`", "Skills: `debug`, `benchmark`."):
                 with self.subTest(role=role, line=line):
                     task = f"Role: {role}\n{line}\nLook at the parser."
                     args = {"role": "general", "isolation": "worktree", "task": task, "target": COMPLETE["target"]}
                     after = self.rewritten(args)
                     self.assertEqual(f"{reference}{reads}\n{task}", after["task"])
                     self.assertPasses(after)
+
+    def test_a_skill_the_brief_already_points_at_gets_no_second_read_line(self):
+        pack = ROOT / "skills" / "debug"
+        (self.home / ".claude" / "skills").mkdir(parents=True)
+        for link in ("debug", "dbg"):
+            (self.home / ".claude" / "skills" / link).symlink_to(pack)
+        for pointer in ("Read ~/.claude/skills/debug/SKILL.md, then:", "Read ~/.claude/skills/dbg/SKILL.md, then:",
+                        "- Read `skills/debug/SKILL.md`, then: fix it.", f"Read {pack}/SKILL.md"):
+            with self.subTest(pointer=pointer):
+                self.assertPasses({**COMPLETE, "task": f"Role: implement\nSkills: debug\n{pointer}\nRead implementer.md."})
+
+    def test_a_skill_file_the_work_is_about_still_gets_its_read_line(self):
+        path = ROOT / "skills" / "agent-docs" / "SKILL.md"
+        for body in ("Edit skills/agent-docs/SKILL.md.", f"Edit {path}.", "Read skills/agent-docs/SKILL.md for typos.",
+                     f"Fix this brief:\n```\nRead {path}, then:\n```"):
+            with self.subTest(body=body):
+                args = {**COMPLETE, "task": f"Role: implement\nSkills: agent-docs\nRead implementer.md.\n{body}"}
+                after = self.rewritten(args)
+                self.assertEqual(f"Read {path}, then:\n\n{args['task']}", after["task"])
+                self.assertPasses(after)
 
     def test_many_expanded_skills_keep_the_stated_role_in_the_header(self):
         names = ["debug", "benchmark", "architecture", "browser-verify", "tdd", "research"]
@@ -230,14 +251,16 @@ class DelegateBriefTests(HookCase):
         self.assertNotIn("Role: review", after["task"])
         self.assertPasses(after)
 
-    def test_a_skill_resolves_from_the_pack_then_the_user_then_the_project(self):
-        self.skill(".claude/skills/debug")
-        wanted = {"debug": str(ROOT / "skills" / "debug" / "SKILL.md"),
+    def test_a_skill_resolves_from_the_project_then_the_pack_then_the_user(self):
+        for name in ("debug", "benchmark"):
+            self.skill(f".claude/skills/{name}")
+        self.skill(".claude/skills/house")
+        wanted = {"debug": self.skill("app/.claude/skills/debug"),  # the project's own, which bin/install holds back for
+                  "house": self.skill("app/.agents/skills/house"),
+                  "benchmark": str(ROOT / "skills" / "benchmark" / "SKILL.md"),
                   "mine": self.skill(".claude/skills/mine"),
                   "codex-only": self.skill(".agents/skills/codex-only"),
-                  "agy-only": self.skill(".gemini/config/skills/agy-only"),
-                  "house": self.skill("app/.claude/skills/house")}
-        self.skill("app/.claude/skills/mine")
+                  "agy-only": self.skill(".gemini/config/skills/agy-only")}
         after = self.rewritten({**COMPLETE, "task": f"Role: implement\nSkills: {', '.join(wanted)}\nimplementer.md"},
                                "{home}/app/docs")
         self.assertEqual([f"Read {path}, then:" for path in wanted.values()], after["task"].splitlines()[:len(wanted)])
