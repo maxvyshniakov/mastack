@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`ui-review` always takes the role's first choice.** The skill no longer passes
+  `--against <implementer>`, which dropped the default critic (`opus`) whenever
+  the same model had built the screens.
 - **Delegated agents get the skills and rules they need in the brief.** Agents
   read a skill reliably from an absolute path and rarely from its name.
   `hooks/delegate_brief.py` now turns a header line `Skills: debug, benchmark`
