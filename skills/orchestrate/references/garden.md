@@ -1,67 +1,58 @@
 # Garden
 
 A garden item is a defect or debt outside your task that you already saw while
-doing it: note weeds; do not weed. Every role captures them the same way, and
-whoever receives the report triages them.
+doing it: note weeds; do not weed. Every role captures; whoever receives the
+report triages. `garden` below is `<orchestrate skill dir>/scripts/garden`.
 
 ## Capture
 
-- **Seen, not sought.** Only files, output and screens the task opened. Never
-  fix it in this branch. What the task needs is not a garden item: do it.
-- **Check after the task, not during.** Mid-task, jot a line and carry on. Once
-  the work is committed (reviewer: after Part 1), confirm or kill each note with
-  light read-only probes: greps, reads, one focused test or command that leaves
-  the tree clean; never a full gate, a heavy suite without its slot, or a build.
-  Probes settle notes you already have; they never look for new ones.
-- **Stop at confirmed or killed.** When the next step is building something (a
-  repro, fixture or harness), write the item as `unverified` and say what is
-  missing: that is a ticket, not a probe. Leave killed notes out.
-- **Each item is a checkable fact.** No location, proof or cost: leave it out.
-  It is filed verbatim, so keep this line and its labels (`proof:`, `cost:`) as
-  they are; add `seam:` and `verify:` when known.
+- **Seen, not sought.** Only files, output and screens the task opened. What the
+  task needs is not a garden item: do it.
+- **Check after the task.** Jot a line and carry on. Once the work is committed
+  (reviewer: after Part 1), confirm or kill each note with a light read-only
+  probe; never a full gate, build or new harness. Leave killed notes out.
+- **One root, one item**, its sites listed or counted, in this line:
 
   ```text
-  W<n> [small|branch] [verified|unverified] <file:line> — <what is wrong> · proof: <command and result, count, or rule contradicted> · cost: <what it breaks or keeps costing>
+  W<n> [small|branch] [verified|unverified] [P1|P2] <file:line> — <root cause> · proof: <command and result, count, or rule contradicted> · cost: <what it breaks or keeps costing>
   ```
 
-- **One root, one item.** Siblings of one cause are one item with its locations
-  or a count. A messy area with many roots is one `branch` item naming the area,
-  with the symptoms listed under it.
-- **No quota either way.** `none` is a full answer; ten real items are ten
-  items, worst cost first. Style, naming, "more tests", "could be cleaner" and
-  what lint already reports are not items.
+- **Floor.** `P1` (wrong behavior, lost work) qualifies verified or not; `P2`
+  (smaller defect, recurring cost) only verified. The rest is
+  `rejected: below garden floor`. No quota either way: `none` is a full answer.
 
 ## Triage
 
-Give every item one outcome before the final report, and end that report with
+Give every item one outcome and end the report with
 `Garden: N fixed / N ticket / N rejected`:
 
-- `fixed:<sha>`: small and same root as the work in hand.
-- `ticket:<link>`: search open issues first. A match gets a "seen again" comment
-  with the new proof; otherwise file it in the project's own tracker
-  (`docs/agents/issue-tracker.md`) without asking, with the `garden` label
-  (create if missing), the item verbatim and the SHA it was seen at.
-- `rejected:<reason>`: no proof, already decided, or not worth a ticket.
+- `fixed:<sha>`: only a `[small]` item with the exact root cause of in-scope task
+  code or an accepted `F*` finding. Sharing a file is not sharing a root, and a
+  `W*` never opens a fix round.
+- `ticket:<link>`: `garden add`, or `garden seen` when it names an open match.
+  One issue per root, closed by `Fixes #N`; no rolling list or checkboxes. A
+  tracker outside GitHub gets the same line, SHA and `garden` label by hand.
+- `rejected:<reason>`: below the floor, no proof, or already decided.
 
-Never file an exploitable vulnerability (injection, auth or hook bypass, secret
-leak, path traversal) as a public `garden` issue: tell the owner privately or
-draft a private advisory, and keep its details out of anything public.
-
-Some work must not write to the tracker; say `N untriaged` in the line above and
-list the items there:
-
-- `to-spec` and `architecture` show items beside the breakdown or the options
-  and triage them at approval, not before.
-- A report-only request ("just review it") changes no tracker.
-- No `docs/agents/issue-tracker.md`: nowhere to file, so the report carries them.
+Exploitable vulnerabilities go to the owner privately, never into an issue.
+Report-only requests, a project without `docs/agents/issue-tracker.md`, and
+`to-spec` or `architecture` before approval write no tracker: list the items and
+add `N untriaged`.
 
 ## Keep the garden small
 
-- **Pull by locality.** When `orchestrate` computes a frontier, `to-spec`
-  slices or `iterate` sets up, surface open `garden` issues on the paths in
-  scope; small ones join the ticket that touches that code.
-- **Promote by recurrence.** A second sighting moves the issue into the next wave.
-- **Expire by evidence.** A periodic `retro` closes `garden` issues whose proof
-  no longer holds at HEAD, and single-sighting ones with no proof that can be
-  rerun whose paths were worked since without a re-sighting. A proof that still
-  shows the defect keeps its issue open.
+- **Promote a class** (`>= 2` sites, or seen again) to the first layer that holds
+  it: API, closed type or `owned-pkg` primitive → deterministic lint or hygiene
+  check → review standard. Fix all sibling sites in that lane when they fit one;
+  else use the check's rollout grace or a ticket-linked, shrink-only allowlist.
+  New `lint-baseline.json` entries need the owner's approval.
+- **Expiry and classification** belong to [retro](../../retro/SKILL.md#classify-each-finding).
+- **Pull by locality** at step 1: `garden list --paths <scope globs>`. Small items
+  join the ticket that touches that code; no extra lane or gate.
+- **One parallel lane**, launched only at wave start, within the gate the wave
+  already needs (never `verify:browser` for a `verify`-only wave).
+- **No hold, drop on red.** Features never wait for that lane; revert its merge
+  when the batch gate's bisect blames it.
+- **No chains.** A `W*` found inside a garden lane waits for a future session.
+  Once the feature frontier is empty, run one standalone garden batch, only for
+  an open `P1` or `>= 3` clustered verified `P2`, then `Finish`.

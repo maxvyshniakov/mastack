@@ -20,8 +20,10 @@ manual worktree path (when `docs/agents/publishing.md` names none):
 ## Plan
 
 1. Read the spec and tickets with blockers. The **frontier** is open tickets
-   with closed blockers, plus open `garden` issues on the paths in scope
-   ([garden](references/garden.md#keep-the-garden-small)). Keep an
+   with closed blockers. `garden` issues never join it or hold back `Finish`:
+   pull those on the paths in scope with
+   `<this skill's directory>/scripts/garden list --paths <globs>` and schedule
+   them per [garden](references/garden.md#keep-the-garden-small). Keep an
    [accepted-requirement record](references/batch-verification.md#accepted-scope).
 2. Create an integration branch in its own worktree. Only you write to it, and
    only you move the main branches (via the promote tool if one exists).

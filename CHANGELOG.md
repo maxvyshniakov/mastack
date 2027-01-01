@@ -9,6 +9,13 @@
   sighting; `list --paths` returns the items on given paths, worst first;
   `migrate` labels old issues titled `(Garden)`. `orchestrate` carries it as
   `scripts/garden`.
+- **The `Garden` contract has a floor and stopping rules.** Only `P1` and
+  verified `P2` items qualify, and the item line carries the severity. An item is
+  fixed in place only when it shares the root cause of the work in hand, and it
+  never opens a fix round. Recurring classes move to an API, a check or a review
+  standard, in that order. `garden` issues left `orchestrate`'s frontier: small
+  ones join tickets by path, one parallel lane may start with a wave, features
+  never wait for it, and what it finds waits for a later session.
 - **`ui-review` always takes the role's first choice.** The skill no longer passes
   `--against <implementer>`, which dropped the default critic (`opus`) whenever
   the same model had built the screens.
