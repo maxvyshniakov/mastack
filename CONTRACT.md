@@ -11,7 +11,7 @@ longer docs it summarises instead of copying them.
 | `docs/agents/publishing.md` | `push`, `release`, `finish`, `cleanup`, `orchestrate`, `babysit-pr`, `iterate` |
 | `docs/agents/checks.md` | `commit`, `tdd`, `benchmark`, `blind-review`, `browser-verify`, `audit`, `retro`, `deps-update`, `iterate` |
 | `docs/agents/domain.md` | `grill-me`, `to-spec`, `architecture`, `research`, `debug`, `orchestrate`, `blind-review`, `ui-review`, `iterate` |
-| `docs/agents/issue-tracker.md` | `status`, `roadmap`, `to-spec`, `blind-review`, `orchestrate` |
+| `docs/agents/issue-tracker.md` | `status`, `roadmap`, `to-spec`, `blind-review`, `orchestrate`, `iterate`, `debug`, `retro` |
 | `docs/agents/orchestration.md` | `orchestrate` |
 | `docs/agents/ui-review.md` (projects with a UI) | `ui-review`, `orchestrate` implementers, `retro`, `iterate` |
 
@@ -143,7 +143,8 @@ link `docs/agents/publishing.md` for prerelease or version-bump delivery rules.
 - Tracker and project, e.g. GitHub Issues in this repository, or a local
   `.scratch/` directory.
 - Commands to list, read, create, comment, close, link dependencies.
-- Labels or states that mean "waiting on the owner", "blocked", "in progress".
+- Labels or states that mean "waiting on the owner", "blocked", "in progress",
+  and `garden` for out-of-task defects agents file without asking.
 - Reconciliation: what to record when work linked to an issue is committed or
   shipped, and the rule to close only completed scope.
 - Language for issue text.

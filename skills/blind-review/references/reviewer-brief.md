@@ -10,8 +10,8 @@ changed file and immediate caller first-hand. Read the coordinator-supplied
 diff file (or `git diff --stat` + whole-file reads) and batch parallel
 whole-file reads rather than sequential narrow slices. Skip `update_steps`,
 coordinator `SKILL.md` files, and manual re-audits of mechanical gates already
-run by the project gate. Cap live shell probes at `<= 2` batched scripts
-strictly for `P0`/`P1` browser/codec/binary assumptions (use
+run by the project gate. In Part 1, cap live shell probes at `<= 2` batched
+scripts strictly for `P0`/`P1` browser/codec/binary assumptions (use
 `<main-repo>/node_modules` when worktrees omit `node_modules`).
 
 ## Part 1: each finding
@@ -22,7 +22,7 @@ missing requirement; `P2`: minor defect, edge-case gap, or maintainability
 issue; `P3`: non-blocking note), file and line, what is wrong, a concrete
 scenario (inputs → wrong result), and how it was verified. Pre-existing defects
 in untouched base code are not `F*` unless the diff copies or newly reaches
-them — route them to Part 2 `W*` (or a one-line "Pre-existing" note).
+them — route them to Part 2 `W*`.
 
 For each finding, include:
 
@@ -68,20 +68,17 @@ order).
 
 ## Part 2: wider than the diff
 
-At most five items, ids `W1`…; "nothing" is a full answer. From what you
-already read plus at most one repository-wide grep per item. Mark each item
-unverified unless verified, and split into two buckets:
+From what you already read, in two buckets:
 
-- **Follow-ups** (`small` or `branch`): 0–3 high-leverage systemic leads to fix
-  or queue without asking the owner (`none` is a complete answer — never invent
-  filler): repeating bug class, untidied sibling symmetry, wrong-layer patch,
-  or silent contract change. State location, concrete proof, owning seam, and
-  how to verify.
+- **Garden** (`W1`…): capture per
+  [garden](../../orchestrate/references/garden.md#capture). Beyond plain
+  pre-existing defects, a repeating bug class, untidied sibling symmetry, a
+  wrong-layer patch, or a silent contract change counts.
 - **Owner decisions** (omit if empty): ONLY choices meeting
   [Owner's decisions](../SKILL.md#owners-decisions) (irreversible, auth-gated,
   or expensive product/contract trade-offs not answered by docs or ticket —
-  never engineering defaults or obvious follow-ups). Write each as one sentence
-  of context, 2–3 options with trade-offs, and a recommended option.
+  never engineering defaults or defects to fix). Write each as one sentence of
+  context, 2–3 options with trade-offs, and a recommended option.
 
 ## Part 3: triage
 

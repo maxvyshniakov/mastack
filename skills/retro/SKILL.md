@@ -85,14 +85,19 @@ When run periodically (or across sessions), audit the feedback loop itself:
 1. **Landed vs recurring `audit` issues:** list closed and open `audit`-labeled
    issues; check whether landed fixes stopped recurrence, and escalate repeats
    to a stronger mechanical guard.
-2. **Escaped incidents:** inspect CI, gate, or production failures that reviews
+2. **`garden` issues** ([garden](../orchestrate/references/garden.md#keep-the-garden-small)):
+   rerun each proof at HEAD and close what no longer holds, close
+   single-sighting items whose paths were worked since without a re-sighting
+   (say which in the closing comment), and promote items seen `>= 2` times to
+   the next wave.
+3. **Escaped incidents:** inspect CI, gate, or production failures that reviews
    and tests missed; trace which producer or rule had the blind spot.
-3. **Rule pruning (mandatory on periodic retros):** review existing agent
+4. **Rule pruning (mandatory on periodic retros):** review existing agent
    rules, hooks, lint warnings, skill clauses, and check steps. Identify any
    that are stale, redundant with current tooling/models, noisy (high false
    positives), or repeatedly cost tokens/turns without catching defects — and
    **propose deleting them**. Rules only stay if they still earn their keep.
-4. **Dead-weight test pruning:** audit tests for high-churn, zero-catch suites
+5. **Dead-weight test pruning:** audit tests for high-churn, zero-catch suites
    (replay historical fixes to see what actually bit), tombstones of removed
    features, framework passthroughs, DOM-emulator style asserts, and
    type-checker duplicates — delete tests that add gate cost without catching

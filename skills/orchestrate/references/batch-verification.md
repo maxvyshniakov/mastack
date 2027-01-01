@@ -61,8 +61,8 @@ Route non-code report items before the final report:
 - `Least sure`: to the reviewer, else check yourself.
 - `Decisions` (`[owner-visible]`): surface every changed user-facing default in
   the final report.
-- `Follow-ups`: fold small same-root items into the fix round; deduplicate
-  larger items against open issues and file; drop noise.
+- `Garden`: triage every item per [garden](garden.md#triage);
+  fold `fixed` ones into the fix round.
 - `Upstream`: route owned-dependency defects to the owning repo and pause
   blocked branches until fixed; draft third-party reports or PRs for the owner.
 - Review `missed_by` / `fix_layer`: apply

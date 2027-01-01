@@ -7,10 +7,16 @@
   local role pin or the next table choice win regardless of vendor family
   (`review --against opus` → `fable`, while `--pair` keeps its cross-family
   partner preference).
-- **Optional `Nearby / Follow-ups` tail for wide-reading skills.** Added a
-  grouped, no-filler adjacent-debt tail (no arbitrary numeric cap) to
-  `skills/to-spec/SKILL.md`, `skills/architecture/SKILL.md`, and
-  `skills/research/SKILL.md`.
+- **One `Garden` contract for every role.**
+  `skills/orchestrate/references/garden.md` now says how defects outside
+  the task are captured (seen, not sought; checked after the task; location,
+  proof, and cost; no quota) and triaged (`fixed` / `ticket` under the `garden`
+  label / `rejected`). `blind-review`, `orchestrate`, `ui-review`, `debug`,
+  `iterate`, `to-spec`, `architecture`, and `research` link to it, and the caps
+  of three and five items are gone. The report field `Follow-ups` is now
+  `Garden`. `orchestrate` and `to-spec` pull open `garden` issues on the paths
+  in scope; a periodic `retro` promotes repeats and closes stale ones. Add
+  `garden` to the labels in your project's `docs/agents/issue-tracker.md`.
 - **`bin/worktree-gc --landed` takes the owner's word for a squash.** A
   bundle whose several commits landed as one squash stayed `unknown` for
   ever, since Git cannot prove it. With `--landed` and explicit paths the two

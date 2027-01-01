@@ -31,7 +31,7 @@ comments first.
 - Unsettled product question: implement the ticket's default (or today's
   behavior for anything owner-visible) and report it under `Questions`.
 - Unasked refactor (`tdd`, "Where the code goes"): do the small one inside your
-  scope; put a larger one under `Questions` or `Follow-ups`.
+  scope; put a larger one under `Questions` or `Garden`.
 - Keep the diff to your tickets; other workers edit nearby files on parallel
   branches.
 - Never relax a gate, budget, or allowlist or soft-fail a check to get green
@@ -97,6 +97,6 @@ Return a concise hand-back summary to the orchestrator containing:
     user-facing, and record the reason in the commit body)
   - `Questions:` numbered unresolved product/contract choices with the
     implemented default
-  - `Follow-ups:` brief out-of-scope leads spotted while working (never fix in
-    this branch)
+  - `Garden:` defects and debt outside your tickets that you saw while
+    working, captured per [garden](garden.md#capture)
   - `Upstream:` owned-package defects or third-party `UPSTREAM(...)` workarounds

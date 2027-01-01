@@ -63,10 +63,12 @@ unreviewed lines):
    or
    `<this skill's directory>/scripts/role review --against <implementer>`. Fix valid findings (one
    round, root cause) and disposition each finding (`fixed:` or `rejected:`).
+   Triage the reviewer's `Garden` items and your own notes from the slice per
+   [garden](../orchestrate/references/garden.md#triage).
    Then run the review stamp command, when `docs/agents/publishing.md` names one.
 2. **UI check.** If the checkpoint changed anything a person sees, run
    [ui-review](../ui-review/SKILL.md) on the assembled tip before the gate and
-   disposition every finding and follow-up (`fixed:`/`ticket:`/`rejected:`).
+   disposition every finding and `Garden` item (`fixed:`/`ticket:`/`rejected:`).
 3. **Verify.** Gate once on the final post-fix tip through the project's
    configured slot wrapper (`docs/agents/checks.md`) — or let the promote
    pre-push hook run it when `docs/agents/publishing.md` says not to run the
@@ -79,5 +81,7 @@ unreviewed lines):
 
 At session end, cut a final checkpoint for any remaining non-exempt changes (or
 commit clean WIP if the user wants to pause with [handoff](../handoff/SKILL.md)),
-confirm no local source-link overrides remain dirty, and summarize promoted SHAs,
-owned-package tickets/bumps, and open follow-ups.
+triage `Garden` items not yet given an outcome
+([garden](../orchestrate/references/garden.md)), confirm no local
+source-link overrides remain dirty, and summarize promoted SHAs, owned-package
+tickets/bumps, and the `Garden` counts with ticket links.

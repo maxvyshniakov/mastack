@@ -101,9 +101,9 @@ passes, reject with that test. A confirmed finding with `missed_by: oracle`
 owes its law per [oracles](../tdd/references/oracles.md). At triage, not
 Finish, apply [retro's escalation threshold](../retro/SKILL.md#classify-each-finding)
 to each confirmed `fix_layer: owned-pkg` finding: file or link one issue in the
-owning repo (`ticket: <link>`). Leads are not findings: route `Follow-ups` per
-[orchestrate Finish](../orchestrate/SKILL.md#finish) and filter unresolved
-choices through [Owner's decisions](#owners-decisions).
+owning repo (`ticket: <link>`). Leads are not findings: triage `Garden` items per
+[garden](../orchestrate/references/garden.md#triage) and filter
+unresolved choices through [Owner's decisions](#owners-decisions).
 
 ## Owner's decisions
 

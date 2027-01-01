@@ -29,12 +29,13 @@ when an incident proves it wrong. Take what fits, adapt the rest.
   "what is Red-Green-Refactor" filler: `tdd` goes straight to public seams,
   independent expected values, the cheapest layer (`model` / `render` /
   `browser` / `process`), zero sleeps, and non-tautological assertions.
-- **Warm-context follow-ups (high leverage, low extra output).** Standard
+- **Warm-context garden (high leverage, low extra output).** Standard
   agent loops wear blinders: implementers build strictly to spec, reviewers check
-  strictly against spec. Here, both implementers (`Follow-ups`, `Least sure`)
-  and reviewers (`Part 2: Follow-ups` — repeating defect classes, symmetry gaps,
-  wrong-layer patches) surface systemic problems while their context is already
-  warm, with concrete proof, owning seam, and verification steps.
+  strictly against spec. Here every role notes the defects it saw outside its
+  task while its context is already warm, and checks them once the task is done:
+  location, proof, and cost, or it is left out. Each one is then fixed, filed
+  under the `garden` label, or rejected, and stale ones expire
+  ([one contract](skills/orchestrate/references/garden.md) for all skills).
 - **Blind independent review with falsifiers and no patch code.** A dedicated
   judgment model reviews blind (`models.toml` + `bin/role` routing). Every
   finding carries a concrete **falsifier** (run first as a failing test; if it
@@ -94,7 +95,7 @@ flowchart TD
   end
 
   subgraph build ["Build & Blind Review"]
-    orch["iterate (default) / orchestrate (2+ parallel workers)"] --> loop["tdd / debug + Follow-ups"]
+    orch["iterate (default) / orchestrate (2+ parallel workers)"] --> loop["tdd / debug + Garden"]
     loop --> lane_commit["commit on lane branch"]
     lane_commit --> review["blind-review"]
     review -.->|"1 fix round"| loop

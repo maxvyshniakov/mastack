@@ -22,7 +22,8 @@ manual worktree path (when `docs/agents/publishing.md` names none):
 ## Plan
 
 1. Read the spec and tickets with blockers. The **frontier** is open tickets
-   with closed blockers. Keep an
+   with closed blockers, plus open `garden` issues on the paths in scope
+   ([garden](references/garden.md#keep-the-garden-small)). Keep an
    [accepted-requirement record](references/batch-verification.md#accepted-scope).
 2. Create an integration branch in its own worktree. Only you write to it, and
    only you move the main branches (via the promote tool if one exists).
@@ -114,7 +115,7 @@ When the owner chooses or changes role models in a session (unless explicitly
 **UI first.** If the batch diff changes anything a person sees (screens, styles,
 UI packages), run [ui-review](../ui-review/SKILL.md) on the assembled tip before
 the gate and again on screens changed after it. Promote only an `approved` tip
-with every finding and follow-up dispositioned (`fixed:`/`ticket:`/`rejected:`).
+with every finding and `Garden` item dispositioned (`fixed:`/`ticket:`/`rejected:`).
 
 8. **Gate once per batch** on the batch tip (not per ticket). Triage a red gate
    per [push](../push/SKILL.md#red-check) before any rerun; bisect a suite the
@@ -144,7 +145,7 @@ Enter `Finish` only when the ready frontier is empty, remaining tickets are
 owner-blocked, or the user stops — not after one 3–5 ticket batch. Reconcile
 tickets and accepted requirements with commits and checks,
 [read back tracker changes](references/batch-verification.md#tracker-readback),
-route non-code report items (`Least sure`, `Decisions`, `Follow-ups`,
+route non-code report items (`Least sure`, `Decisions`, `Garden`,
 `Upstream`, `missed_by`/`fix_layer`) per
 [finish routing](references/batch-verification.md#finish-routing), and clean up
 branches and worktrees (`<this skill's directory>/scripts/worktree-gc --prune`

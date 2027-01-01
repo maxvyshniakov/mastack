@@ -20,10 +20,6 @@ Read the glossary and ADRs (`docs/agents/domain.md`) and use their words.
   beats prose (a reducer, a type).
 - **Seams**: where tests observe behavior — as few and high as possible, existing ones first.
 - **Out of scope**, explicitly.
-- **Nearby / Follow-ups** (optional; `"none"` is valid): group related items by
-  root cause and list only concrete, verified adjacent debt/leads worth filing
-  or deciding on (one line each, no filler), to be filed or dropped at approval
-  — never conflated with rejected Out-of-scope items.
 
 ## Tickets
 
@@ -34,11 +30,14 @@ requirement needs a fix or primitive in an owned dependency, file and block on
 that package's ticket first instead of scoping a consumer workaround.
 Prefactoring first; set blockers so unblocked tickets can start now. Wide
 mechanical changes (codebase renames) are the exception: expand (new beside
-old), migrate in batches, contract (delete old) once unused.
+old), migrate in batches, contract (delete old) once unused. Small open
+`garden` issues on the paths in scope join the ticket that touches that code.
 
 Confirm the breakdown (title, blocked by, deliverable) with the user before
 publishing via `docs/agents/issue-tracker.md`, blockers first, with native
-blocking links.
+blocking links. Put `Garden` items you noticed while writing the spec beside that
+breakdown, never in the spec body
+([garden](../orchestrate/references/garden.md)).
 
 ## Each ticket is a contract
 

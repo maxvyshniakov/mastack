@@ -48,5 +48,7 @@ temporary script, log, and capture under absolute paths inside the report folder
    means `changes_requested`; reading the code or a test is not seeing it.
 2. Numbered findings (`F1`…): severity, screen and state, element, problem, fix goal.
 3. **Evidence gaps**, each with what would make the state reachable.
-4. **Follow-ups** (`W1`…): root causes in the design system or adjacent screens.
+4. **Garden** (`W1`…): root causes in the design system or adjacent screens,
+   captured per [garden](../../orchestrate/references/garden.md#capture)
+   (screen and state stand in for `file:line`).
 5. **Questions for the owner**.

@@ -16,6 +16,24 @@ MAX_SKILL_PROSE_LINE = 140
 REPO_ISSUE_RE = re.compile(r"(?<!UPSTREAM\()(?<![\w/])(?!owner/|acme/)(?:[A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+#\d+\b")
 GITHUB_ISSUE_URL_RE = re.compile(r"https?://github\.com/(?!owner/|acme/)[^/\s]+/[^/\s]+/issues/\d+")
 MD_LINK_RE = re.compile(r"\]\(([^)#]+)(?:#[^)]+)?\)")
+GARDEN_RE = re.compile(r"\bGarden\b|\bFollow-ups?\b")  # the field, and its name before the rename
+NUMERIC_CAP_RE = re.compile(
+    r"\b\d+\s*[–-]\s*\d+\b(?! ticket)|(?:<=|≤)\s*`?\d"
+    r"|\b(?:at most|up to|no more than|max(?:imum)?(?: of)?)\s+`?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b",
+    re.IGNORECASE,
+)
+
+
+def garden_caps(text: str) -> list[str]:
+    """Numeric caps in a paragraph or list item that names Garden, or in the paragraph that introduces its list."""
+    caps, intro = [], ""
+    for block in re.split(r"\n\s*\n|\n(?=\s*(?:[-*]|\d+\.)\s|#)", text):
+        listed = re.match(r"\s*(?:[-*]|\d+\.)\s", block)
+        if not listed:
+            intro = block
+        if GARDEN_RE.search(block):
+            caps += [m.group(0) for part in {block, intro} for m in NUMERIC_CAP_RE.finditer(part)]
+    return caps
 
 
 class SkillLintTests(unittest.TestCase):
@@ -221,6 +239,27 @@ class SkillLintTests(unittest.TestCase):
             r"\{description,\s*findings:\s*\{file:\s*\{rule:\s*\{count,\s*reason\}\}\}\}",
         )
         self.assertNotIn("`category`, `component`, `remove`", retro_text)
+
+    def test_garden_share_one_contract_without_a_numeric_cap(self):
+        contract = (SKILLS_DIR / "orchestrate" / "references" / "garden.md").resolve()
+        for path in sorted(SKILLS_DIR.rglob("*.md")):
+            text = path.read_text()
+            if not GARDEN_RE.search(text):
+                continue
+            with self.subTest(str(path.relative_to(ROOT))):
+                if path.resolve() != contract:
+                    targets = {(path.parent / target).resolve() for target in MD_LINK_RE.findall(text)}
+                    self.assertIn(contract, targets, "names Garden without a link to garden.md")
+                self.assertEqual(garden_caps(text), [], "numeric cap beside Garden")
+
+    def test_garden_cap_check_bites(self):
+        for capped in (
+            "- **Garden**: 0–3 leads",
+            "- `Follow-ups:` up to 3 leads",
+            "At most five items, ids `W1`.\n\n- **Garden**: leads",
+        ):
+            self.assertTrue(garden_caps(capped), capped)
+        self.assertEqual(garden_caps("- `Least sure:` up to 3 calls\n- `Garden:` what you saw"), [])
 
 
 if __name__ == "__main__":
