@@ -28,10 +28,10 @@ Nothing a person sees changed: skip, and say so in the report.
 
 ## Brief
 
-Run `<this skill's directory>/scripts/role ui-review --against <implementer>` for the
-model (another one than built the screens, when available) and launch per
-[orchestrate Launch](../orchestrate/SKILL.md#launch). Start a fresh critic for new
-scope and give it:
+Run `<this skill's directory>/scripts/role ui-review` for the model and launch per
+[orchestrate Launch](../orchestrate/SKILL.md#launch). Take its first choice even
+when the same model built the screens: never pass `--against` here, it drops the
+owner's default. Start a fresh critic for new scope and give it:
 
 1. [references/critic-brief.md](references/critic-brief.md) and the project's
    `docs/agents/ui-review.md` (the owner's decisions). If that file is missing, say
