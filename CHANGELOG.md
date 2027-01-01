@@ -21,12 +21,16 @@
   `Pass: spec` and `Pass: standards` by default, in two separate reviewers;
   Standards was opt-in and ordinary changes got spec only. Exempt diffs still get
   no review, a change without a spec still gets Standards alone, and risky
-  surfaces get both passes from two models each.
+  surfaces get both passes from two models each; HTML/SVG sinks and server-side
+  URL fetches (SSRF) now count as risky.
 - **Implementers and reviewers share one Standards list.** The
   `<!-- standards -->` block in `reviewer-brief.md` is rewritten as concrete
   failures (leftover code, needless guards, checks that cannot fail, tombstones)
-  and copied byte for byte into `implementer.md`, so a diff is cleared of them
-  before hand-back; `test_skill_lint.py` fails when the copies drift. `tdd` adds
+  plus the correctness rules reviews hit most (one rule on every input path and
+  sibling, controlled state and event ordering, parsed boundaries and monotonic
+  clocks, released resources and safe writes, root-scoped and direction-aware UI,
+  claims that match the diff), and copied byte for byte into `implementer.md`,
+  so a diff is cleared of them before hand-back; `test_skill_lint.py` fails when the copies drift. `tdd` adds
   "one rule, one test", and the `implementer-standards` scenario grades a removal
   that leaves no tombstone test and no lint suppression.
 - **Orchestrated fix rounds are checked once, by the right reviewer.** The same

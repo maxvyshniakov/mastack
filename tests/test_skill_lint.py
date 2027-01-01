@@ -45,7 +45,11 @@ def garden_caps(text: str) -> list[str]:
 
 
 STANDARDS_RE = re.compile(r"^<!-- standards:begin -->\n.*?^<!-- standards:end -->$", re.DOTALL | re.MULTILINE)
-STANDARDS_ANCHORS = ("tombstones", "try/catch", "zero times", "UPSTREAM(...)")
+STANDARDS_ANCHORS = (
+    "tombstones", "try/catch", "zero times", "UPSTREAM(...)",
+    "sibling", "host refusal", "writing back", "try/finally", "atomic rename", "[dir]",
+    "every path", "monotonic", "Fixes #N",
+)
 
 
 def standards_problems(reviewer: str, implementer: str) -> list[str]:

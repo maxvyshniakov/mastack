@@ -29,32 +29,39 @@ when present) override these baselines. A silent skip (a test that skips itself
 when a tool or service is missing while the full gate stays green) is a `P2`:
 
 <!-- standards:begin -->
-- **Code the diff adds:** a second copy of logic, a helper or a test fixture
-  the repo, platform or an installed package already has (cite it); a guard,
-  fallback or `try/catch` for a state the types, callee or caller already
-  exclude (except at a trust boundary: input, network, disk, another process);
-  a failure turned into a normal-looking value or only logged; a pass-through
-  function, one-use helper or re-export hop; an option, prop, flag or export
-  nobody varies or calls.
-- **Code the diff leaves behind:** the old path, alias or branch kept beside
-  the new one with no caller; code only its own tests use; a listener, timer,
-  observer, child process or lock not released on close, re-entry and
-  interruption.
-- **Comments and suppressions:** comments that narrate the edit or contradict
-  the code; bare `IMPORTANT` / `do not remove` with no external reason or
-  guard (`UPSTREAM(...)` marks and public API doc contracts excepted); a new
-  lint or type suppression or `!important` (look up what the rule catches).
-- **Tests and checks that cannot fail:** name the product change that turns
-  each new or edited one red. Fails: asserts in a loop or `if` that can run
-  zero times; a loop over states (theme, direction, engine) that never asserts
-  each took effect; a parser or lookup whose miss reads as a pass; a self-skip
-  when a tool or service is missing; constant asserts or expected values
-  recomputed from the code; a check the gate never runs.
-- **Tests that check the wrong thing:** the library or type checker instead of
-  our code; a mock or fixture in a state production cannot produce;
-  class-name, CSS-text or one component's source-text asserts; tombstones of
-  removed features; one rule tested twice; fixed sleeps or wall-clock asserts
-  outside perf suites.
+- **No slop:** copied logic, helper or test fixture (cite the original); guard,
+  fallback or `try/catch` for an impossible state (trust boundaries excepted:
+  input, network, disk, processes); failure made a normal value or only logged;
+  pass-through function, one-use helper, re-export hop; unused option, prop,
+  flag, export; old path/alias/branch beside the new; code only its tests use;
+  narrating comments; bare `IMPORTANT` / `do not remove` (not `UPSTREAM(...)` or
+  public API contracts); new lint/type suppression or `!important`.
+- **One rule, every path:** pointer, touch, keyboard, typing, drop, menu, code
+  and SSR share one predicate for disabled, limits, order, focus; public props
+  work in every variant or leave the type; a fix covers all siblings sharing a
+  prop, command or visual rule.
+- **State:** controlled props and dismissals survive host refusal, thrown
+  callbacks, same-tick updates, late replies; apply storage/watch events without
+  writing back.
+- **Boundaries:** parse and clamp external input (`""`, `NaN`, `Infinity`);
+  `Map`/`Object.hasOwn` for dynamic keys; monotonic clocks for durations,
+  deadlines; keep or migrate persisted/wire formats.
+- **Resources:** release listeners, observers, timers, frames, aborts, child
+  processes, locks, ref cleanups (`try/finally`) on close, unmount, re-entry,
+  owner swap; fail closed on unknown liveness or corrupt state; write shared
+  files by lock + atomic rename; no import side effects or top-level `await`.
+- **UI:** scope DOM queries, portals (`container`), shortcuts and CSS vars
+  (`inherits: false`) to the owning root; logical axes from the nearest `[dir]`
+  for layout, scroll, edges; keep IME, non-Latin shortcuts, Unicode boundaries,
+  local dates.
+- **Claims:** docs, comments, changelog and `Fixes #N` match the diff.
+- **Tests can fail:** name the product change that turns each new or edited one
+  red. Not: loop or `if` asserts that run zero times; state loops without a
+  state assert; parser/lookup misses that pass; self-skip on a missing
+  tool/service; constant or recomputed expectations; ungated checks.
+- **Tests hit our code:** not the library/type checker, impossible
+  fixtures/mocks, class-name/CSS-text/source-text asserts, tombstones, one rule
+  tested twice, sleeps or wall-clock asserts outside perf suites.
 <!-- standards:end -->
 
 ## Part 1: each finding

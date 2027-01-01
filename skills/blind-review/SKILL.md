@@ -38,7 +38,8 @@ description: Use whenever asked to review a branch, diff or change or to check i
    - **Both passes (default):** every other diff, one reviewer for `Pass: spec`
      and a separate one for `Pass: standards`, in parallel.
    - **Both passes, two models each:** risky surfaces (migrations, auth, money,
-     deletion, process signals, releasing shared holds).
+     deletion, process signals, releasing shared holds, HTML/SVG sinks,
+     server-side URL fetches (SSRF)).
 6. **Unit.** One contract per review: one subsystem, <= ~20 files or 1,500
    changed lines. Split larger diffs by subsystem into parallel reviews (each
    gets full file list and shared seams). Batch small unreviewed changes of one
