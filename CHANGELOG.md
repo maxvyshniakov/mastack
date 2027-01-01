@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Delegated agents get direct paths to the skills they need.** Agents load a
+  skill reliably from a path and rarely from its name alone.
+  `reviewer-brief.md` now sends reviewers to the Standards step of
+  `blind-review` unless the brief says spec only, `implementer.md` links
+  `debug` and `tdd` and asks for a `Red:` line in the report, and the
+  `orchestrate` launch template has an optional `Skills:` line.
 - **`bin/role --against` excludes only the author model.** Dropped the
   cross-family retry from `model_roles.resolve()` so `--against <model>` lets a
   local role pin or the next table choice win regardless of vendor family

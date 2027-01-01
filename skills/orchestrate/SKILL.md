@@ -63,7 +63,8 @@ When the owner chooses or changes role models in a session (unless explicitly
 
 4. **Launch implementers.** Point at the spec and tickets; do not paste them.
    Give each worker its base branch, expected file scope, nearby parallel
-   scopes, focused check commands, and any project brief additions:
+   scopes, focused check commands, and any project brief additions (omit `Skills:`
+   when empty):
 
    ```text
    Role: implement
@@ -71,6 +72,7 @@ When the owner chooses or changes role models in a session (unless explicitly
    Base: <integration branch>. Scope: <paths/globs>.
    Nearby work: <worker: paths>, ...
    Focused checks: <scripts and filters for what this changes>
+   Skills: <absolute SKILL.md paths, only for specialist work: browser-verify, security-audit, benchmark, architecture>
    Hand back: commit, green focused checks, return concise report and stop.
    Read <this skill's directory>/references/implementer.md, then:
    <project brief additions>.

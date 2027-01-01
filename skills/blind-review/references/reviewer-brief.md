@@ -8,9 +8,11 @@ Finish Part 1 before starting Part 2 (mixing them dilutes the defect hunt).
 Use `0` subagents (`depth <= 1`): never spawn child subagents; verify every
 changed file and immediate caller first-hand. Read the coordinator-supplied
 diff file (or `git diff --stat` + whole-file reads) and batch parallel
-whole-file reads rather than sequential narrow slices. Skip `update_steps`,
-coordinator `SKILL.md` files, and manual re-audits of mechanical gates already
-run by the project gate. In Part 1, cap live shell probes at `<= 2` batched
+whole-file reads rather than sequential narrow slices. Unless the brief says
+spec only, read `Set up` step 3 (Standards) in [blind-review](../SKILL.md) and
+apply it; skip the rest of that file. Skip `update_steps`, other coordinator
+`SKILL.md` files, and manual re-audits of mechanical gates already run by the
+project gate. In Part 1, cap live shell probes at `<= 2` batched
 scripts strictly for `P0`/`P1` browser/codec/binary assumptions (use
 `<main-repo>/node_modules` when worktrees omit `node_modules`).
 

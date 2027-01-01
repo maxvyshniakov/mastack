@@ -15,7 +15,9 @@ comments first.
 
 ## Build
 
-- Use `tdd`. Interfaces and test design are yours.
+- Bug, regression or flaky test: read [debug](../../debug/SKILL.md) before the
+  first edit. Adding or changing tests: read [tdd](../../tdd/SKILL.md) first.
+  Interfaces and test design are yours.
 - Never move an assertion out of a gated test into a check the gate does not
   run: confirm the target check is wired into the gate first.
 - When touching UI, read `docs/agents/ui-review.md` before the first edit when
@@ -88,6 +90,8 @@ Return a concise hand-back summary to the orchestrator containing:
 - `Branch`, `SHA`, `Worktree`, and `Checks` (commands run and results). In a T3
   bundle, `Worktree` is the bundle's full path, `~/.t3/worktrees/<workspace>/<id>`
   without the repository, because cleanup removes the bundle whole
+- `Red:` the command and failure seen before the first source edit, or why there
+  was none
 - Any out-of-scope files touched, and any new tests added (file, layer, run time)
 - `Screenshots:` light/dark paths when touching UI, layout, or styles
 - `Oracle gaps:` before → after gaps when altering oracle-owned code or suites;
