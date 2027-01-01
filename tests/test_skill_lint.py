@@ -13,6 +13,9 @@ SKILLS_DIR = ROOT / "skills"
 MAX_SKILL_LINES = 200
 MAX_SKILL_CHARS = 10_000
 MAX_SKILL_PROSE_LINE = 140
+MAX_REFERENCE_LINES = 180
+MAX_REFERENCE_CHARS = 9_500
+MAX_STANDARDS_CHARS = 2_500
 REPO_ISSUE_RE = re.compile(r"(?<!UPSTREAM\()(?<![\w/])(?!owner/|acme/)(?:[A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+#\d+\b")
 GITHUB_ISSUE_URL_RE = re.compile(r"https?://github\.com/(?!owner/|acme/)[^/\s]+/[^/\s]+/issues/\d+")
 MD_LINK_RE = re.compile(r"\]\(([^)#]+)(?:#[^)]+)?\)")
@@ -62,8 +65,23 @@ def standards_problems(reviewer: str, implementer: str) -> list[str]:
             continue
         blocks.append(found[0])
         problems += [f"{name}: standards block misses {word!r}" for word in STANDARDS_ANCHORS if word not in found[0]]
+        if len(found[0]) > MAX_STANDARDS_CHARS:
+            problems.append(
+                f"{name}: standards block has {len(found[0])} chars (limit {MAX_STANDARDS_CHARS}); "
+                "replace or merge a rule, or move it into a check, instead of adding one"
+            )
     if len(blocks) == 2 and blocks[0] != blocks[1]:
         problems.append("standards blocks differ: copy the one in reviewer-brief.md into implementer.md")
+    return problems
+
+
+def reference_problems(text: str) -> list[str]:
+    """Why a skill reference is over its size budget; empty when it fits."""
+    problems = []
+    if (lines := len(text.splitlines())) > MAX_REFERENCE_LINES:
+        problems.append(f"{lines} lines (limit {MAX_REFERENCE_LINES}); cut it or split off a branch-only reference")
+    if len(text) > MAX_REFERENCE_CHARS:
+        problems.append(f"{len(text)} chars (limit {MAX_REFERENCE_CHARS}); cut it or split off a branch-only reference")
     return problems
 
 
@@ -345,6 +363,33 @@ class SkillLintTests(unittest.TestCase):
             with self.subTest(word):
                 without = block.replace(word, "")
                 self.assertNotEqual(standards_problems(without, without), [])
+
+    def test_standards_block_over_its_cap_fails(self):
+        block = f"<!-- standards:begin -->\n- {', '.join(STANDARDS_ANCHORS)}.\n<!-- standards:end -->"
+        at_cap = block.replace(".\n<!--", "." + "x" * (2_500 - len(block)) + "\n<!--")
+        self.assertEqual(standards_problems(at_cap, at_cap), [])
+        over = at_cap.replace("x\n<!--", "xx\n<!--")
+        self.assertEqual(
+            [p.split(";")[0] for p in standards_problems(over, over)],
+            [f"{name}: standards block has 2501 chars (limit 2500)" for name in ("reviewer-brief.md", "implementer.md")],
+        )
+
+    def test_every_skill_reference_stays_within_its_budget(self):
+        references = sorted(SKILLS_DIR.glob("*/references/*.md"))
+        self.assertTrue(references, "no skill references found")
+        for path in references:
+            with self.subTest(str(path.relative_to(ROOT))):
+                self.assertEqual(reference_problems(path.read_text()), [])
+
+    def test_reference_over_its_budget_fails(self):
+        for what, text, expected in (
+            ("at the line cap", "x\n" * 180, []),
+            ("at the char cap", "x" * 9_500, []),
+            ("one line over", "x\n" * 181, ["181 lines (limit 180)"]),
+            ("one char over", "x" * 9_501, ["9501 chars (limit 9500)"]),
+        ):
+            with self.subTest(what):
+                self.assertEqual([p.split(";")[0] for p in reference_problems(text)], expected)
 
     def test_contract_names_every_skill_that_triages_garden_and_the_label(self):
         row = next(

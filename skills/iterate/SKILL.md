@@ -16,7 +16,9 @@ parallel implementer agents or a multi-repo sweep.
 1. Read `docs/agents/checks.md`, `docs/agents/publishing.md`,
    `docs/agents/domain.md` (`## Owned dependencies`, when present), and
    `docs/agents/ui-review.md` (when touching UI). Never guess the project's slot
-   wrapper, gate, or promote command.
+   wrapper, gate, or promote command. Also read the
+   [Standards](../blind-review/references/reviewer-brief.md#standards) before
+   the first edit: write to them, since review holds the diff to them.
 2. Work on one dedicated session branch in a clean worktree (never dirty the
    primary checkout on `main`/`dev`).
 3. Run every heavy check, build, and browser run through the project's slot
@@ -60,7 +62,10 @@ approaches the [blind-review unit](../blind-review/SKILL.md#set-up) (~20 files
 or ~1,500 changed lines — do not let a session accumulate thousands of
 unreviewed lines):
 
-1. **Review.** Run [blind-review](../blind-review/SKILL.md) on `<base>...HEAD`
+1. **Self-check.** Reread `<base>...HEAD` against the
+   [Standards](../blind-review/references/reviewer-brief.md#standards) and fix
+   each violation before spending a review or a push on it.
+2. **Review.** Run [blind-review](../blind-review/SKILL.md) on `<base>...HEAD`
    via T3 `delegate_task` (with `outputSchema` when structured output is useful)
    or
    `<this skill's directory>/scripts/role review --against <implementer>`. Fix valid findings (one
@@ -68,14 +73,14 @@ unreviewed lines):
    Triage the reviewer's `Garden` items and your own notes from the slice per
    [garden](../orchestrate/references/garden.md#triage).
    Then run the review stamp command, when `docs/agents/publishing.md` names one.
-2. **UI check.** If the checkpoint changed anything a person sees, run
+3. **UI check.** If the checkpoint changed anything a person sees, run
    [ui-review](../ui-review/SKILL.md) on the assembled tip before the gate and
    disposition every finding and `Garden` item (`fixed:`/`ticket:`/`rejected:`).
-3. **Verify.** Gate once on the final post-fix tip through the project's
+4. **Verify.** Gate once on the final post-fix tip through the project's
    configured slot wrapper (`docs/agents/checks.md`) — or let the promote
    pre-push hook run it when `docs/agents/publishing.md` says not to run the
    gate by hand first. A red gate follows [push](../push/SKILL.md#red-check).
-4. **Promote.** Publish via the project's configured promote/push command in
+5. **Promote.** Publish via the project's configured promote/push command in
    `docs/agents/publishing.md` ([push](../push/SKILL.md)), then rebase or branch
    the next slice from the updated everyday branch and keep iterating.
 

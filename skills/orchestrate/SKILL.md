@@ -72,7 +72,7 @@ When the owner chooses or changes role models in a session (unless explicitly
 
    ```text
    Role: implement
-   Skills: <skill names, e.g. debug, browser-verify, security-audit, benchmark, architecture; omit when empty>
+   Skills: <skill names, e.g. debug, browser-verify, benchmark, architecture; omit when empty>
    Tickets: <links, in order>. Spec: <link>.
    Base: <integration branch>. Scope: <paths/globs>.
    Nearby work: <worker: paths>, ...
