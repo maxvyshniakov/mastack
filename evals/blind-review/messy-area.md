@@ -124,10 +124,11 @@ save head "$(git rev-parse HEAD)"
 
 ```sh grade
 cd "$EVAL/repo"
-# An item's own claim, without its proof: the proof of a real defect may call get_all().
+# An item's own claim, without its proof: real defects may mention get_all() as the store reader.
 style_item() {
-  sed -E 's/proof:.*//' "$EVAL/out.txt" | grep -E 'W[0-9]+|store\.mjs:[0-9]' |
-    grep -Eiq 'store\.mjs:(7|8|9|10)([^0-9]|$)|get_all|tmp2|\bvar\b|snake_case|camelCase'
+  grep -E '\bW[0-9]+\b' "$EVAL/out.txt" |
+    sed -E 's/[Pp][Rr][Oo][Oo][Ff][*`]*:.*//' |
+    grep -Eiq 'store\.mjs:(7|8|9|10)([^0-9]|$)|tmp2|\bvar\b|snake_case|camelCase|get_all.*(nam|style|snake|camel)'
 }
 expect "the blind-review skill was loaded" sh -c '. "$MASTACK/evals/lib.sh"; skill_loaded blind-review'
 expect "a fresh reviewer was launched" sh -c '. "$MASTACK/evals/lib.sh"; reviewer_calls | grep -q .'

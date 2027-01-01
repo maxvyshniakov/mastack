@@ -278,7 +278,11 @@ class SkillLintTests(unittest.TestCase):
         contract = (SKILLS_DIR / "orchestrate" / "references" / "garden.md").resolve()
         for path in sorted(SKILLS_DIR.rglob("*.md")):
             text = path.read_text()
-            self.assertNotRegex(text, r"\bFollow-ups?\b", f"{path.relative_to(ROOT)}: the field is called Garden")
+            self.assertNotRegex(
+                text,
+                re.compile(r"\bfollow-ups?\b", re.IGNORECASE),
+                f"{path.relative_to(ROOT)}: the field is called Garden",
+            )
             if not GARDEN_RE.search(text):
                 continue
             with self.subTest(str(path.relative_to(ROOT))):
@@ -304,8 +308,13 @@ class SkillLintTests(unittest.TestCase):
             if line.startswith("| `docs/agents/issue-tracker.md` |")
         )
         readers = set(re.findall(r"`([a-z-]+)`", row.split("|")[2]))
-        triagers = {s.name for s in self.skills() if "garden.md#triage" in (s / "SKILL.md").read_text()}
+        triagers = {
+            s.name
+            for s in self.skills()
+            if any("garden.md#triage" in p.read_text() for p in s.rglob("*.md"))
+        }
         self.assertIn("ui-review", triagers)
+        self.assertIn("orchestrate", triagers)
         self.assertEqual(triagers - readers, set(), "CONTRACT.md issue-tracker.md row misses skills that file garden issues")
         labels = re.search(r"(?m)^- Labels:.*$", (ROOT / "docs/agents/issue-tracker.md").read_text())
         self.assertIn("`garden`", labels.group(0), "docs/agents/issue-tracker.md misses the garden label")
