@@ -10,28 +10,14 @@ description: Use whenever asked to review a branch, diff or change or to check i
 1. **Fixed point.** Resolve base SHA/branch/tag; confirm `git diff <base>...HEAD`
    is non-empty.
 2. **Spec.** The issue, spec, or brief answered. None: skip spec pass, say so.
-3. **Standards.** Repo coding standards, `docs/agents/checks.md` Review section,
-   `docs/agents/domain.md` (`## Owned dependencies`, when present), and four
-   baselines (documented rules override):
-   - **Smells:** unclear names, duplication, feature envy, data clumps,
-     primitive obsession, repeated switches, shotgun surgery, speculative
-     generality, middle men, bare our-code warning/alibi comments (`IMPORTANT`,
-     `do not remove` lacking a concrete external reason or guard; `UPSTREAM(...)`
-     marks and public API doc contracts excepted), and correctness lint/type
-     suppressions (`@ts-expect-error`, `eslint-disable` — look up what the rule
-     catches).
-   - **Design:** fits existing structure vs bolting on beside it; duplicates
-     existing repo behavior (cite existing code).
-   - **Tests:** tautologies (constant asserts, recomputing code), framework
-     passthrough tests, tombstones of removed features, type-checker
-     duplicates, DOM-emulator class-name/CSS-text asserts, component
-     source-grep, testing mocks/fakes over real behavior, wrong layer, fixed
-     sleeps or wall-clock asserts outside perf suites, duplicate rule tests.
-   - **Oracles:** in a repository with oracle suites, pass
-     [oracles](../tdd/references/oracles.md) with every non-exempt review, and
-     the project's oracle review guide when `docs/agents/checks.md` names one.
-     Only the reviewer reads the diff closely enough to tell whether it decides
-     between orders of events.
+3. **Standards.** The baselines are in the brief every reviewer reads
+   ([Standards](references/reviewer-brief.md#standards)); pass only what it
+   cannot know: where this project keeps its own rules.
+   **Oracles:** in a repository with oracle suites, pass
+   [oracles](../tdd/references/oracles.md) with every non-exempt review, and
+   the project's oracle review guide when `docs/agents/checks.md` names one.
+   Only the reviewer reads the diff closely enough to tell whether it decides
+   between orders of events.
 4. **Reviewer.** Use the Review model in `docs/agents/checks.md`, else run
    `<this skill's directory>/scripts/role review --against <implementer>` for a
    single-pass review (excludes only the implementer model; a pin or the next
@@ -66,14 +52,16 @@ places as open questions — never the rest of the implementer's report or its
 assurances. Reviewers are read-only, run no gates,
 and use `0` subagents (`depth <= 1`): never spawn child subagents; batch
 parallel whole-file reads of changed files and immediate callers first-hand. Run
-required passes in separate contexts, never merged or reranked:
+required passes in separate contexts, never merged or reranked, one reviewer
+each, and name the pass in its brief (a reviewer told no pass runs spec only):
 
-- **Standards:** each violation with its rule, separating hard violations from
-  judgment calls; skip what tooling already enforces.
-- **Spec:** missing, partial, unasked, or wrong behavior, quoting the spec line.
+- `Pass: spec`: missing, partial, unasked, or wrong behavior, quoting the spec
+  line.
+- `Pass: standards`: violations of the Standards baselines and the project's own
+  rules.
 
 Include [references/reviewer-brief.md](references/reviewer-brief.md) in every
-brief. With both passes, only the spec pass writes wider leads and triage.
+brief.
 Return concise markdown findings (or use T3 `delegate_task` `outputSchema` when
 structured output is useful). When `docs/agents/publishing.md` names a review
 stamp command, run it on the reviewed tip after dispositioning findings.
@@ -85,13 +73,16 @@ every finding before promotion or release: `fixed: <commit>`, `ticket: <link>`,
 or `rejected: <reason>` (wrong premise, out of scope, or falsifier passes).
 
 Take one fix round only. A new reviewer always finds something new, so the fix
-round gets no second review: on a stray one, mark findings `rejected: fix round,
+round gets no second full review: on a stray one, mark findings `rejected: fix round,
 not reviewed again (one review per change)`, except a `P0` the coordinator
 verified by running its falsifier and seeing it fail.
 
 **Risky surfaces get a fix check.** When the fixes touch migrations, auth, money,
 deletion, or process signals, send the fix diff alone back to the same reviewer
-(a fresh run of the same model with its findings, when the session is gone). It
+(a fresh run of the same model with its findings, when the session is gone).
+Orchestrated lanes check every fix round, and a structural rewrite goes to a
+fresh reviewer instead
+([orchestrate](../orchestrate/SKILL.md#run), step 5). The check
 answers two questions: is each finding resolved, and did a fix break something?
 Nothing else is a finding. Fix what it confirms, run the falsifiers, and stop:
 there is no third look.

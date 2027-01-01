@@ -8,13 +8,39 @@ Finish Part 1 before starting Part 2 (mixing them dilutes the defect hunt).
 Use `0` subagents (`depth <= 1`): never spawn child subagents; verify every
 changed file and immediate caller first-hand. Read the coordinator-supplied
 diff file (or `git diff --stat` + whole-file reads) and batch parallel
-whole-file reads rather than sequential narrow slices. Unless the brief says
-spec only, read `Set up` step 3 (Standards) in [blind-review](../SKILL.md) and
-apply it; skip the rest of that file. Skip `update_steps`, other coordinator
-`SKILL.md` files, and manual re-audits of mechanical gates already run by the
-project gate. In Part 1, cap live shell probes at `<= 2` batched
+whole-file reads rather than sequential narrow slices. Skip `update_steps`,
+coordinator `SKILL.md` files, and manual re-audits of mechanical gates already
+run by the project gate. In Part 1, cap live shell probes at `<= 2` batched
 scripts strictly for `P0`/`P1` browser/codec/binary assumptions (use
 `<main-repo>/node_modules` when worktrees omit `node_modules`).
+
+When the brief asks for the Standards pass or both passes, apply the
+[Standards](#standards) section below; no pass named: spec only, and say so.
+`Pass: standards` alone leaves the spec, Part 2 and Part 3 to the spec
+reviewer.
+
+## Standards
+
+Report each violation as a Part 1 finding with its rule, separating hard
+violations from judgment calls; skip what tooling already enforces. The
+repository's own rules (coding standards, the Review section of
+`docs/agents/checks.md`, `## Owned dependencies` in `docs/agents/domain.md`,
+when present) override these baselines:
+
+- **Smells:** unclear names, duplication, feature envy, data clumps,
+  primitive obsession, repeated switches, shotgun surgery, speculative
+  generality, middle men, bare our-code warning/alibi comments (`IMPORTANT`,
+  `do not remove` lacking a concrete external reason or guard; `UPSTREAM(...)`
+  marks and public API doc contracts excepted), and correctness lint/type
+  suppressions (`@ts-expect-error`, `eslint-disable` — look up what the rule
+  catches).
+- **Design:** fits existing structure vs bolting on beside it; duplicates
+  existing repo behavior (cite existing code).
+- **Tests:** tautologies (constant asserts, recomputing code), framework
+  passthrough tests, tombstones of removed features, type-checker
+  duplicates, DOM-emulator class-name/CSS-text asserts, component
+  source-grep, testing mocks/fakes over real behavior, wrong layer, fixed
+  sleeps or wall-clock asserts outside perf suites, duplicate rule tests.
 
 ## Part 1: each finding
 

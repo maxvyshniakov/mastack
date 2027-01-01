@@ -63,16 +63,19 @@ When the owner chooses or changes role models in a session (unless explicitly
 
 4. **Launch implementers.** Point at the spec and tickets; do not paste them.
    Give each worker its base branch, expected file scope, nearby parallel
-   scopes, focused check commands, and any project brief additions (omit `Skills:`
-   when empty):
+   scopes, focused check commands, and any project brief additions. Keep
+   `Skills:` within the first five lines, in any role's brief: the
+   `delegate_task` hook turns each name there into a `Read <path>/SKILL.md` line
+   and denies an unknown one. Where no hook runs, write those lines yourself: a
+   bare name rarely gets a skill read.
 
    ```text
    Role: implement
+   Skills: <skill names, e.g. debug, browser-verify, security-audit, benchmark, architecture; omit when empty>
    Tickets: <links, in order>. Spec: <link>.
    Base: <integration branch>. Scope: <paths/globs>.
    Nearby work: <worker: paths>, ...
    Focused checks: <scripts and filters for what this changes>
-   Skills: <absolute SKILL.md paths, only for specialist work: browser-verify, security-audit, benchmark, architecture>
    Hand back: commit, green focused checks, return concise report and stop.
    Read <this skill's directory>/references/implementer.md, then:
    <project brief additions>.
@@ -80,18 +83,38 @@ When the owner chooses or changes role models in a session (unless explicitly
 
 5. **Check and review before merge.** On hand-back (committed tree, green
    focused checks), run [blind-review](../blind-review/SKILL.md#one-round-of-fixes)
-   on `<base>...HEAD` before merging. Pass the diff (or `/tmp/review-<id>.diff`),
-   ticket text, enforced gates, standards,
-   [reviewer brief](../blind-review/references/reviewer-brief.md), and any
-   `Least sure` places — never the implementer's report. Diffs touching oracle
+   on `<base>...HEAD` before merging, one reviewer per pass its depth asks for:
+
+   ```text
+   Role: review
+   Pass: spec | standards
+   Diff: <command or /tmp/review-<id>.diff>. Spec: <ticket text or link>.
+   Gates already run: <checks>. Project standards: <paths>.
+   Open questions: <`Least sure` places; a behavior lane's `Red: none`>
+   Read <blind-review skill directory>/references/reviewer-brief.md, then review.
+   ```
+
+   Pass nothing else of the implementer's report. When a behavior lane reports
+   `Red: none`, forward it as an open question beside `Least sure` ("no test was
+   seen failing without this change"): a doubt keeps the review blind, an
+   assurance does not. Diffs touching oracle
    suites or code they own are never review-exempt; pass what
    [Set up](../blind-review/SKILL.md#set-up) names for them and any
    `Oracle gaps` output. Triage findings
    on arrival and send check failures plus valid findings once to the
    implementer (reuse the same worker if still fresh, else start a fresh one
-   with findings and diff). It fixes, risky surfaces get
-   their fix check, the final check runs once, and you merge. Wait
-   for completion notices; never poll in a loop.
+   with findings and diff). It fixes, the fix round is checked once, the final
+   check runs once, and you merge. What the fix round changed decides who checks
+   it:
+   - **Localized** (missed guard, test gap, doc or CSS tweak): continue the same
+     reviewer thread (`t3_thread_send`) with the fix diff for the
+     [fix check](../blind-review/SKILL.md#one-round-of-fixes).
+   - **Structural** (new module, new oracle law, changed lifecycle or state
+     machine): launch a fresh blind reviewer on the rewritten diff, without the
+     earlier findings. Nobody has reviewed that code, and a reviewer anchored on
+     old findings glosses over new defects.
+
+   Wait for completion notices; never poll in a loop.
 6. **Merge** when checks are green and every finding is dispositioned (`fixed:`
    or `rejected:`):
    - Merge the latest integration tip into the worker branch (or rebase cleanly)

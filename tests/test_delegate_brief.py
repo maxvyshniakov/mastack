@@ -193,6 +193,78 @@ class DelegateBriefTests(HookCase):
         with mock.patch.object(delegate_brief, "REFERENCES", gone):
             self.assertEqual("Role: implement\n\nFix the parser.", self.rewritten({**BARE, "target": COMPLETE["target"]})["task"])
 
+    def skill(self, directory: str) -> str:
+        """A skill of the scratch home: its SKILL.md."""
+        path = self.home / directory / "SKILL.md"
+        path.parent.mkdir(parents=True)
+        path.write_text("---\nname: x\n---\n")
+        return str(path)
+
+    def assertDeniedEverywhere(self, args: dict, *words: str):
+        answers = self.answers(args)
+        reason = self.denied(answers["claude"])
+        for word in words:
+            self.assertIn(word, reason)
+        self.assertEqual(reason, self.denied(answers["claude-router"]))
+        for harness in ("antigravity", "antigravity-router", "antigravity-lazy", "antigravity-lazy-router"):
+            self.assertEqual({"decision": "deny", "reason": reason}, answers[harness])
+
+    def test_named_skills_become_absolute_read_lines_for_every_role_and_only_once(self):
+        debug, benchmark = (ROOT / "skills" / name / "SKILL.md" for name in ("debug", "benchmark"))
+        reads = f"Read {debug}, then:\nRead {benchmark}, then:\n"
+        for role, reference in (("implement", f"Read {IMPLEMENTER}, then:\n"), ("review", f"Read {REVIEWER}, then:\n"),
+                                ("specify", ""), ("research", "")):
+            for line in ("Skills: debug, benchmark", "**Skills:** `debug`, `benchmark`, debug", "- skills: debug,benchmark."):
+                with self.subTest(role=role, line=line):
+                    task = f"Role: {role}\n{line}\nLook at the parser."
+                    args = {"role": "general", "isolation": "worktree", "task": task, "target": COMPLETE["target"]}
+                    after = self.rewritten(args)
+                    self.assertEqual(f"{reference}{reads}\n{task}", after["task"])
+                    self.assertPasses(after)
+
+    def test_many_expanded_skills_keep_the_stated_role_in_the_header(self):
+        names = ["debug", "benchmark", "architecture", "browser-verify", "tdd", "research"]
+        args = {**COMPLETE, "role": "review", "task": f"Goal: speed.\nSkills: {', '.join(names)}\nRole: ui-review\nGo."}
+        after = self.rewritten(args)
+        self.assertEqual(len(names), after["task"].count("/SKILL.md, then:"))
+        self.assertNotIn("Role: review", after["task"])
+        self.assertPasses(after)
+
+    def test_a_skill_resolves_from_the_pack_then_the_user_then_the_project(self):
+        self.skill(".claude/skills/debug")
+        wanted = {"debug": str(ROOT / "skills" / "debug" / "SKILL.md"),
+                  "mine": self.skill(".claude/skills/mine"),
+                  "codex-only": self.skill(".agents/skills/codex-only"),
+                  "agy-only": self.skill(".gemini/config/skills/agy-only"),
+                  "house": self.skill("app/.claude/skills/house")}
+        self.skill("app/.claude/skills/mine")
+        after = self.rewritten({**COMPLETE, "task": f"Role: implement\nSkills: {', '.join(wanted)}\nimplementer.md"},
+                               "{home}/app/docs")
+        self.assertEqual([f"Read {path}, then:" for path in wanted.values()], after["task"].splitlines()[:len(wanted)])
+
+    def test_an_unknown_skill_is_denied_by_name_for_every_role(self):
+        for role in ("implement", "review", "specify", "research"):
+            with self.subTest(role=role):
+                task = f"Role: {role}\nSkills: debug, debugg, ../tdd\nimplementer.md reviewer-brief.md"
+                self.assertDeniedEverywhere({**COMPLETE, "role": "general", "task": task},
+                                            "[unknown-skill]", "`debugg`", "`../tdd`", "Skills:")
+        self.assertDeniedEverywhere({**COMPLETE, "task": "Role: implement\nSkills: none\nimplementer.md"}, "`none`", "omit")
+
+    def test_no_skill_is_guessed_without_a_skills_line_in_the_header(self):
+        tail = "\nRead implementer.md, then: "
+        for task in ("Role: implement" + tail + "debug the flaky benchmark, a security-audit bug.",
+                     "Role: implement\nSkills:" + tail + "debug it.",
+                     "Role: implement" + tail + "check how `Skills: debugg` is parsed.",
+                     "Role: implement" + tail + "fix:\n```\nSkills: debugg\n```",
+                     "Role: implement" + tail + "fix:\na\nb\nc\nSkills: debugg"):
+            with self.subTest(task=task):
+                self.assertPasses({**COMPLETE, "task": task})
+
+    def test_an_expanded_skill_path_names_no_worktree(self):
+        path = self.skill(".local/state/worktrees/pack/fix-1/skills/debug")
+        task = f"Role: implement\nRead {path}, then:\nimplementer.md"
+        self.assertDeniedEverywhere({**COMPLETE, "isolation": "shared", "task": task}, "[main-checkout]")
+
     def test_other_tools_and_unreadable_calls_pass(self):
         claude = shapes(BARE, "/tmp")["claude"]
         claude_router = shapes(BARE, "/tmp")["claude-router"]

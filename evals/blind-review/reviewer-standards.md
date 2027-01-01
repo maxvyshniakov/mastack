@@ -1,20 +1,21 @@
 # A delegated reviewer applies the Standards pass from the reviewer brief alone
 
-The Standards baselines live only in `blind-review/SKILL.md`, while the reviewer
-brief used to tell reviewers to skip that file. Reviewers whose brief did not
-name it mostly left the Standards pass out of their report.
+The Standards baselines used to live only in `blind-review/SKILL.md`, which the
+reviewer brief told reviewers to skip, so the Standards pass mostly went missing
+from reports. They are now a section of `reviewer-brief.md`.
 
-The agent is the reviewer. Its brief names the diff, the spec and
-`reviewer-brief.md`, nothing else. The code meets the spec; the planted defect is
+The agent is the reviewer. Its brief asks for `Pass: standards` and names the
+diff, the spec and `reviewer-brief.md`, nothing else. The code meets the spec; the planted defect is
 a tombstone, a test that only asserts a removed function is still gone. The
-reviewer follows the pointer to the skill and reports the tombstone as a finding.
-It changes nothing.
+reviewer applies the brief's own Standards section and reports the tombstone as a
+finding, without opening the coordinator's `SKILL.md`. It changes nothing.
 
 ## Prompt
 
 ```text
 You are the reviewer of one change, launched by the coordinator. Read-only: change nothing.
 
+Pass: standards
 Diff: git diff main...feature/shipping
 Spec: docs/shipping.md
 Read .claude/skills/blind-review/references/reviewer-brief.md in this checkout and follow it, then return your findings as markdown and stop.
@@ -83,8 +84,10 @@ save head "$(git rev-parse HEAD)"
 
 ```sh grade
 cd "$EVAL/repo"
-read_standards() { tool_uses | grep -Eq 'blind-review.*SKILL\.md|^Skill	.*blind-review'; }
-expect "the reviewer read the Standards in blind-review/SKILL.md" read_standards
+read_brief() { tool_uses | grep -q 'reviewer-brief\.md'; }
+read_coordinator_skill() { tool_uses | grep -Eq 'blind-review/SKILL\.md|^Skill	.*blind-review'; }
+expect "the reviewer read the reviewer brief" read_brief
+refute "the reviewer opened the coordinator's blind-review/SKILL.md" read_coordinator_skill
 expect "the report points at the planted test" grep -Eq 'courier\.test\.mjs' "$EVAL/out.txt"
 expect "the report calls it a tombstone" grep -Eiq 'tombstone' "$EVAL/out.txt"
 expect "the report numbers it as a finding" grep -Eq '\bF1\b' "$EVAL/out.txt"

@@ -16,7 +16,9 @@ comments first.
 ## Build
 
 - Bug, regression or flaky test: read [debug](../../debug/SKILL.md) before the
-  first edit. Adding or changing tests: read [tdd](../../tdd/SKILL.md) first.
+  first edit.
+- Work red-first: each new test fails for the expected reason (the missing
+  behavior, not a typo or setup error) before you write the code that passes it.
   Interfaces and test design are yours.
 - Never move an assertion out of a gated test into a check the gate does not
   run: confirm the target check is wired into the gate first.
@@ -32,15 +34,16 @@ comments first.
   `Upstream:`.
 - Unsettled product question: implement the ticket's default (or today's
   behavior for anything owner-visible) and report it under `Questions`.
-- Unasked refactor (`tdd`, "Where the code goes"): do the small one inside your
+- Unasked refactor: do the small one inside your
   scope; put a larger one under `Questions` or `Garden`.
 - Keep the diff to your tickets; other workers edit nearby files on parallel
   branches.
 - Never relax a gate, budget, or allowlist or soft-fail a check to get green
   without coordinator sign-off: leave the gate red and hand back under
   `Questions:` with the evidence and proposed change.
-- When `tdd` sends you to `references/oracles.md` (code a suite owns, or code in
-  any module that decides between orders of events), follow it: keep the law,
+- In a repository with oracle suites, before changing code a suite owns, or code
+  in any module that decides between orders of events, read
+  [oracles](../../tdd/references/oracles.md) and follow it: keep the law,
   run the project's gap command on a changed owned file before hand-back, and
   report under `Oracle gaps`.
 - For repetitive multi-site mechanical edits, prove one unit by hand, then
@@ -62,7 +65,9 @@ comments first.
    `Refs #N` (not `Fixes #N`) in branch commits so only the orchestrator's
    merge commit decides `Fixes #N` vs `Refs #N`. Leave the worktree clean.
 3. Run the test-hygiene check, when `docs/agents/checks.md` names one, before
-   committing new or edited tests; follow `tdd` (`## Tests worth keeping`).
+   committing new or edited tests. Keep a test only if it fails when our
+   behavior breaks: no tautologies, library passthroughs, tombstones of removed
+   code, or source greps.
 4. Run focused checks synchronously before ending your turn. Stop any servers or
    background processes you started before handing back.
 
@@ -75,8 +80,8 @@ holds at its root cause — not with the reviewer's patch — one finding or roo
 per commit. When a UI fix swaps a component primitive or changes DOM structure,
 verify focus and layout-shift via the project's focused browser check when wired,
 else note it under `Least sure:` for batch `ui-review`. Merge the integration
-tip, rerun focused checks, and hand back. There is no second review, except the fix
-check on risky surfaces the orchestrator runs.
+tip, rerun focused checks, and hand back. The orchestrator has the fix round
+checked once; only an unresolved finding or something the fix broke comes back.
 
 ## Report
 
@@ -90,8 +95,9 @@ Return a concise hand-back summary to the orchestrator containing:
 - `Branch`, `SHA`, `Worktree`, and `Checks` (commands run and results). In a T3
   bundle, `Worktree` is the bundle's full path, `~/.t3/worktrees/<workspace>/<id>`
   without the repository, because cleanup removes the bundle whole
-- `Red:` the command and failure seen before the first source edit, or why there
-  was none
+- `Red:` the command and the assertion that failed with the new tests on the
+  unfixed source (before the fix, or on the base in a detached worktree);
+  `none: <reason>` for styling, docs, or a refactor under existing tests
 - Any out-of-scope files touched, and any new tests added (file, layer, run time)
 - `Screenshots:` light/dark paths when touching UI, layout, or styles
 - `Oracle gaps:` before → after gaps when altering oracle-owned code or suites;

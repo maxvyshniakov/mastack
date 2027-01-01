@@ -2,12 +2,25 @@
 
 ## Unreleased
 
-- **Delegated agents get direct paths to the skills they need.** Agents load a
-  skill reliably from a path and rarely from its name alone.
-  `reviewer-brief.md` now sends reviewers to the Standards step of
-  `blind-review` unless the brief says spec only, `implementer.md` links
-  `debug` and `tdd` and asks for a `Red:` line in the report, and the
-  `orchestrate` launch template has an optional `Skills:` line.
+- **Delegated agents get the skills and rules they need in the brief.** Agents
+  read a skill reliably from an absolute path and rarely from its name.
+  `hooks/delegate_brief.py` now turns a header line `Skills: debug, benchmark`
+  into one absolute `Read <path>/SKILL.md` line per skill, for every role, and
+  denies an unknown name; without the line it adds no skill. The `orchestrate`
+  launch template has the line. `implementer.md` states the red-first rule
+  itself instead of citing `tdd`, still links `debug` and the oracles page, and
+  asks for a `Red:` line: the command and assertion that failed on the unfixed
+  source, or `none: <reason>`, which the orchestrator forwards to the reviewer
+  as an open question.
+- **Review briefs name their pass.** The Standards baselines moved from
+  `blind-review/SKILL.md`, which reviewers were told to skip, into
+  `reviewer-brief.md`. `Pass: spec | standards` in the brief picks the pass;
+  Standards stays opt-in, in a separate context, and a brief that names no pass
+  gets spec only.
+- **Orchestrated fix rounds are checked once, by the right reviewer.** The same
+  reviewer thread checks a localized fix round; a fresh blind reviewer takes one
+  that rewrites structure or a state machine. Outside `orchestrate`, only risky
+  surfaces get a fix check, as before.
 - **`bin/role --against` excludes only the author model.** Dropped the
   cross-family retry from `model_roles.resolve()` so `--against <model>` lets a
   local role pin or the next table choice win regardless of vendor family

@@ -9,9 +9,10 @@ each `delegate_task` call from the call alone, in Claude Code and in Antigravity
 
 The role is the one the brief's header states, else the typed `role`: implementation -> implement, review -> review,
 design -> specify, research -> research. A call with neither has no role and passes as it is. The header is the
-task's first 5 lines, blank ones aside, up to a code fence or a diff; in it a line `Role: <role>` or a line that starts
-with `[role: <role>]` states the role, with the aliases of hooks/agent_role.py. Further down, or inside a sentence,
-the same words are what the task is about (a review of how `[role: implementer]` is parsed stays a review).
+task's first 5 lines, blank ones and this hook's own `Read <file>, then:` lines aside, up to a code fence or a diff;
+in it a line `Role: <role>` or a line that starts with `[role: <role>]` states the role, with the aliases of
+hooks/agent_role.py. Further down, or inside a sentence, the same words are what the task is about (a review of how
+`[role: implementer]` is parsed stays a review).
 
   main-checkout  An implementer (typed `implementation`, or `Role: implement`) is denied unless `isolation` is
                  "worktree", the task names a path under a `worktrees/` or `.worktrees/` directory, or the session
@@ -23,6 +24,11 @@ the same words are what the task is about (a review of how `[role: implementer]`
                  skills/blind-review/references/reviewer-brief.md of this checkout when the task names neither file.
                  A role the brief states is kept, also when it differs from the typed one (`Role: ui-review` under
                  `review`). A task that has its header is not touched, so running the hook again changes nothing.
+  skills         A header line `Skills: a, b` puts `Read <absolute path>/SKILL.md, then:` on top for each skill the
+                 task does not name by that path yet. A skill is looked up in this checkout, then where bin/install
+                 links skills (~/.claude/skills, ~/.agents/skills, ~/.gemini/config/skills), then in the session's
+                 project (.claude/skills, .agents/skills). A name found nowhere denies the call. Without the line no
+                 skill is added: the hook never guesses one from the task's words.
   target         A `target` without a model gets the one `bin/role <role>` gives (pins and cooldowns count), among
                  the models of `driverKind` when that is set, with its driver and reasoning option. A model without a
                  reasoning option (`effort`, `thought_level`, `reasoningEffort`) gets the effort the role gives that
@@ -69,6 +75,11 @@ ROLES = {"implementation": "implement", "review": "review", "design": "specify",
 REFERENCES = {"implement": ROOT / "skills" / "orchestrate" / "references" / "implementer.md",
               "review": ROOT / "skills" / "blind-review" / "references" / "reviewer-brief.md"}
 HEADER_LINES = 5
+SKILL_HOMES = ("~/.claude/skills", "~/.agents/skills", "~/.gemini/config/skills")
+PROJECT_SKILLS = (".claude/skills", ".agents/skills")
+SKILLS_RE = re.compile(r"(?i)^\s*(?:[-*]\s*)?(?:\*\*)?skills(?:\*\*)?\s*:\s*(?:\*\*)?(.*)$")
+SKILL_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+POINTER_RE = re.compile(r"(?m)^Read /.+\.md, then:$")  # a line header() writes
 BODY_RE = re.compile(r"\s*(?:```|~~~|diff --git |@@ |--- a/|\+\+\+ b/)")
 LEADING_TAG_RE = re.compile(r"(?i)\s*\[role\s*:\s*([a-z][a-z0-9_-]*)\]")
 WORKTREE_PATH_RE = re.compile(r"\S*/\.?worktrees/[^\s/]\S*")
@@ -79,6 +90,10 @@ MAIN_CHECKOUT = (
     'session works in, which is not a worktree. Pass isolation: "worktree". For a repository outside the T3 '
     "workspace, create the worktree yourself (`git worktree add ~/.local/state/mastack/worktrees/<repo>/<name>`) and "
     "name its path in `task`.")
+UNKNOWN_SKILL = (
+    "delegate-brief denied [unknown-skill]: the brief's `Skills:` line names {names}, and no such skill is in this "
+    "mastack checkout, in " + ", ".join(SKILL_HOMES) + " or in the project. Write skill names separated by commas "
+    "(`Skills: debug, benchmark`), or omit the line when the work needs none.")
 
 
 def filled(value) -> bool:
@@ -90,21 +105,56 @@ def routed_to_tool(outer: dict) -> bool:
     return isinstance(name, str) and name.strip() == TOOL
 
 
+def header_lines(task: str) -> list[str]:
+    """The header of `task`. The lines this hook adds do not count, so they never push a stated role out of it."""
+    lines: list[str] = []
+    for line in task.splitlines():
+        if not line.strip() or POINTER_RE.match(line):
+            continue
+        if len(lines) == HEADER_LINES or BODY_RE.match(line):
+            break
+        lines.append(line)
+    return lines
+
+
 def stated_role(task: str, known: set[str]) -> str | None:
     """The role the header of `task` states, among `known`; None when it states none."""
-    seen = 0
-    for line in task.splitlines():
-        if not line.strip():
-            continue
-        if seen == HEADER_LINES or BODY_RE.match(line):
-            break
-        seen += 1
+    for line in header_lines(task):
         match = agent_role.LINE_ROLE_RE.match(line) or LEADING_TAG_RE.match(line)
         word = match.group(1).lower() if match else ""
         role = agent_role.ROLE_ALIASES.get(word, word)
         if role in known:
             return role
     return None
+
+
+def skill_file(name: str, cwd) -> Path | None:
+    """The SKILL.md of the skill `name`, or None when there is none."""
+    if not SKILL_NAME_RE.fullmatch(name):
+        return None
+    homes = [ROOT / "skills", *(Path(os.path.expanduser(home)) for home in SKILL_HOMES)]
+    project = hook_io.worktree_root(cwd) if filled(cwd) else None
+    if project:
+        homes += [Path(project) / directory for directory in PROJECT_SKILLS]
+    return next((path for home in homes if (path := home / name / "SKILL.md").is_file()), None)
+
+
+def named_skills(task: str, cwd) -> tuple[list[Path], list[str]]:
+    """The files of the skills the header's `Skills:` lines name, and the names that are no skill."""
+    files: list[Path] = []
+    unknown: list[str] = []
+    for line in header_lines(task):
+        match = SKILLS_RE.match(line)
+        for word in match.group(1).split(",") if match else ():
+            name = word.strip().rstrip(".").strip(" \t`*")
+            if not name:
+                continue
+            path = skill_file(name, cwd)
+            if path is None:
+                unknown.append(name)
+            elif path not in files:
+                files.append(path)
+    return files, unknown
 
 
 def names_worktree(text: str) -> bool:
@@ -127,6 +177,7 @@ def in_worktree(cwd) -> bool:
 def edits_main_checkout(args: dict, task: str, cwd) -> bool:
     for reference in REFERENCES.values():  # where this checkout is says nothing of where the delegate works
         task = task.replace(str(reference), "")
+    task = POINTER_RE.sub("", task)
     if args.get("isolation") == "worktree" or names_worktree(task):
         return False
     target = args.get("target")
@@ -134,12 +185,13 @@ def edits_main_checkout(args: dict, task: str, cwd) -> bool:
     return bool(elsewhere) or not in_worktree(cwd)
 
 
-def header(task: str, role: str, stated: bool) -> list[str]:
+def header(task: str, role: str, stated: bool, skills: list[Path]) -> list[str]:
     """The lines `task` lacks for `role`."""
     lines = [] if stated else [f"Role: {role}"]
     reference = REFERENCES.get(role)
     if reference is not None and reference.name.lower() not in task.lower() and reference.is_file():
         lines.append(f"Read {reference}, then:")
+    lines += [f"Read {path}, then:" for path in skills if str(path) not in task]
     return lines
 
 
@@ -201,8 +253,11 @@ def judge(args: dict, cwd) -> tuple[str | None, dict]:
         return MAIN_CHECKOUT, {}
     if not role:
         return None, {}
+    skills, unknown = named_skills(task, cwd)
+    if unknown:
+        return UNKNOWN_SKILL.format(names=", ".join(f"`{name}`" for name in unknown)), {}
     changed: dict = {}
-    lines = header(task, role, bool(stated))
+    lines = header(task, role, bool(stated), skills)
     if lines:
         changed["task"] = "\n".join(lines) + "\n\n" + task
     if table:
