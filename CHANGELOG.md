@@ -16,8 +16,19 @@
 - **Review briefs name their pass.** The Standards baselines moved from
   `blind-review/SKILL.md`, which reviewers were told to skip, into
   `reviewer-brief.md`. `Pass: spec | standards` in the brief picks the pass;
-  Standards stays opt-in, in a separate context, and a brief that names no pass
-  gets spec only.
+  a brief that names no pass gets spec only.
+- **Every non-exempt diff gets a Standards pass.** `blind-review` now runs
+  `Pass: spec` and `Pass: standards` by default, in two separate reviewers;
+  Standards was opt-in and ordinary changes got spec only. Exempt diffs still get
+  no review, a change without a spec still gets Standards alone, and risky
+  surfaces get both passes from two models each.
+- **Implementers and reviewers share one Standards list.** The
+  `<!-- standards -->` block in `reviewer-brief.md` is rewritten as concrete
+  failures (leftover code, needless guards, checks that cannot fail, tombstones)
+  and copied byte for byte into `implementer.md`, so a diff is cleared of them
+  before hand-back; `test_skill_lint.py` fails when the copies drift. `tdd` adds
+  "one rule, one test", and the `implementer-standards` scenario grades a removal
+  that leaves no tombstone test and no lint suppression.
 - **Orchestrated fix rounds are checked once, by the right reviewer.** The same
   reviewer thread checks a localized fix round; a fresh blind reviewer takes one
   that rewrites structure or a state machine, as a normal review of

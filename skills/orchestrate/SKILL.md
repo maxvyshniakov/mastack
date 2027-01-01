@@ -82,7 +82,7 @@ When the owner chooses or changes role models in a session (unless explicitly
 
 5. **Check and review before merge.** On hand-back (committed tree, green
    focused checks), run [blind-review](../blind-review/SKILL.md#one-round-of-fixes)
-   on `<base>...HEAD`, one reviewer per pass its depth asks for:
+   on `<base>...HEAD`, two reviewers by default, one per `Pass:`:
 
    ```text
    Role: review

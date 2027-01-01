@@ -25,22 +25,37 @@ Report each violation as a Part 1 finding with its rule, separating hard
 violations from judgment calls; skip what tooling already enforces. The
 repository's own rules (coding standards, the Review section of
 `docs/agents/checks.md`, `## Owned dependencies` in `docs/agents/domain.md`,
-when present) override these baselines:
+when present) override these baselines. A silent skip (a test that skips itself
+when a tool or service is missing while the full gate stays green) is a `P2`:
 
-- **Smells:** unclear names, duplication, feature envy, data clumps,
-  primitive obsession, repeated switches, shotgun surgery, speculative
-  generality, middle men, bare our-code warning/alibi comments (`IMPORTANT`,
-  `do not remove` lacking a concrete external reason or guard; `UPSTREAM(...)`
-  marks and public API doc contracts excepted), and correctness lint/type
-  suppressions (`@ts-expect-error`, `eslint-disable` — look up what the rule
-  catches).
-- **Design:** fits existing structure vs bolting on beside it; duplicates
-  existing repo behavior (cite existing code).
-- **Tests:** tautologies (constant asserts, recomputing code), framework
-  passthrough tests, tombstones of removed features, type-checker
-  duplicates, DOM-emulator class-name/CSS-text asserts, component
-  source-grep, testing mocks/fakes over real behavior, wrong layer, fixed
-  sleeps or wall-clock asserts outside perf suites, duplicate rule tests.
+<!-- standards:begin -->
+- **Code the diff adds:** a second copy of logic, a helper or a test fixture
+  the repo, platform or an installed package already has (cite it); a guard,
+  fallback or `try/catch` for a state the types, callee or caller already
+  exclude (except at a trust boundary: input, network, disk, another process);
+  a failure turned into a normal-looking value or only logged; a pass-through
+  function, one-use helper or re-export hop; an option, prop, flag or export
+  nobody varies or calls.
+- **Code the diff leaves behind:** the old path, alias or branch kept beside
+  the new one with no caller; code only its own tests use; a listener, timer,
+  observer, child process or lock not released on close, re-entry and
+  interruption.
+- **Comments and suppressions:** comments that narrate the edit or contradict
+  the code; bare `IMPORTANT` / `do not remove` with no external reason or
+  guard (`UPSTREAM(...)` marks and public API doc contracts excepted); a new
+  lint or type suppression or `!important` (look up what the rule catches).
+- **Tests and checks that cannot fail:** name the product change that turns
+  each new or edited one red. Fails: asserts in a loop or `if` that can run
+  zero times; a loop over states (theme, direction, engine) that never asserts
+  each took effect; a parser or lookup whose miss reads as a pass; a self-skip
+  when a tool or service is missing; constant asserts or expected values
+  recomputed from the code; a check the gate never runs.
+- **Tests that check the wrong thing:** the library or type checker instead of
+  our code; a mock or fixture in a state production cannot produce;
+  class-name, CSS-text or one component's source-text asserts; tombstones of
+  removed features; one rule tested twice; fixed sleeps or wall-clock asserts
+  outside perf suites.
+<!-- standards:end -->
 
 ## Part 1: each finding
 
@@ -76,16 +91,11 @@ For each finding, include:
   or any diff-introduced reach-in to undocumented/private package internals
   (internal DOM selectors, private CSS variables/classes, `!important`
   overrides) is an `F*` finding. Pre-existing reach-ins stay in Part 2 `W*`.
-- **Parameterized browser checks.** A loop over states must assert that each
-  requested state took effect in the DOM, not trust the URL or arguments.
 - **Oracle suites.** When the coordinator passed the oracles page, apply its
   "Reviewing" section and state `order decision: none | <file:line>` with what
   you examined. When a finding names `missed_by: oracle`, state its
   falsifier as the missing oracle law or generator input so the fix starts red
   on the suite.
-- **Silent skips.** A test the diff adds or edits that skips itself when a
-  database, service, or tool is missing, while the full gate stays green without
-  it, is a `P2`.
 
 Then state what was examined and found sound, and what was not examined. For
 risky, cross-cutting, or blast-radius reviews, state the one load-bearing

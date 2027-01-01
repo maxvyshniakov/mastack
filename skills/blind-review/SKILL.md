@@ -21,11 +21,11 @@ description: Use whenever asked to review a branch, diff or change or to check i
    Only the reviewer reads the diff closely enough to tell whether it decides
    between orders of events.
 4. **Reviewer.** Use the Review model in `docs/agents/checks.md`, else run
-   `<this skill's directory>/scripts/role review --against <implementer>` for a
-   single-pass review (excludes only the implementer model; a pin or the next
-   table choice takes it), or `scripts/role review --pair` for two-model panels
-   (which automatically prefers a cross-family pair; never read `models.toml`
-   by eye — only `role` evaluates local pins, `active_families`, and cooldowns).
+   `<this skill's directory>/scripts/role review --against <implementer>` for
+   each pass (excludes only the implementer model; a pin or the next table choice
+   takes it), or `scripts/role review --pair` for two-model panels (which
+   automatically prefers a cross-family pair; never read `models.toml` by eye —
+   only `role` evaluates local pins, `active_families`, and cooldowns).
    Launch per [orchestrate Launch](../orchestrate/SKILL.md#launch) and include
    its note in the report.
 5. **Depth.** Choose before review and state depth + why in the report
@@ -35,17 +35,17 @@ description: Use whenever asked to review a branch, diff or change or to check i
      (changelogs and release history excepted); owner-decided look with a guard
      (cite owner quote/date or guard); non-shipped tooling; tiny CI/config
      tweaks (never exempt diffs touching oracle law files).
-   - **Spec only:** ordinary change.
-   - **Both passes:** core behavior change, blast-radius check, or "behavior
-     identical" refactor.
-   - **Both passes, two models in parallel:** risky surfaces (migrations,
-     auth, money, deletion, process signals, releasing shared holds).
+   - **Both passes (default):** every other diff, one reviewer for `Pass: spec`
+     and a separate one for `Pass: standards`, in parallel.
+   - **Both passes, two models each:** risky surfaces (migrations, auth, money,
+     deletion, process signals, releasing shared holds).
 6. **Unit.** One contract per review: one subsystem, <= ~20 files or 1,500
    changed lines. Split larger diffs by subsystem into parallel reviews (each
    gets full file list and shared seams). Batch small unreviewed changes of one
    subsystem into one diff. When doc/changelog claims need mechanical
    verification, the **coordinator** spawns a flat sibling `scout` pass beside
-   the reviewer. A second reviewer must be a different model, not a repeat run.
+   the reviewer. A second reviewer of the same pass must be a different model, not
+   a repeat run.
 
 ## Review blind
 
@@ -54,8 +54,8 @@ places as open questions — never the rest of the implementer's report or its
 assurances. Reviewers are read-only, run no gates,
 and use `0` subagents (`depth <= 1`): never spawn child subagents; batch
 parallel whole-file reads of changed files and immediate callers first-hand. Run
-required passes in separate contexts, never merged or reranked, one reviewer
-each, and name the pass in its brief (a reviewer told no pass runs spec only):
+both passes in separate contexts, never merged or reranked, one reviewer each,
+and name the pass in its brief (a reviewer told no pass runs spec only):
 
 - `Pass: spec`: missing, partial, unasked, or wrong behavior, quoting the spec
   line.
@@ -85,9 +85,9 @@ deletion, or process signals, and always in
 [orchestrated lanes](../orchestrate/SKILL.md#run). What it changed decides how:
 
 - **Localized fixes: a fix check.** Send the fix diff alone back to the same
-  reviewer (a fresh run of the same model with its findings, when the session is
-  gone). It answers two questions: is each finding resolved, and did a fix break
-  something? Nothing else is a finding.
+  reviewer, each pass its own findings (a fresh run of the same model with its
+  findings, when the session is gone). It answers two questions: is each finding
+  resolved, and did a fix break something? Nothing else is a finding.
 - **Structural rewrite** (new module, new oracle law, changed lifecycle or state
   machine): **a fresh blind review** of `<base>...HEAD`, without the earlier
   findings. Nobody has reviewed that code, and a reviewer anchored on old

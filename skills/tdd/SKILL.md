@@ -66,6 +66,10 @@ or interleaved (webhook, retry, concurrent request, second tab).
   live depends on it — git history owns removals. Treat migration-parity and
   source-patching replay harnesses as temporary scaffolding to delete once
   native unit or domain suites own the contract.
+- One rule, one test: find the test that already pins the rule and extend its
+  table; never add a second test, or a hand-rolled copy of a shared fixture, for
+  the same rule. A subprocess test passes its own environment and removes its
+  children and temp dirs.
 - Isolate parallel tests: never mutate process-global state (`cwd`, env vars,
   singletons, or fixed ports) across concurrent tests without a mutex or
   subprocess isolation, and always restore it in a cleanup/drop guard.

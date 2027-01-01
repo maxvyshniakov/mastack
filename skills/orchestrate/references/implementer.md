@@ -65,11 +65,40 @@ comments first.
    `Refs #N` (not `Fixes #N`) in branch commits so only the orchestrator's
    merge commit decides `Fixes #N` vs `Refs #N`. Leave the worktree clean.
 3. Run the test-hygiene check, when `docs/agents/checks.md` names one, before
-   committing new or edited tests. Keep a test only if it fails when our
-   behavior breaks: no tautologies, library passthroughs, tombstones of removed
-   code, or source greps.
+   committing new or edited tests, and check the diff against the list below.
 4. Run focused checks synchronously before ending your turn. Stop any servers or
    background processes you started before handing back.
+
+Review fails your diff on these (project rules override); clear them before hand-back:
+
+<!-- standards:begin -->
+- **Code the diff adds:** a second copy of logic, a helper or a test fixture
+  the repo, platform or an installed package already has (cite it); a guard,
+  fallback or `try/catch` for a state the types, callee or caller already
+  exclude (except at a trust boundary: input, network, disk, another process);
+  a failure turned into a normal-looking value or only logged; a pass-through
+  function, one-use helper or re-export hop; an option, prop, flag or export
+  nobody varies or calls.
+- **Code the diff leaves behind:** the old path, alias or branch kept beside
+  the new one with no caller; code only its own tests use; a listener, timer,
+  observer, child process or lock not released on close, re-entry and
+  interruption.
+- **Comments and suppressions:** comments that narrate the edit or contradict
+  the code; bare `IMPORTANT` / `do not remove` with no external reason or
+  guard (`UPSTREAM(...)` marks and public API doc contracts excepted); a new
+  lint or type suppression or `!important` (look up what the rule catches).
+- **Tests and checks that cannot fail:** name the product change that turns
+  each new or edited one red. Fails: asserts in a loop or `if` that can run
+  zero times; a loop over states (theme, direction, engine) that never asserts
+  each took effect; a parser or lookup whose miss reads as a pass; a self-skip
+  when a tool or service is missing; constant asserts or expected values
+  recomputed from the code; a check the gate never runs.
+- **Tests that check the wrong thing:** the library or type checker instead of
+  our code; a mock or fixture in a state production cannot produce;
+  class-name, CSS-text or one component's source-text asserts; tombstones of
+  removed features; one rule tested twice; fixed sleeps or wall-clock asserts
+  outside perf suites.
+<!-- standards:end -->
 
 ## Review fixes
 

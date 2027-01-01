@@ -44,6 +44,25 @@ def garden_caps(text: str) -> list[str]:
     return caps
 
 
+STANDARDS_RE = re.compile(r"^<!-- standards:begin -->\n.*?^<!-- standards:end -->$", re.DOTALL | re.MULTILINE)
+STANDARDS_ANCHORS = ("tombstones", "try/catch", "zero times", "UPSTREAM(...)")
+
+
+def standards_problems(reviewer: str, implementer: str) -> list[str]:
+    """Why the two briefs do not carry one and the same Standards block; empty when they do."""
+    problems, blocks = [], []
+    for name, text in (("reviewer-brief.md", reviewer), ("implementer.md", implementer)):
+        found = STANDARDS_RE.findall(text)
+        if len(found) != 1:
+            problems.append(f"{name}: {len(found)} standards blocks, expected 1")
+            continue
+        blocks.append(found[0])
+        problems += [f"{name}: standards block misses {word!r}" for word in STANDARDS_ANCHORS if word not in found[0]]
+    if len(blocks) == 2 and blocks[0] != blocks[1]:
+        problems.append("standards blocks differ: copy the one in reviewer-brief.md into implementer.md")
+    return problems
+
+
 def heading_slugs(text: str) -> set[str]:
     """GitHub's anchors for the headings of a Markdown file, fenced blocks aside."""
     slugs: set[str] = set()
@@ -301,6 +320,27 @@ class SkillLintTests(unittest.TestCase):
             self.assertTrue(garden_caps(capped), capped)
         self.assertEqual(garden_caps("- `Least sure:` up to 3 calls\n- `Garden:` what you saw"), [])
         self.assertEqual(garden_caps("- `Garden:` what you saw\n\nRun up to 3 checks."), [])
+
+    def test_reviewer_and_implementer_share_one_standards_block(self):
+        reviewer = (SKILLS_DIR / "blind-review" / "references" / "reviewer-brief.md").read_text()
+        implementer = (SKILLS_DIR / "orchestrate" / "references" / "implementer.md").read_text()
+        self.assertEqual(standards_problems(reviewer, implementer), [])
+
+    def test_standards_block_check_bites(self):
+        block = f"<!-- standards:begin -->\n- {', '.join(STANDARDS_ANCHORS)}.\n<!-- standards:end -->\n"
+        self.assertEqual(standards_problems(f"Reviewer.\n\n{block}", f"Implementer.\n\n{block}\nMore.\n"), [])
+        for what, drifted in (
+            ("one character", block.replace("zero times, ", "zero times; ")),
+            ("missing block", "No block.\n"),
+            ("empty block", "<!-- standards:begin -->\n<!-- standards:end -->\n"),
+            ("second block", block + block),
+        ):
+            with self.subTest(what):
+                self.assertNotEqual(standards_problems(block, drifted), [])
+        for word in STANDARDS_ANCHORS:
+            with self.subTest(word):
+                without = block.replace(word, "")
+                self.assertNotEqual(standards_problems(without, without), [])
 
     def test_contract_names_every_skill_that_triages_garden_and_the_label(self):
         row = next(
