@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`bin/garden` files and lists `garden` issues.** `add` refuses items below
+  the floor (`P3`, or an unverified `P2`) and items without a location, proof
+  and cost, stamps the SHA, creates the label when missing, and stops when an
+  open item already covers the file or directory; `seen` comments a repeated
+  sighting; `list --paths` returns the items on given paths, worst first;
+  `migrate` labels old issues titled `(Garden)`. `orchestrate` carries it as
+  `scripts/garden`.
 - **`ui-review` always takes the role's first choice.** The skill no longer passes
   `--against <implementer>`, which dropped the default critic (`opus`) whenever
   the same model had built the screens.

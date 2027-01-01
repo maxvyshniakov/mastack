@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""File, re-sight and list `garden` issues: defects agents saw outside their task.
+
+    bin/garden add --repo R --size small|branch --state verified|unverified --sev P1|P2 --loc FILE:LINE
+                   --title ROOT --proof PROOF --cost COST [--sha SHA] [--force-new] [--dry-run]
+    bin/garden seen N --repo R --proof PROOF [--sha SHA]
+    bin/garden list [--repo R] [--paths GLOB,...] [--json]
+    bin/garden migrate [--repo R] [--dry-run]
+
+`add` files one root cause as one issue with the `garden` label (created when missing). Below the floor (a P3, or an
+unverified P2) it files nothing. --loc takes paths relative to the repository; further sites of the same root follow
+after commas. An open garden issue on the same file or in the same directory stops it, unless --force-new.
+`seen` comments a repeated sighting. Both stamp --sha, by default HEAD of the current directory, so run them in the
+checkout the defect was seen in.
+
+`list` prints P1 first, then items seen again, then verified P2, then items that state neither. In --paths `*` stays
+inside one directory, `**` crosses them, a named directory stands for all below it, and brackets are literal.
+`migrate` labels open issues that still carry `(Garden)` in the title. Without --repo, `gh` uses the current checkout.
+
+Exit status:
+  0  done
+  1  below the garden floor, nothing filed
+  2  wrong arguments, or git or gh failed
+  3  an open garden issue already covers the file or directory, nothing filed
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import posixpath
+import re
+import subprocess
+import sys
+
+LABEL = "garden"
+LIMIT = 1000  # also the most `gh issue list --search` can return
+SHA_RE = re.compile(r"[0-9a-fA-F]{4,40}")
+SITE_RE = re.compile(r"(?P<path>[^:]*[^\s:]):\d+(?:-\d+)?")
+TAG = r"\[(?:small|branch|verified|unverified|P[0-3])\]"
+# An item line as `add` writes it, or with the `W1` id and the missing severity of a hand-filed one.
+ITEM_RE = re.compile(rf"^(?:\W*W\d+\s+)?(?P<tags>(?:{TAG}\s+)+)(?P<sites>.+?) — ", re.MULTILINE)
+SITE_IN_TEXT_RE = re.compile(r"[^\s`'\"<>()|,;:]*[./][^\s`'\"<>()|,;:]*:\d+")
+WILD = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+SEEN_RE = re.compile(r"\W*seen again\b", re.IGNORECASE)
+
+
+class Failed(Exception):
+    """git or gh failed, or answered with something else than asked (exit 2)."""
+
+
+def output(argv: list[str], what: str) -> str:
+    try:
+        done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    except OSError as error:
+        raise Failed(f"cannot run {argv[0]}: {error.strerror or error}") from None
+    if done.returncode:
+        detail = (done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}").splitlines()[0]
+        raise Failed(f"{what}: {detail}")
+    return done.stdout.strip()
+
+
+def gh(repo: str | None, *args: str, what: str) -> str:
+    return output(["gh", *args, *(["--repo", repo] if repo else [])], what)
+
+
+def gh_list(repo: str | None, *args: str, what: str) -> list[dict]:
+    text = gh(repo, *args, "--limit", str(LIMIT), what=what)
+    try:
+        rows = json.loads(text)
+    except ValueError:
+        rows = None
+    if not isinstance(rows, list):
+        raise Failed(f"{what}: gh did not answer with a list")
+    if len(rows) >= LIMIT:
+        raise Failed(f"{what}: {LIMIT} or more, and gh returns no more than that")
+    return rows
+
+
+# Arguments
+
+
+def text(value: str) -> str:
+    """One non-empty line: the item is one line, so a line break in a proof must not end it."""
+    line = " ".join(value.split())
+    if not line:
+        raise argparse.ArgumentTypeError("must not be empty")
+    return line
+
+
+def commit(value: str) -> str:
+    if not SHA_RE.fullmatch(value):
+        raise argparse.ArgumentTypeError(f"{value!r} is not a commit SHA (4 to 40 hex digits)")
+    return value
+
+
+def issue_number(value: str) -> int:
+    if not re.fullmatch(r"[1-9][0-9]*", value):
+        raise argparse.ArgumentTypeError(f"{value!r} is not an issue number")
+    return int(value)
+
+
+def sites(value: str) -> list[str]:
+    found = []
+    for site in value.split(","):
+        match = SITE_RE.fullmatch(site.strip())
+        if not match:
+            raise argparse.ArgumentTypeError(f"{site.strip()!r} is not file:line")
+        # An absolute path would publish the home directory, and matches no other item.
+        if match["path"].startswith(("/", "~")) or posixpath.normpath(match["path"]).startswith(".."):
+            raise argparse.ArgumentTypeError(f"{site.strip()!r} is not relative to the repository")
+        found.append(posixpath.normpath(site.strip()))
+    return found
+
+
+def globs(value: str) -> list[re.Pattern]:
+    if "{" in value:
+        raise argparse.ArgumentTypeError("braces are not supported: write each glob out, separated by commas")
+    patterns = []
+    for glob in filter(None, (part.strip() for part in value.split(","))):
+        glob = posixpath.normpath(glob)
+        glob = "**" if glob == "." else glob
+        regex = "".join(WILD.get(piece) or re.escape(piece) for piece in re.split(r"(\*\*/|\*\*|\*|\?)", glob))
+        below = "" if re.search(r"[*?][^/]*$", glob) else "(?:/.*)?"
+        patterns.append(re.compile(regex + below))
+    if not patterns:
+        raise argparse.ArgumentTypeError("names no path")
+    return patterns
+
+
+# Issues
+
+
+def path_of(site: str) -> str:
+    return posixpath.normpath(SITE_RE.fullmatch(site)["path"])
+
+
+def read_item(issue: dict) -> dict:
+    """What an issue says about itself: severity and state (None when unstated), sites, and repeated sightings."""
+    body = issue["body"].replace("\r\n", "\n")
+    line = ITEM_RE.search(body)
+    tags = re.findall(r"[\w]+", line["tags"]) if line else []
+    found = [site.strip(" `") for site in line["sites"].split(",")] if line else []
+    found = [site for site in found if SITE_RE.fullmatch(site)]
+    if not found:  # filed by hand, so any place it names may be the one
+        found = SITE_IN_TEXT_RE.findall(f"{issue['title']}\n{body}")
+    return {
+        "number": issue["number"], "title": issue["title"], "url": issue["url"],
+        "sev": next((tag for tag in tags if re.fullmatch(r"P\d", tag)), None),
+        "state": next((tag for tag in tags if tag.endswith("verified")), None),
+        "locations": found,
+        "seen_again": sum(bool(SEEN_RE.match(comment["body"])) for comment in issue["comments"]),
+    }
+
+
+def rank(item: dict) -> tuple:
+    if item["sev"] == "P1":
+        group = 0
+    elif item["seen_again"]:
+        group = 1
+    else:
+        group = 2 if (item["sev"], item["state"]) == ("P2", "verified") else 3
+    return group, item["number"]
+
+
+def open_items(repo: str | None) -> list[dict]:
+    issues = gh_list(repo, "issue", "list", "--state", "open", "--label", LABEL,
+                     "--json", "number,title,body,comments,url", what="cannot list the open garden issues")
+    return sorted(map(read_item, issues), key=rank)
+
+
+def describe(item: dict) -> str:
+    facts = [f"issue {item['number']}", item["sev"] or "P?", item["state"] or "state unknown"]
+    if item["seen_again"]:
+        facts.append(f"seen again x{item['seen_again']}")
+    return "  ".join([*facts, ", ".join(item["locations"]) or "no location", item["title"], item["url"]])
+
+
+def ensure_label(repo: str | None) -> None:
+    labels = gh_list(repo, "label", "list", "--search", LABEL, "--json", "name", what="cannot list the labels")
+    if LABEL not in {label["name"].lower() for label in labels}:
+        gh(repo, "label", "create", LABEL, "--color", "0E8A16",
+           "--description", "Defect an agent saw outside its task", what=f"cannot create the {LABEL} label")
+
+
+def head() -> str:
+    try:
+        return output(["git", "rev-parse", "--short", "HEAD"], "cannot read HEAD")
+    except Failed as error:
+        raise Failed(f"{error} (run it in the checkout, or pass --sha)") from None
+
+
+# Commands
+
+
+def add(args: argparse.Namespace) -> int:
+    if args.sev == "P3" or (args.sev, args.state) == ("P2", "unverified"):
+        print(f"garden: {args.state} {args.sev} is below garden floor: reject at triage", file=sys.stderr)
+        return 1
+    sha = args.sha or head()
+    if not args.force_new:
+        paths = {path_of(site) for site in args.loc}
+        directories = {posixpath.dirname(path) for path in paths}
+        matches = [item for item in open_items(args.repo)
+                   if any(posixpath.dirname(path_of(site)) in directories for site in item["locations"])]
+        if matches:
+            for item in matches:
+                print(describe(item))
+            print("garden: open items on the same file or directory. Same root: run\n"
+                  + "".join(f"  garden seen {item['number']} --repo {args.repo} --proof <proof>\n" for item in matches)
+                  + "Another root: repeat with --force-new.", file=sys.stderr)
+            return 3
+    body = (f"[{args.size}] [{args.state}] [{args.sev}] {', '.join(args.loc)} — {args.title}"
+            f" · proof: {args.proof} · cost: {args.cost}\n\nSeen at `{sha}`.")
+    if args.dry_run:
+        print(f"dry run, would file in {args.repo}: {args.title}\n\n{body}")
+        return 0
+    ensure_label(args.repo)
+    print(gh(args.repo, "issue", "create", "--title", args.title, "--body", body, "--label", LABEL,
+             what="cannot file the issue"))
+    return 0
+
+
+def seen(args: argparse.Namespace) -> int:
+    print(gh(args.repo, "issue", "comment", str(args.number), "--body",
+             f"seen again ({args.sha or head()}): {args.proof}", what=f"cannot comment on issue {args.number}"))
+    return 0
+
+
+def show(args: argparse.Namespace) -> int:
+    items = open_items(args.repo)
+    if args.paths:
+        if lost := [str(item["number"]) for item in items if not item["locations"]]:
+            print(f"garden: no location to match in issue {', '.join(lost)}", file=sys.stderr)
+        items = [item for item in items
+                 if any(glob.fullmatch(path_of(site)) for glob in args.paths for site in item["locations"])]
+    if args.json:
+        print(json.dumps(items, indent=2, ensure_ascii=False))
+    else:
+        for item in items:
+            print(describe(item))
+    return 0
+
+
+def migrate(args: argparse.Namespace) -> int:
+    issues = gh_list(args.repo, "issue", "list", "--state", "open", "--search", "Garden in:title",
+                     "--json", "number,title,labels", what="cannot list the issues titled (Garden)")
+    old = [issue for issue in issues if "(garden)" in issue["title"].lower()
+           and LABEL not in {label["name"].lower() for label in issue["labels"]}]
+    if old and not args.dry_run:
+        ensure_label(args.repo)
+    for issue in old:
+        if not args.dry_run:
+            gh(args.repo, "issue", "edit", str(issue["number"]), "--add-label", LABEL,
+               what=f"cannot label issue {issue['number']}")
+        print(f"{'would label' if args.dry_run else 'labelled'} issue {issue['number']}  {issue['title']}")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    command = commands.add_parser("add", help="file one item as an issue")
+    command.set_defaults(run=add)
+    command.add_argument("--repo", type=text, required=True, metavar="OWNER/NAME")
+    command.add_argument("--size", choices=("small", "branch"), required=True)
+    command.add_argument("--state", choices=("verified", "unverified"), required=True)
+    command.add_argument("--sev", choices=("P1", "P2", "P3"), required=True, help="P3 is always below the floor")
+    command.add_argument("--loc", type=sites, required=True, metavar="FILE:LINE[,FILE:LINE...]")
+    command.add_argument("--title", type=text, required=True, help="the root cause")
+    command.add_argument("--proof", type=text, required=True, help="command and result, count, or rule contradicted")
+    command.add_argument("--cost", type=text, required=True, help="what it breaks or keeps costing")
+    command.add_argument("--sha", type=commit)
+    command.add_argument("--force-new", action="store_true", help="file beside an open item on the same paths")
+    command.add_argument("--dry-run", action="store_true", help="print the issue, write nothing")
+
+    command = commands.add_parser("seen", help="comment a repeated sighting")
+    command.set_defaults(run=seen)
+    command.add_argument("number", type=issue_number)
+    command.add_argument("--repo", type=text, required=True, metavar="OWNER/NAME")
+    command.add_argument("--proof", type=text, required=True)
+    command.add_argument("--sha", type=commit)
+
+    command = commands.add_parser("list", help="list the open items")
+    command.set_defaults(run=show)
+    command.add_argument("--repo", type=text, metavar="OWNER/NAME")
+    command.add_argument("--paths", type=globs, metavar="GLOB[,GLOB...]")
+    command.add_argument("--json", action="store_true")
+
+    command = commands.add_parser("migrate", help="label open issues titled (Garden)")
+    command.set_defaults(run=migrate)
+    command.add_argument("--repo", type=text, metavar="OWNER/NAME")
+    command.add_argument("--dry-run", action="store_true")
+
+    args = parser.parse_args()
+    try:
+        return args.run(args)
+    except Failed as error:
+        print(f"garden: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -21,7 +21,9 @@ Read these before installing; they are short.
   Antigravity transcripts and indexes owner messages into `owner-turns.jsonl`,
   which `turns` searches), `quiet-cap` (`bin/quiet-cap`), `worktree-gc`
   (`bin/worktree-gc`, deletes merged, idle worktrees and their branches), `ci`
-  (`bin/ci`, runs `git` and `gh` to read a commit's CI runs), and
+  (`bin/ci`, runs `git` and `gh` to read a commit's CI runs), `garden`
+  (`bin/garden`, runs `git` and `gh`; files, comments and labels issues in the
+  repository it is given), and
   `video-feedback/scripts/transcribe_video_feedback.py` (runs `ffmpeg` and a
   local Whisper on a file you name) with its test.
 - **`bin/install`** creates symlinks in `~/.claude/skills`, `~/.agents/skills`,

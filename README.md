@@ -487,6 +487,9 @@ another language. See [evals/README.md](evals/README.md).
 - `bin/ci <repo> <sha>` prints the CI runs of a commit after making a short
   SHA full, and exits 0 only when runs exist, are completed and none failed
   (1 failed, 2 unreadable, 3 no runs, 4 still running).
+- `bin/garden add|seen|list|migrate` files, re-sights, lists and labels `garden`
+  issues through `gh`; `add` refuses items below the floor (exit 1) and paths an
+  open item already covers (exit 3).
 - After a new model ships: run the evals (use `--without-skill` for no-op
   checks), then reread each skill and delete any line the model would follow
   without being told.
