@@ -18,7 +18,9 @@ two branches cut the same number and rebase hides it as a changelog conflict.
 2. Fetch and rebase onto the release branch.
 3. On a changelog conflict, place your entries under `Unreleased` above the
    newest release. Never edit a released section.
-4. Run `lanefather tickets --check` before cutting a version.
+4. When `lanefather` is configured for the repo, run
+   `lanefather tickets --check` before cutting a version and reconcile any
+   flagged tickets before proceeding.
 5. Decide from the facts before running anything: level (`patch`, `minor`,
    `major`), any `Breaking` entry, first publication, or visibility/access/Pages
    changes. Never cut or tag until every check `docs/agents/checks.md` maps to

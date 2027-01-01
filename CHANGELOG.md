@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Standardized ticket outcomes across `commit`, `push`, `orchestrate`,
+  `release`, `to-spec`, and `audit`.** Commits require explicit `Fixes #N` /
+  `Refs #N` keywords per ticket (with lane workers using `Refs #N` so the
+  orchestrator's merge commit decides completion), `push` follows up on the
+  promote tool's `tickets:` summary line when printed, `release` runs
+  `lanefather tickets --check` when configured before cutting, and `to-spec` /
+  `audit` record multi-finding tickets as markdown task lists.
 - **`bin/worktree-gc --landed` takes the owner's word for a squash.** A
   bundle whose several commits landed as one squash stayed `unknown` for
   ever, since Git cannot prove it. With `--landed` and explicit paths the two

@@ -56,8 +56,9 @@ comments first.
 ## Before reporting
 
 1. Merge the integration branch tip into your branch once.
-2. Commit in the repository's style, with the reason in the body. Leave the
-   worktree clean.
+2. Commit in the repository's style, with the reason in the body. Use
+   `Refs #N` (not `Fixes #N`) in branch commits so only the orchestrator's
+   merge commit decides `Fixes #N` vs `Refs #N`. Leave the worktree clean.
 3. Run the test-hygiene check, when `docs/agents/checks.md` names one, before
    committing new or edited tests; follow `tdd` (`## Tests worth keeping`).
 4. Run focused checks synchronously before ending your turn. Stop any servers or
@@ -79,8 +80,8 @@ check on risky surfaces the orchestrator runs.
 
 Do not post your verification report as a comment on the GitHub ticket before
 blind review finishes — reviewers read the ticket and must not see your
-self-assessment. Leave the ticket open; the orchestrator posts the reconciled
-verification comment and merge SHA after merge.
+self-assessment. Leave the ticket open; the orchestrator records `Fixes #N`
+(or `Refs #N` plus a remaining-work comment) when merging.
 
 Return a concise hand-back summary to the orchestrator containing:
 

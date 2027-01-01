@@ -39,8 +39,9 @@ branch, deploy, unseen CI). Never guess a destination.
 - Rejected: fetch, read what landed, rebase, push again. Never force.
 - Gate red in the hook: [Red check](#red-check).
 - Confirm with `git ls-remote`; if newer commits arrived, check yours are ancestors.
-- After pushing, act on the `tickets:` summary line: comment what remains for
-  `Refs`, tick completed checklist items, and verify closed tickets.
+- After pushing, when the promote tool prints a `tickets:` line, act on it:
+  comment what remains for `Refs`, tick completed checklist items, and verify
+  closed tickets.
 
 ## CI
 

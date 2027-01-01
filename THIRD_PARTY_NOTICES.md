@@ -117,7 +117,7 @@ when you install it.
 |---|---|---|
 | [Claude Code](https://code.claude.com/docs), [Codex CLI](https://github.com/openai/codex) | every skill, `bin/eval` | The agents the pack is written for |
 | [GitHub CLI](https://cli.github.com) (`gh`) | `push`, `status`, `orchestrate`, others | Tracker and CI access |
-| [fathers](https://github.com/maxvyshniakov/fathers) (`slotfather`, `lanefather`, `spawnfather`, `tokenfather`, `godfather`) | `lease_guard`, `release_guard`, `simctl_boot`, `iterate`, `orchestrate`, `audit`, `status` | Optional companion CLI suite by the same author (MIT) |
+| [fathers](https://github.com/maxvyshniakov/fathers) (`slotfather`, `lanefather`, `spawnfather`, `tokenfather`, `godfather`) | `lease_guard`, `release_guard`, `simctl_boot`, `iterate`, `orchestrate`, `audit`, `status`, `push`, `release` | Optional companion CLI suite by the same author (MIT) |
 | [FFmpeg](https://ffmpeg.org/legal.html), [OpenAI Whisper](https://github.com/openai/whisper) or [mlx-whisper](https://github.com/ml-explore/mlx-examples) | `video-feedback` | `mlx_whisper` downloads the `mlx-community/whisper-large-v3-mlx` weights on first use |
 | [Playwright](https://playwright.dev), Safari Technology Preview and `safaridriver` | `browser-verify` | Browser engines for screenshots |
 

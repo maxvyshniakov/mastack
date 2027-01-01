@@ -95,9 +95,9 @@ When the owner chooses or changes role models in a session (unless explicitly
      before running the final check, then merge into integration. Route red
      checks to the breaking worker; resolve trivial conflicts yourself, real
      ones in the worker branch.
-   - End the merge message with `Fixes #N` when complete, or `Refs #N` and
-     comment what remains for partial work. Routine project-tracker bookkeeping
-     needs no permission.
+   - Workers write `Refs #N` in branch commits; end the merge message with
+     `Fixes #N` when complete, or `Refs #N` and comment what remains for
+     partial work. Routine project-tracker bookkeeping needs no permission.
    - For findings on **unreviewed merged branches**, take one fix round without
      a second review (see
      [unreviewed merged branches](references/batch-verification.md#unreviewed-merged-branches)).
