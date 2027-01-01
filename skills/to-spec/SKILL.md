@@ -51,6 +51,8 @@ not. Write the contract instead:
 - expected result for every outcome, failures included;
 - independently checkable acceptance criteria;
 - interfaces and behavior, not steps in files;
+- for multi-finding, audit, or umbrella tickets, list each finding as a
+  markdown task-list item (`- [ ] ...`) in the issue body;
 - for multi-actor protocols, handover races, or token/lease lifecycles, turn
   minimal counterexamples (from real-code BFS or a scratch `tla-ts` check per
   [architecture](../architecture/SKILL.md#protocol-checks-multi-actor--liveness))

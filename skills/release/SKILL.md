@@ -18,7 +18,10 @@ two branches cut the same number and rebase hides it as a changelog conflict.
 2. Fetch and rebase onto the release branch.
 3. On a changelog conflict, place your entries under `Unreleased` above the
    newest release. Never edit a released section.
-4. Decide from the facts before running anything: level (`patch`, `minor`,
+4. When `lanefather` is configured for the repo, run
+   `lanefather tickets --check` before cutting a version and reconcile any
+   flagged tickets before proceeding.
+5. Decide from the facts before running anything: level (`patch`, `minor`,
    `major`), any `Breaking` entry, first publication, or visibility/access/Pages
    changes. Never cut or tag until every check `docs/agents/checks.md` maps to
    the paths in the release diff has run green on the commit being released.
@@ -32,7 +35,7 @@ two branches cut the same number and rebase hides it as a changelog conflict.
      approval (public npm packages should publish via CI OIDC / Trusted
      Publishing gated by a GitHub Environment with required reviewer approval,
      with no publish tokens in the local agent shell).
-5. Push refused because a peer landed during the gate: drop your release commit,
+6. Push refused because a peer landed during the gate: drop your release commit,
    rebase, move your entries back under `Unreleased`, and cut again.
 
 Registry versions are immutable. If someone else published a number, take the next

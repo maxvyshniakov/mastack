@@ -99,6 +99,7 @@ Also list what is already fast and clean so a fix does not regress it.
    speedup, verify it introduces no shared-directory write race, no
    `--testable`/debug-to-production provenance mix, no stale-artifact trap in
    single-file TDD, and stays within peak RAM bounds. Tag tracker issues created
-   from audit findings with the `audit` label (create the label if missing);
-   `audit` tickets follow the close rule in
+   from audit findings with the `audit` label (create the label if missing),
+   storing each finding as a markdown task-list item (`- [ ] ...`) in the ticket
+   body rather than a bare count; `audit` tickets follow the close rule in
    [retro](../retro/SKILL.md#prove-it-bites).
