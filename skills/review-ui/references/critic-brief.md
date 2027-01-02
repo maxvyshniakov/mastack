@@ -39,8 +39,8 @@ temporary script, log, and capture under absolute paths inside the report folder
 - `P1`: a visible defect that makes a screen hard to read or use, or dishonest; a
   broken owner decision; on a screen the change adds or redesigns, also the wrong
   component or obvious noise. These are what the owner sends back, so they block.
-- `P2`: any other fault, new ones included, that leaves the screen readable and
-  usable: a button a few pixels past its bar in one language at one width.
+- `P2`: any other fault (new or pre-existing) that leaves the screen readable
+  and usable.
 
 ## Output
 

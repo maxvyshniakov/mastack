@@ -42,14 +42,12 @@ Without that, look for
 
 ## After the merge
 
-Whoever promoted runs the gap command once per promote that changed an owned
-function or its suite: on the changed source files only, against the everyday
-branch's tip before the promote, in the background through the slot wrapper at
-`--priority batch`. (`@tanstack/oracles` `0.0.11+` shares its evidence store
-across worktrees, reports `uncovered` instead of `unowned`, and has
-`oracle-gaps start` / `watch` / `stop`.) A gap that survives in a changed
-function goes back to the lane's worker, if still fresh, as a small lane with a
-stronger law; otherwise it becomes a ticket.
+After a promote that changed an owned function or its suite, whoever promoted
+runs the gap command in the background through the slot wrapper
+(`--priority batch --yieldable`), on the changed source files only, against the
+everyday branch's tip before the promote. A surviving gap in a changed function
+goes back to the lane's worker (if still fresh) as a small lane with a stronger
+law, or becomes a ticket.
 
 ## Reviewing
 

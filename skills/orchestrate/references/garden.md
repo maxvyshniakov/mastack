@@ -53,6 +53,8 @@ add `N untriaged`.
   already needs (never `verify:browser` for a `verify`-only wave).
 - **No hold, drop on red.** Features never wait for that lane; revert its merge
   when the batch gate's bisect blames it.
+- **Backlog cap:** at 10 open `garden` issues in a repository, clear some in
+  the next lane there before opening new feature work.
 - **No chains.** A `W*` found inside a garden lane waits for a future session.
   Once the feature frontier is empty, run one standalone garden batch, only for
   an open `P1` or `>= 3` clustered verified `P2`, then `Finish`.

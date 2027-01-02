@@ -61,7 +61,7 @@ When the owner chooses or changes role models in a session (unless explicitly
 
 ## Run
 
-4. **Launch implementers.** Point at the spec and tickets, never paste.
+4. **Launch implementers.** Point at the spec and tickets rather than pasting them.
    Give each worker its base branch, expected file scope, nearby parallel
    scopes, focused check commands, and any project brief additions. Lanes run
    focused checks only; the full gate runs once, on the merged batch. Keep
@@ -100,20 +100,15 @@ When the owner chooses or changes role models in a session (unless explicitly
    review blind, an assurance does not. Diffs touching oracle suites or code
    they own are never review-exempt; pass what
    [Set up](../blind-review/SKILL.md#set-up) names for them. Triage findings on
-   arrival and send check failures plus
-   valid findings once to the implementer (the same worker if still fresh, else
-   a fresh one with findings and diff). It fixes, the fix round is looked at once
-   ([how](../blind-review/SKILL.md#one-round-of-fixes)), the final check runs
-   once, and you merge:
-   - **Localized:** send the fix diff to the same reviewer thread
-     (`t3_thread_send`) for the fix check.
-   - **Structural:** launch a fresh blind review of `<base>...HEAD`, without the
-     earlier findings.
+   arrival and send check failures plus valid findings once to the implementer
+   (the same worker if still fresh, else a fresh one with findings and diff).
+   After the fix round, run the single post-fix check
+   ([localized vs structural](../blind-review/SKILL.md#one-round-of-fixes)), run
+   the final check once, and merge.
 
    Wait for completion notices; never poll.
-6. **Merge** when checks are green and every finding is dispositioned (`fixed:`,
-   `rejected:`, or `ticket:` for a `P2`, per
-   [what holds a merge](../blind-review/SKILL.md#one-round-of-fixes)):
+6. **Merge** when checks are green and every finding is dispositioned per
+   [blind-review](../blind-review/SKILL.md#one-round-of-fixes):
    - Merge the latest integration tip into the worker branch (or rebase cleanly)
      before running the final check, then merge into integration. Route red
      checks to the breaking worker; resolve trivial conflicts yourself, real

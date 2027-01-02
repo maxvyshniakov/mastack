@@ -70,8 +70,8 @@ Give each finding a stable id (`F1`, `F2`, …), severity (`P0`: loss of data,
 money or access, security/auth breach, crash, or broken public contract; `P1`:
 behavior bug or missing requirement; `P2`: minor defect, edge-case gap, or maintainability
 issue; `P3`: non-blocking note), file and line, what is wrong, a concrete
-scenario (inputs → wrong result), and how it was verified. Only `P0` and `P1`
-hold the merge: label by the harm, never to get a fix in. Pre-existing defects
+scenario (inputs → wrong result), and how it was verified. Only `P0`/`P1` hold a
+merge; rate by harm, not to force a fix. Pre-existing defects
 in untouched base code are not `F*` unless the diff copies or newly reaches
 them — route them to Part 2 `W*`.
 

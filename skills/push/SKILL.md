@@ -65,9 +65,9 @@ step before running anything again, then act by cause.
   slot wrapper with no other heavy job running, ticketed or not.
   - First sighting, rerun green: file a ticket with the test, log lines and
     run conditions, then finish the push.
-  - Seen again within 7 days: start one repair lane now, beside the one rerun,
-    at most one per repository. Other lanes go on. If it fails again after the
-    fix, or the cause is upstream, tell the owner.
+  - Seen again within 7 days: start one repair lane per repository beside the
+    rerun; other lanes continue. Escalate to the owner if it recurs after a fix
+    or is upstream.
   - Rerun red too, on any test: stop rerunning and wait for the fix.
 
 Fix a flake via [debug](../debug/SKILL.md) on its own branch from the everyday

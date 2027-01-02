@@ -45,12 +45,12 @@ first-hand before writing findings.
    binary). Trace the **DAG critical path and single-check tail**.
    Rank by `runs × time` and wall-clock critical path; a speedup pays back in
    proportion to run frequency. Name each number's source.
-5. **Gate settings**, only when the machine or its slots changed, a step was added
-   or split, a gate's median rose by a quarter, or the tool warned. Compare slots,
-   floors, `memory`, `worker_memory`, `timeout` and `not_with` with recorded runs
-   on this machine (`slotfather stats`). A number from another machine or without a
-   source is a finding. Prove a change with three gates. Never loosen `inputs`,
-   `needs`, `canary`, review paths or retries for speed.
+5. **Gate settings** (only when the machine/slots changed, a step was added or
+   split, gate median rose >=25%, or the tool warned). Compare declared resource
+   limits and concurrency exclusions against recorded runs on this machine
+   (`slotfather stats`); unsourced or other-machine numbers are findings, and
+   changes need three green gates. Keep scope, dependencies, review paths, and
+   retries intact.
 
 ## Questions
 

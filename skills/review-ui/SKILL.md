@@ -54,9 +54,8 @@ Leave out what you expect it to find and which parts you think are fine.
   before the batch gate: `fixed:<sha>`, `ticket:<link>` or `rejected:<reason>`,
   with `fix_layer` (`app` vs `owned-pkg` per `docs/agents/domain.md`) assigned
   by the coordinator during triage. `P0`/`P1` introduced by the change are
-  fixed, or the owner accepts them by name. A `P2` is fixed in that same round, or
-  ticketed when nothing else is open. A `P2` or Garden item without an
-  outcome is lost work; Garden items are triaged per
+  fixed (with `P2`s swept in the same round), or the owner accepts them by name;
+  with only `P2`s open, file each so none is lost. Garden items are triaged per
   [garden](../orchestrate/references/garden.md#triage).
 - **Another round** after fixing a `P0`/`P1`, until `approved`. Send it to the same
   critic: it checks its own findings and regressions from the fixes, and raises
