@@ -796,7 +796,7 @@ class T3HealthTests(unittest.TestCase):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="mastack-t3-health-")).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.store = T3Store(self.tmp)
-        self.addCleanup(lambda: self.store.db.close())
+        self.addCleanup(self.store.db.close)
         env = {key: value for key, value in os.environ.items() if not key.startswith("MASTACK_")}
         env.update(HOME=str(self.tmp), MASTACK_HOOK_STATE=str(self.tmp / "state"), MASTACK_CONFIG=str(self.tmp),
                    MASTACK_T3_STORE=str(self.store.path))
@@ -828,6 +828,13 @@ class T3HealthTests(unittest.TestCase):
         self.store.run(self.FABLE, "completed", requested=self.NOW - 90, started=self.NOW - 90, completed=self.NOW - 5)
         self.assertEqual(self.cooling(), {})
 
+    def test_a_newer_shorter_limit_does_not_revive_one_a_completed_run_ended(self):
+        self.store.limit(self.FABLE, failed=self.NOW - 3000, reset=self.NOW + 86400)
+        self.store.run(self.FABLE, "completed", requested=self.NOW - 2000, started=self.NOW - 2000,
+                       completed=self.NOW - 1900)
+        self.store.limit(self.FABLE, failed=self.NOW - 60, reset=self.NOW + 300)
+        self.assertEqual(self.cooling(), {"fable": ("t3:usage_limit", 300)})
+
     def test_models_that_share_a_reset_or_a_limit_without_a_model_cool_the_family(self):
         self.store.limit(self.FABLE, failed=self.NOW - 60, reset=self.NOW + 9000)
         self.store.limit(self.OPUS, failed=self.NOW - 60, reset=self.NOW + 9061)
@@ -836,6 +843,11 @@ class T3HealthTests(unittest.TestCase):
         self.assertEqual(self.cooling()["anthropic"], ("t3:usage_limit", 9060))
         self.store.limit(None, failed=self.NOW - 50, reset=self.NOW + 300, provider="antigravity")
         self.assertEqual(self.cooling()["google"], ("t3:usage_limit", 300))
+        for model, provider in ((self.FABLE, "claudeAgent"), (self.CARBON, "antigravity")):
+            self.assertIn("google", self.cooling(), "a run through another provider proves nothing")
+            self.store.run(model, "completed", requested=self.NOW - 20, started=self.NOW - 20, completed=self.NOW - 5,
+                           provider=provider)
+        self.assertNotIn("google", self.cooling())
 
     def test_a_launch_that_never_reaches_the_provider_cools_its_model_for_30_minutes(self):
         for status, extra in (("starting", {"settled": True}), ("queued", {}), ("running", {"started": self.NOW - 400})):
@@ -890,7 +902,9 @@ class T3HealthTests(unittest.TestCase):
     def test_tests_never_reach_the_real_store_unless_they_name_one(self):
         real = self.tmp / ".t3" / "userdata"
         real.mkdir(parents=True)
-        T3Store(real).limit(self.FABLE, failed=time.time() - 60, reset=time.time() + 9000)
+        store = T3Store(real)
+        self.addCleanup(store.db.close)
+        store.limit(self.FABLE, failed=time.time() - 60, reset=time.time() + 9000)
         now = time.time()
         for name, value in (("unset", None), ("empty", ""), ("missing", str(self.tmp / "none.sqlite"))):
             with self.subTest(name):

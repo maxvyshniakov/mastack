@@ -78,7 +78,8 @@ class Thread(NamedTuple):
 
 
 class Limit(NamedTuple):
-    """A usage limit that has not reset, with no completed run on its model since. Times are seconds since the epoch."""
+    """A usage limit that has not reset, with no completed run since on its model (on its driver, when it names no
+    model). Times are seconds since the epoch."""
     driver: str
     model: str  # "" when the run names none
     failed: float
@@ -175,12 +176,9 @@ def quota_observations(now: float, since: float | None = None) -> Quota:
                 completed[text(driver), text(model)] = _seconds(end) or 0.0
     finally:
         store.close()
-    last_failed: dict[tuple[str, str], float] = {}
-    for limit in limits:
-        key = limit.driver, limit.model
-        last_failed[key] = max(limit.failed, last_failed.get(key, 0.0))
-    limits = [limit for limit in limits
-              if completed.get((limit.driver, limit.model), 0.0) <= last_failed[limit.driver, limit.model]]
+    for (driver, _), end in list(completed.items()):  # any model's run answers a limit that names none
+        completed[driver, ""] = max(end, completed.get((driver, ""), 0.0))
+    limits = [limit for limit in limits if completed.get((limit.driver, limit.model), 0.0) <= limit.failed]
     waiting = [launch for launch in waiting if started.get((launch.driver, launch.model), 0.0) <= launch.requested]
     young = [launch.requested + STALL_SECONDS for launch in waiting if now - launch.requested < STALL_SECONDS]
     return Quota(limits, [launch for launch in waiting if now - launch.requested >= STALL_SECONDS],
