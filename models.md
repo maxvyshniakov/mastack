@@ -17,7 +17,7 @@ process.
 | implement | Opus, medium | Neon, medium | Structural, architectural, UI, and regular code against a spec or ticket contract. |
 | review | Opus, high | Fable, high; Neon, high | Independent blind review of finished work. |
 | ui-review | Opus, high | Fable, high | Visual, product, and design-system UI critique of assembled screens across themes, widths, and interactive states before promotion. |
-| specify | Opus, high | Fable, high; Neon, high; Carbon, medium | Specs, interface design, critiques, audits, and mid-flight Advisor calls. |
+| specify | Fable, high | Carbon, medium; Opus, high; Neon, high | Specs, interface design, critiques, audits, and mid-flight Advisor calls. |
 | research | Opus, medium | Carbon, medium | Analytical read-only investigation: primary-source research, root-cause tracing, hypothesis verification against source code, and classification. |
 | scout | Hydrogen, medium | Sonnet, medium | Mechanical read-only search: repository mapping, call-site discovery, log/issue counts, doc verification, and pointer-only manifests. |
 
@@ -37,16 +37,16 @@ process.
 - **Cross-family diversity for `--pair`; model-only exclusion for `--against`.**
   `bin/role <role> --pair` picks `primary`, then prefers a `partner` from a
   **different vendor family** before falling back to a second distinct model in
-  the same family (`review --pair` and `specify --pair` therefore default to
-  `opus` + `neon`, falling back to `opus` + `fable` when Google is excluded or
-  in cooldown; `ui-review --pair` pairs `opus` + `fable`). For single-pass
+  the same family (`review --pair` therefore defaults to `opus` + `neon`
+  and `specify --pair` to `fable` + `carbon`; with Google excluded or in cooldown
+  both are `opus` and `fable`; `ui-review --pair` pairs `opus` + `fable`). For single-pass
   independent reviews, `bin/role review --against <author-model>` excludes the
   author model only (a local pin or the next table choice takes it, regardless
   of family: `--against opus` → `fable`).
 - **`--panel [N]` seats a council (default 3).** Seat 1 is the role's own answer,
   pins included. Each next seat goes to the family with the fewest seats; when
   families tie, the lower `tier_multiplier` wins, then table order, so
-  `specify --panel` is `opus` + `neon` + `carbon`. Two seats out of more still
+  `specify --panel` is `fable` + `carbon` + `neon`. Two seats out of more still
   answer (`"degraded": true`, exit `0`); fewer than two exit `1`.
 - **Task-shape routing inside a role.** `models.toml` holds the default order,
   while coordinators may pick a secondary family on purpose when task shape calls

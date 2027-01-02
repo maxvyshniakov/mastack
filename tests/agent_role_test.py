@@ -60,9 +60,9 @@ class AgentRoleTests(unittest.TestCase):
 
     def test_fills_specify_review_and_implement_roles_with_claude_choices(self):
         cases = [
-            ("[role: specify] Write ticket contract", "Specify invariants", model_id("opus"), "high"),
-            ("specifier: pre-lane note", "Write pre-lane note", model_id("opus"), "high"),
-            ("advisor: mid-flight check", "Check architecture", model_id("opus"), "high"),
+            ("[role: specify] Write ticket contract", "Specify invariants", model_id("fable"), "high"),
+            ("specifier: pre-lane note", "Write pre-lane note", model_id("fable"), "high"),
+            ("advisor: mid-flight check", "Check architecture", model_id("fable"), "high"),
             ("Review lane beta", "Check diff", model_id("opus"), "high"),
             ("ui-review: check Voice screen", "Inspect screenshots", model_id("opus"), "high"),
             ("ui-critic: verify round 2", "Check fixes", model_id("opus"), "high"),
@@ -86,9 +86,9 @@ class AgentRoleTests(unittest.TestCase):
             ("Build lane", "- **Role:** implementer\nTickets: acme/app#1", model_id("opus"), "medium"),
             ("Check diff", "* **Role:** reviewer\nInspect changes", model_id("opus"), "high"),
             ("Check diff", "[role: reviewer] Inspect changes", model_id("opus"), "high"),
-            ("Write spec", "Role: specify\nScope: models", model_id("opus"), "high"),
+            ("Write spec", "Role: specify\nScope: models", model_id("fable"), "high"),
             ("Fix parser", "Role: implement\nNote: fix how [role: scout] is parsed", model_id("opus"), "medium"),
-            ("Plan API", "[role: specifier]\nRole: implement", model_id("opus"), "high"),
+            ("Plan API", "[role: specifier]\nRole: implement", model_id("fable"), "high"),
         ]
         for description, prompt, expected_model, expected_effort in cases:
             with self.subTest(prompt=prompt):
@@ -105,7 +105,7 @@ class AgentRoleTests(unittest.TestCase):
 
         only_effort = self.launch({"description": "specify api", "prompt": "Plan", "effort": "medium"})
         self.assertIsNotNone(only_effort)
-        self.assertEqual(only_effort["hookSpecificOutput"]["updatedInput"]["model"], model_id("opus"))
+        self.assertEqual(only_effort["hookSpecificOutput"]["updatedInput"]["model"], model_id("fable"))
         self.assertEqual(only_effort["hookSpecificOutput"]["updatedInput"]["effort"], "medium")
 
         both = self.launch({"description": "implement lane a", "prompt": "Role: implement",

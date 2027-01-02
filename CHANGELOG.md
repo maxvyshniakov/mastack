@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`specify` starts with Fable.** The order is now `fable` (`high`), `carbon`
+  (`medium`), `opus` (`high`), `neon` (`high`), so `--pair` is `fable` + `carbon`
+  and `--panel` is `fable` + `carbon` + `neon`.
 - **Shared standards and skill references have size caps.** `test_skill_lint.py`
   fails when the `<!-- standards -->` block passes 2,500 characters, or a
   `skills/*/references/*.md` file passes 180 lines or 9,500 characters, and

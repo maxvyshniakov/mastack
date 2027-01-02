@@ -117,10 +117,10 @@ choices = [
 [roles.specify]
 purpose = "specs, interface design, critiques, audits, and mid-flight Advisor calls"
 choices = [
-  { model = "opus", effort = "high" },
   { model = "fable", effort = "high" },
-  { model = "neon", effort = "high" },
   { model = "carbon", effort = "medium" },
+  { model = "opus", effort = "high" },
+  { model = "neon", effort = "high" },
 ]
 
 [roles.research]
