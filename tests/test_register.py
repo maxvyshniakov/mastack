@@ -87,7 +87,8 @@ class RegisterTests(HookCase):
         result = json.loads(settings.read_text())
         self.assertEqual(result["theme"], "dark", "the concurrent change survives")
         self.assertEqual([h["command"] for g in result["hooks"]["PreToolUse"] for h in g["hooks"]],
-                         [register.command(), register.agent_role_command(), register.delegate_brief_command()])
+                         [register.command(), register.agent_role_command(), register.delegate_brief_command(),
+                          register.agent_docs_command()])
         self.assertEqual(len(calls), 2)
         self.assertIn("retry", "".join(str(call) for call in out.write.call_args_list))
 
@@ -95,14 +96,16 @@ class RegisterTests(HookCase):
         import register
         matcher = "mcp__t3-code__delegate_task|mcp__t3-code__tool_call"
         theirs = {"matcher": matcher, "hooks": [{"type": "command", "command": "python3 /opt/other/brief.py"}]}
-        ours = {register.command(), register.agent_role_command(), register.delegate_brief_command()}
+        ours = {register.command(), register.agent_role_command(), register.delegate_brief_command(),
+                register.agent_docs_command()}
         report: list[str] = []
         before = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [register.handler()]},
-                                           {"matcher": "Agent", "hooks": [register.agent_role_handler()]}, theirs]}}
+                                           {"matcher": "Agent", "hooks": [register.agent_role_handler()]},
+                                           {"matcher": "Edit|Write", "hooks": [register.agent_docs_handler()]}, theirs]}}
         installed = register.updated(before, False, ours, report)
         groups = installed["hooks"]["PreToolUse"]
-        self.assertEqual(["Bash", "Agent", matcher, matcher], [group["matcher"] for group in groups])
-        self.assertEqual([theirs, {"matcher": matcher, "hooks": [register.delegate_brief_handler()]}], groups[2:])
+        self.assertEqual(["Bash", "Agent", "Edit|Write", matcher, matcher], [group["matcher"] for group in groups])
+        self.assertEqual([theirs, {"matcher": matcher, "hooks": [register.delegate_brief_handler()]}], groups[3:])
         self.assertEqual([f"add    PreToolUse {matcher}: {register.tilde(register.delegate_brief_command())}"], report)
         self.assertEqual(installed, register.updated(installed, False, ours, []), "a second install changes nothing")
 
@@ -113,7 +116,7 @@ class RegisterTests(HookCase):
             {"matcher": "Bash", "hooks": [register.handler()]},
             {"matcher": "Agent", "hooks": [register.agent_role_handler()]}]}}
         upgraded = register.updated(legacy, False, ours, [])["hooks"]["PreToolUse"]
-        self.assertEqual([matcher, "mcp__t3-code__delegate_task", "Bash", "Agent"],
+        self.assertEqual([matcher, "mcp__t3-code__delegate_task", "Bash", "Agent", "Edit|Write"],
                          [group["matcher"] for group in upgraded])
         self.assertEqual([legacy_foreign], upgraded[1]["hooks"])
         self.assertEqual([register.delegate_brief_handler()], upgraded[0]["hooks"])
@@ -125,19 +128,30 @@ class RegisterTests(HookCase):
             {"matcher": "Agent", "hooks": [{"type": "command", "command": moved}]}]}}
         again = register.updated(stale, False, ours | {moved}, [])["hooks"]["PreToolUse"]
         self.assertEqual([register.delegate_brief_handler(), theirs["hooks"][0], register.handler(),
-                          register.agent_role_handler()], [group["hooks"][0] for group in again],
+                          register.agent_role_handler(), register.agent_docs_handler()], [group["hooks"][0] for group in again],
                          "each group goes back where the handler it replaces was")
         self.assertEqual(again, register.updated({"hooks": {"PreToolUse": again}}, False, ours, [])["hooks"]["PreToolUse"])
         same_place = {"hooks": {"PreToolUse": [
             {"matcher": "Bash", "hooks": [{"type": "command", "command": moved}]},
             {"matcher": matcher, "hooks": [{"type": "command", "command": moved}]},
             {"matcher": "Agent", "hooks": [{"type": "command", "command": moved}]}]}}
-        self.assertEqual(["Bash", "Agent", matcher], [
+        self.assertEqual(["Bash", "Agent", matcher, "Edit|Write"], [
             group["matcher"] for group in register.updated(same_place, False, ours | {moved}, [])["hooks"]["PreToolUse"]])
 
         removed = register.updated(installed, True, ours, report)
         self.assertEqual([theirs], removed["hooks"]["PreToolUse"], "uninstall removes only mastack's handlers")
         self.assertIn(f"remove PreToolUse {matcher}: {register.tilde(register.delegate_brief_command())}", report)
+
+    def test_the_agent_docs_group_is_added_beside_a_foreign_one_and_removed_alone(self):
+        import register
+        theirs = {"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "python3 /opt/other/format.py"}]}
+        ours = {register.agent_docs_command()}
+        installed = register.updated({"hooks": {"PreToolUse": [theirs]}}, False, ours, [])
+        groups = [group for group in installed["hooks"]["PreToolUse"] if group["matcher"] == "Edit|Write"]
+        self.assertEqual([theirs, {"matcher": "Edit|Write", "hooks": [register.agent_docs_handler()]}], groups)
+        self.assertTrue(register.agent_docs_command().endswith("/hooks/agent_docs_guard.py"))
+        removed = register.updated({"hooks": {"PreToolUse": groups}}, True, ours, [])
+        self.assertEqual([theirs], removed["hooks"]["PreToolUse"])
 
     def test_install_removes_legacy_friction_hook_and_keeps_foreign_post_tool_use(self):
         import register

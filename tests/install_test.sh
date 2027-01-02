@@ -230,8 +230,13 @@ check "the worktree refusal names the main checkout" said "install from the main
 check "a refused worktree changes nothing" cmp -s "$sf" "$scratch/settings.uninstalled"
 rm -f "$sf" "$scratch"/settings.json.mastack-backup-*
 install --only hooks
-check "a missing settings file is created" py "len($commands) == 3 and len($ours) == 1 and any(c.endswith('$root/hooks/agent_role.py') for c in $commands) and 'PostToolUse' not in s['hooks']"
+check "a missing settings file is created" py "len($commands) == 4 and len($ours) == 1 and any(c.endswith('$root/hooks/agent_role.py') for c in $commands) and 'PostToolUse' not in s['hooks']"
 check "the delegate_task brief hook is registered for T3 Code's tool and deferred router" py "[g['hooks'][0]['command'].endswith('$root/hooks/delegate_brief.py') for g in s['hooks']['PreToolUse'] if g['matcher'] == 'mcp__t3-code__delegate_task|mcp__t3-code__tool_call'] == [True]"
+check "the agent-docs hook is registered for Edit and Write" py "[g['hooks'][0]['command'].endswith('$root/hooks/agent_docs_guard.py') for g in s['hooks']['PreToolUse'] if g['matcher'] == 'Edit|Write'] == [True]"
+docs_command=$(python3 -c "import json, sys; s = json.load(open(sys.argv[1])); print(next(c for c in $commands if c.endswith('agent_docs_guard.py')))" "$sf")
+docs_call='{"session_id": "s1", "tool_name": "Edit", "tool_input": {"file_path": "/r/AGENTS.md"}}'
+check "the registered agent-docs hook names the skill" grep -qF "$root/skills/agent-docs/SKILL.md" <<< "$(printf '%s' "$docs_call" | sh -c "$docs_command")"
+check "a removed checkout lets every edit through" test -z "$(printf '%s' "$docs_call" | sh -c "${docs_command/agent_docs_guard.py/gone.py}")"
 brief_command=$(python3 -c "import json, sys; s = json.load(open(sys.argv[1])); print(next(c for c in $commands if c.endswith('delegate_brief.py')))" "$sf")
 brief_call='{"tool_name": "mcp__t3-code__delegate_task", "tool_input": {"role": "research", "task": "Find why the queue stalls."}}'
 check "the registered brief hook puts the role on the task" sh -c "printf '%s' '$brief_call' | $brief_command | grep -q 'Role: research'"
@@ -328,6 +333,10 @@ ag_brief=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["mast
 ag_rewrite=$(echo '{"toolCall": {"name": "mcp_t3-code_delegate_task", "args": {"role": "research", "task": "Find why the queue stalls."}}}' | sh -c "$ag_brief")
 check "the registered brief command overwrites the task" grep -q '"overwrite": {"task": "Role: research' <<< "$ag_rewrite"
 check "a missing brief file leaves the call alone" test "$(sh -c "${ag_brief/delegate_brief.py/gone.py}" < /dev/null)" = '{}'
+check "the Antigravity agent-docs hook matches its edit tools" ag_is 'd["mastack"]["PreToolUse"][2]["matcher"] == "edit_file|write_file"'
+ag_docs=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["mastack"]["PreToolUse"][2]["hooks"][0]["command"])' "$ag/hooks.json")
+ag_reminder=$(echo '{"conversationId": "c1", "toolCall": {"name": "write_file", "args": {"Path": "/r/AGENTS.md"}}}' | sh -c "$ag_docs")
+check "the registered agent-docs command denies the first edit" grep -q '"decision": "deny"' <<< "$ag_reminder"
 backups=$(find "$ag" -name '*backup*' | wc -l)
 install --only hooks
 check "a second install writes nothing" test "$(find "$ag" -name '*backup*' | wc -l)" = "$backups"
@@ -337,6 +346,31 @@ echo 'not json' > "$ag/hooks.json"
 install --only hooks || true
 check "a broken Antigravity hooks file is left alone" grep -qx 'not json' "$ag/hooks.json"
 rm -rf "$ag"
+
+# The suggestion to add docs/global-agents.md: once, only while a section is missing, never an edit.
+fresh
+g=$scratch/global-home
+mkdir -p "$g/.agents" "$g/.claude"
+suggested() { HOME=$g install --only rate "$@" && said "docs/global-agents.md"; }
+quiet() { ! suggested "$@"; }
+forget() { rm -f "$MASTACK_CONFIG/global-agents-suggested"; }
+forget
+check "--dry-run suggests the global sections" suggested --dry-run
+check "a dry run does not use the suggestion up" suggested
+check "it names both missing sections" said "Model Routing, Execution Floor"
+check "it is made once" quiet
+check "it creates no global file" test ! -e "$g/.agents/AGENTS.md" -a ! -e "$g/.claude/CLAUDE.md"
+forget
+printf '# Mine\n\n## Model Routing\n\nx\n' > "$g/.agents/AGENTS.md"
+cp "$g/.agents/AGENTS.md" "$scratch/global.orig"
+check "one missing section is still suggested" suggested
+check "only the missing section is named" sh -c "grep -q 'Execution Floor' '$scratch/out' && ! grep -q 'Model Routing' '$scratch/out'"
+check "the global file is left alone" cmp -s "$g/.agents/AGENTS.md" "$scratch/global.orig"
+forget
+check "uninstall suggests nothing" quiet --uninstall
+cp "$root/docs/global-agents.md" "$g/.claude/CLAUDE.md"
+check "sections in ~/.claude/CLAUDE.md count" quiet
+check "nothing is recorded while nothing is suggested" test ! -e "$MASTACK_CONFIG/global-agents-suggested"
 
 # Legacy PATH shims cleanup: bin/install removes mastack-owned shims (# mastack-shim)
 # under ${XDG_DATA_HOME:-$HOME/.local/share}/mastack/shims and rmdir's the dir if empty,

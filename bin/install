@@ -12,13 +12,14 @@
 # hooks there instead of the live working checkout.
 # --only and --skip pick skills; --uninstall removes only the picked ones.
 # The name `hooks` picks the hooks (hooks/bash_guard.py for Bash, agent_role.py
-# for Agent, delegate_brief.py for T3 Code's delegate_task) in the Claude Code
+# for Agent, delegate_brief.py for T3 Code's delegate_task, agent_docs_guard.py
+# for Edit and Write) in the Claude Code
 # settings, ~/.claude/settings.json or --settings FILE ($MASTACK_CLAUDE_SETTINGS):
 # install replaces the hooks it supersedes and backs the file up first,
 # --dry-run prints the diff, --uninstall removes only mastack's entries. It
 # needs ~/.config/mastack/hooks.json (hooks/hooks.example.json) and the main
 # checkout, not a worktree (MASTACK_HOOKS_FROM_WORKTREE=1 for tests). It also
-# registers hooks/antigravity_guard.py and hooks/delegate_brief.py in
+# registers antigravity_guard.py, delegate_brief.py and agent_docs_guard.py in
 # Antigravity's hooks.json files (hooks/register_antigravity.py;
 # MASTACK_ANTIGRAVITY_CONFIGS replaces the list).
 # A user-level skill wins over a project skill of the same name, so a picked
@@ -31,6 +32,9 @@
 # An existing entry that is not our link is left alone and reported. --force
 # installs shadowing skills and replaces foreign symlinks, never a real
 # directory or file.
+# When neither ~/.agents/AGENTS.md nor ~/.claude/CLAUDE.md has a section of
+# docs/global-agents.md, it suggests adding that, once (recorded in
+# ~/.config/mastack/global-agents-suggested), and never edits those files.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -52,7 +56,7 @@ while (($#)); do
     --target) targets+=("${2:?--target needs a directory}"); shift ;;
     --project) projects+=("${2:?--project needs a directory}"); shift ;;
     --settings) settings=${2:?--settings needs a file}; shift ;;
-    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "install: unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -233,6 +237,20 @@ if ((hooks)); then
   python3 "$root/hooks/register_antigravity.py" ${flags[@]+"${flags[@]}"} || status=1
   if ((!uninstall && !dry)) && [[ ! -f $config/friction.json ]]; then
     MASTACK_CONFIG="$config" python3 "$root/bin/friction" init --if-found --quiet || true
+  fi
+fi
+# Suggest the sections of docs/global-agents.md that the user's global agent instructions lack.
+suggested=$config/global-agents-suggested
+if ((!uninstall)) && [[ ! -e $suggested ]]; then
+  missing=''
+  while IFS= read -r section; do
+    grep -qsiE "^#+ +$section[[:space:]]*$" "$HOME/.agents/AGENTS.md" "$HOME/.claude/CLAUDE.md" || missing+=", $section"
+  done < <(sed -n 's/^## //p' "$live_root/docs/global-agents.md")
+  if [[ -n $missing ]]; then
+    echo "suggestion: your global agent instructions (~/.agents/AGENTS.md or ~/.claude/CLAUDE.md) lack: ${missing#, }"
+    echo "  Copy what you want from $(tilde "$live_root/docs/global-agents.md"); install never edits those files."
+    run mkdir -p "$config"
+    run touch "$suggested"
   fi
 fi
 if [[ -n $held ]]; then

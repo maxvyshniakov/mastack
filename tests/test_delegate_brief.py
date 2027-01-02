@@ -362,7 +362,8 @@ class DelegateBriefTests(DelegateBriefCase):
                          [group["hooks"] for group in mine])
         self.assertTrue(register.delegate_brief_command().endswith("/hooks/delegate_brief.py"))
         antigravity = {group["matcher"]: group["hooks"][0] for group in register_antigravity.hook()["PreToolUse"]}
-        self.assertEqual({"run_command", "mcp_t3-code_delegate_task|mcp_t3-code_tool_call|call_mcp_tool"}, set(antigravity))
+        self.assertEqual({"run_command", "mcp_t3-code_delegate_task|mcp_t3-code_tool_call|call_mcp_tool",
+                          "edit_file|write_file"}, set(antigravity))
         self.assertTrue(antigravity[delegate_brief.ANTIGRAVITY_MATCHER]["command"].endswith("/hooks/delegate_brief.py"))
         self.assertIn('echo "{}"', antigravity[delegate_brief.ANTIGRAVITY_MATCHER]["command"])
 
