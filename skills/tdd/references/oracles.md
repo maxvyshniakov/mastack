@@ -34,23 +34,27 @@ Without that, look for
 ## Implementing
 
 1. Confirm the failing law first (RED), then fix production code (GREEN).
-2. After changing a function a suite owns, or the suite itself, run the gap
-   command on that source file through the project's slot wrapper. (`@tanstack/oracles`
-   `0.0.11+` shares its evidence store across worktrees in `~/.cache/oracle-gaps/store`,
-   reports `uncovered` instead of `unowned`, and supports `oracle-gaps start` / `watch`
-   / `stop` for long sweeps.)
-3. A surviving gap in a function you changed gets a stronger law or a ticket.
-   Report the gaps before and after.
-4. Order-dependent code no suite owns: write the law as the RED test in a new
+2. Run the owning suites. The gap command waits until [after the merge](#after-the-merge),
+   unless the task is the law itself.
+3. Order-dependent code no suite owns: write the law as the RED test in a new
    suite beside the module. When its model is bigger than the change, pin the
-   order with an ordinary test and file the ticket instead. Report which under
-   `Oracle gaps`.
+   order with an ordinary test and file the ticket instead. Say which in the report.
+
+## After the merge
+
+Whoever promoted runs the gap command once per promote that changed an owned
+function or its suite: on the changed source files only, against the everyday
+branch's tip before the promote, in the background through the slot wrapper at
+`--priority batch`. (`@tanstack/oracles` `0.0.11+` shares its evidence store
+across worktrees, reports `uncovered` instead of `unowned`, and has
+`oracle-gaps start` / `watch` / `stop`.) A gap that survives in a changed
+function goes back to the lane's worker, if still fresh, as a small lane with a
+stronger law; otherwise it becomes a ticket.
 
 ## Reviewing
 
 - An unapproved change to a law or its generator is `P0` or `P1`.
-- `P2`: owned code changed with no gap report; a gap left in a changed function
-  with neither a law nor a ticket; an order decision the diff adds, changes or
+- `P2`: an order decision the diff adds, changes or
   fixes, owned or not, with neither a law nor a ticket. Quote the comparison,
   dedupe key, lock or retry. Unowned order-dependent code the diff only passes
   through is a wider lead (`W*`), not a finding.

@@ -66,11 +66,12 @@ when a tool or service is missing while the full gate stays green) is a `P2`:
 
 ## Part 1: each finding
 
-Give each finding a stable id (`F1`, `F2`, …), severity (`P0`: data loss,
-security/auth breach, crash, or broken public contract; `P1`: behavior bug or
-missing requirement; `P2`: minor defect, edge-case gap, or maintainability
+Give each finding a stable id (`F1`, `F2`, …), severity (`P0`: loss of data,
+money or access, security/auth breach, crash, or broken public contract; `P1`:
+behavior bug or missing requirement; `P2`: minor defect, edge-case gap, or maintainability
 issue; `P3`: non-blocking note), file and line, what is wrong, a concrete
-scenario (inputs → wrong result), and how it was verified. Pre-existing defects
+scenario (inputs → wrong result), and how it was verified. Only `P0` and `P1`
+hold the merge: label by the harm, never to get a fix in. Pre-existing defects
 in untouched base code are not `F*` unless the diff copies or newly reaches
 them — route them to Part 2 `W*`.
 
@@ -127,7 +128,7 @@ From what you already read, in two buckets:
 
 ## Part 3: triage
 
-- **Verdict:** `approve` (no blocking `P0`–`P2` findings) or `changes_requested`.
+- **Verdict:** `approve` (no open `P0` or `P1`) or `changes_requested`.
 - **Roots:** ids sharing one cause, with the cause in a line.
 - **Top three:** ids to fix if only three get fixed, in order.
 - **Counts:** by severity (`P0`–`P3`).

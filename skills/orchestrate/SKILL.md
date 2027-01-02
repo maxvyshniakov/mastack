@@ -61,7 +61,7 @@ When the owner chooses or changes role models in a session (unless explicitly
 
 ## Run
 
-4. **Launch implementers.** Point at the spec and tickets; do not paste them.
+4. **Launch implementers.** Point at the spec and tickets, never paste.
    Give each worker its base branch, expected file scope, nearby parallel
    scopes, focused check commands, and any project brief additions. Lanes run
    focused checks only; the full gate runs once, on the merged batch. Keep
@@ -99,21 +99,21 @@ When the owner chooses or changes role models in a session (unless explicitly
    question ("no test was seen failing without this change"): a doubt keeps the
    review blind, an assurance does not. Diffs touching oracle suites or code
    they own are never review-exempt; pass what
-   [Set up](../blind-review/SKILL.md#set-up) names for them and any
-   `Oracle gaps` output. Triage findings on arrival and send check failures plus
+   [Set up](../blind-review/SKILL.md#set-up) names for them. Triage findings on
+   arrival and send check failures plus
    valid findings once to the implementer (the same worker if still fresh, else
    a fresh one with findings and diff). It fixes, the fix round is looked at once
    ([how](../blind-review/SKILL.md#one-round-of-fixes)), the final check runs
    once, and you merge:
-   - **Localized** (missed guard, test gap, doc or CSS tweak): send the fix diff
-     to the same reviewer thread (`t3_thread_send`) for the fix check.
-   - **Structural** (new module or oracle law, changed lifecycle or state
-     machine): launch a fresh blind review of `<base>...HEAD`, without the
+   - **Localized:** send the fix diff to the same reviewer thread
+     (`t3_thread_send`) for the fix check.
+   - **Structural:** launch a fresh blind review of `<base>...HEAD`, without the
      earlier findings.
 
-   Wait for completion notices; never poll in a loop.
-6. **Merge** when checks are green and every finding is dispositioned (`fixed:`
-   or `rejected:`):
+   Wait for completion notices; never poll.
+6. **Merge** when checks are green and every finding is dispositioned (`fixed:`,
+   `rejected:`, or `ticket:` for a `P2`, per
+   [what holds a merge](../blind-review/SKILL.md#one-round-of-fixes)):
    - Merge the latest integration tip into the worker branch (or rebase cleanly)
      before running the final check, then merge into integration. Route red
      checks to the breaking worker; resolve trivial conflicts yourself, real
@@ -128,8 +128,9 @@ When the owner chooses or changes role models in a session (unless explicitly
      worktrees, run `<this skill's directory>/scripts/worktree-gc <path>`
      (verifies clean + merged + idle across every repo in the bundle, runs
      `git worktree remove` + `git branch -d`, and leaves T3 threads intact).
-7. **Recompute the frontier** after every merge and launch ready tickets. Drain
-   finished lanes (review, merge) before launching an unrelated new wave.
+7. **Recompute the frontier** after every merge and launch ready tickets, finished
+   lanes first. At most 4 lanes build or fix at once on the machine, other
+   coordinators' included.
 
 ## Batch
 
@@ -145,8 +146,9 @@ with every finding and `Garden` item dispositioned (`fixed:`/`ticket:`/`rejected
    only when green and all reviews are resolved, per
    `docs/agents/publishing.md` ([push](../push/SKILL.md)). When no gate of this
    repository runs or queues, promote every reviewed lane that is ready, be it
-   one; never wait for more. Lanes finished meanwhile go next. Report
-   in one line (no owner wait unless `publishing.md` says so), and **immediately
+   one; never wait for more. After promoting changed oracle-owned code, run the
+   [gap scan](../tdd/references/oracles.md#after-the-merge) in the background.
+   Report in one line (no owner wait unless `publishing.md` says so), and **immediately
    recompute the frontier for the next wave** while ready tickets remain.
    Between major batches, if the coordinator context has grown past ~200k
    tokens, suggest a `/compact` or `/handoff` to avoid re-reading a bloated

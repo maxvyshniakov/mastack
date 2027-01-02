@@ -43,9 +43,9 @@ comments first.
   `Questions:` with the evidence and proposed change.
 - In a repository with oracle suites, before changing code a suite owns, or code
   in any module that decides between orders of events, read
-  [oracles](../../tdd/references/oracles.md) and follow it: keep the law,
-  run the project's gap command on a changed owned file before hand-back, and
-  report under `Oracle gaps`.
+  [oracles](../../tdd/references/oracles.md) and follow it: keep the law and run
+  its suite. Never run the gap command in a lane: the coordinator scans after
+  the merge.
 - For repetitive multi-site mechanical edits, prove one unit by hand, then
   write a rerunnable script or codemod and rerun it on that unit so the tool
   itself is reviewable.

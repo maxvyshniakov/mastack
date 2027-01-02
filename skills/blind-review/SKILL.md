@@ -76,6 +76,11 @@ Triage findings as soon as review finishes while the diff is fresh. Disposition
 every finding before promotion or release: `fixed: <commit>`, `ticket: <link>`,
 or `rejected: <reason>` (wrong premise, out of scope, or falsifier passes).
 
+**What holds a merge:** an open `P0` or `P1`, nothing else. Their fix round also
+fixes the `P2`s. With only `P2`s left there is no round: file each
+(`<orchestrate skill's directory>/scripts/garden add`) and merge. At 10 open
+`garden` issues in a repository, the next lane there clears some first.
+
 Take one fix round only. A new reviewer always finds something new, so the fix
 round gets no second full review, the structural rewrite below aside: on a
 stray one, mark findings `rejected: fix round,
