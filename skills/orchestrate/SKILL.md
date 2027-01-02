@@ -143,9 +143,9 @@ with every finding and `Garden` item dispositioned (`fixed:`/`ticket:`/`rejected
    batch broke across merges. Run the review stamp command on the reviewed tip when
    `docs/agents/publishing.md` names one. Move to the everyday branch
    only when green and all reviews are resolved, per
-   `docs/agents/publishing.md` ([push](../push/SKILL.md)). Promote as soon as one
-   or two reviewed lanes are merged and no gate of this repository runs or
-   queues; never hold them for more. Lanes finished meanwhile go next. Report
+   `docs/agents/publishing.md` ([push](../push/SKILL.md)). When no gate of this
+   repository runs or queues, promote every reviewed lane that is ready, be it
+   one; never wait for more. Lanes finished meanwhile go next. Report
    in one line (no owner wait unless `publishing.md` says so), and **immediately
    recompute the frontier for the next wave** while ready tickets remain.
    Between major batches, if the coordinator context has grown past ~200k

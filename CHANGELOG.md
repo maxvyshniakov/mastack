@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- **Reviewed lanes no longer wait for a batch.** `orchestrate` promotes as soon as
-  one or two are merged and no gate of the repository runs or queues, instead of
-  collecting 3–5 tickets. Lanes run focused checks only, never
+- **Reviewed lanes no longer wait for a batch.** When no gate of the repository
+  runs or queues, `orchestrate` promotes whatever is ready, be it one lane,
+  instead of collecting 3–5 tickets. Lanes run focused checks only, never
   `lanefather verify --changed`: the gate repeated it.
 - **Two roles have new names: `architect` (was `specify`) and `review-ui` (was
   `ui-review`).** `bin/role`, briefs, launches and saved pins still take the old
