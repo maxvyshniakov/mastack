@@ -396,7 +396,7 @@ no local publish tokens) rather than shell parsing.
   moves the directory), outside the repository: `checkouts` (configured primary
   checkouts protected for the owner while agents work in their own worktrees,
   where `push-by-name` and `shared-checkout` apply), `state_dir` (for
-  `guard.log`, `owner-turns.jsonl`, `evals.jsonl`, `lane-reservations.json` and `provider-health.json`), `lane_records` (the lane tool's records, for `lease_guard`),
+  `guard.log`, `owner-turns.jsonl`, `evals.jsonl`, `lane-reservations.json`, `provider-health.json` and `agent-docs-reminded.json`), `lane_records` (the lane tool's records, for `lease_guard`),
   and `slotfather` (its path when not on `PATH`). Start from
   `hooks/hooks.example.json`; `bin/install` refuses to register the hook while
   the file is missing. `{}` is a valid start: `push-by-name` and

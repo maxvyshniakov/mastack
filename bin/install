@@ -241,14 +241,15 @@ if ((hooks)); then
 fi
 # Suggest the sections of docs/global-agents.md that the user's global agent instructions lack.
 suggested=$config/global-agents-suggested
-if ((!uninstall)) && [[ ! -e $suggested ]]; then
+global_doc=$root/docs/global-agents.md  # a pinned ref may be older than the file
+if ((!uninstall)) && [[ ! -e $suggested && -f $global_doc ]]; then
   missing=''
   while IFS= read -r section; do
     grep -qsiE "^#+ +$section[[:space:]]*$" "$HOME/.agents/AGENTS.md" "$HOME/.claude/CLAUDE.md" || missing+=", $section"
-  done < <(sed -n 's/^## //p' "$live_root/docs/global-agents.md")
+  done < <(sed -n 's/^## //p' "$global_doc")
   if [[ -n $missing ]]; then
     echo "suggestion: your global agent instructions (~/.agents/AGENTS.md or ~/.claude/CLAUDE.md) lack: ${missing#, }"
-    echo "  Copy what you want from $(tilde "$live_root/docs/global-agents.md"); install never edits those files."
+    echo "  Copy what you want from $(tilde "$global_doc"); install never edits those files."
     run mkdir -p "$config"
     run touch "$suggested"
   fi
