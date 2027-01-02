@@ -38,7 +38,7 @@ CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, pr
 CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL,
   ordinal INTEGER NOT NULL, provider TEXT NOT NULL DEFAULT 'claudeAgent', status TEXT NOT NULL,
   requested_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), completed_at TEXT,
-  payload_json TEXT NOT NULL);
+  payload_json TEXT NOT NULL, provider_instance_id TEXT);
 CREATE INDEX orchestration_v2_projection_runs_turn_start_idx ON orchestration_v2_projection_runs(thread_id, ordinal)
   WHERE status <> 'completed' OR (json_valid(payload_json) AND (
     json_extract(payload_json, '$.freshContext') = 1
@@ -88,9 +88,9 @@ class T3Store:
         with self.db:
             self.db.execute("INSERT INTO orchestration_v2_projection_threads (thread_id, project_id, payload_json) "
                             "VALUES (?, 'p1', ?)", (key, json.dumps(thread)))
-            self.db.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, 1, ?, ?, ?, ?, ?)",
+            self.db.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?)",
                             (key, key, provider, status, t3_time(requested), completed and t3_time(completed),
-                             json.dumps({**selection, "startedAt": started and t3_time(started)})))
+                             json.dumps({**selection, "startedAt": started and t3_time(started)}), instance or provider))
         return key
 
     def limit(self, model: str | None, *, failed: float, reset: float | str | None, provider: str = "claudeAgent",

@@ -312,8 +312,7 @@ are the author's; edit the table, not the skills, to use yours.
 `PreToolUse[Agent]`, `hooks/delegate_brief.py` on
 `PreToolUse[mcp__t3-code__delegate_task|mcp__t3-code__t3_thread_send|mcp__t3-code__t3_thread_send_attachments|mcp__t3-code__tool_call]`,
 `hooks/agent_docs_guard.py` on `PreToolUse[Edit|Write]`,
-`hooks/stalled_stop.py` on `Stop`, and
-`hooks/lifecycle.py` for configured `lifecycle` events (and cleanly removes
+`hooks/stalled_stop.py` on `Stop`, and `hooks/lifecycle.py` for configured `lifecycle` events (and cleanly removes
 any legacy `hooks/friction_hook.py` entry).
 `bash_guard.py` runs every check below in one process and imports a check only
 when the command holds the text it looks for. Each check is a standalone module
@@ -343,7 +342,9 @@ no local publish tokens) rather than shell parsing.
 - **Stalled stop hook**: `hooks/stalled_stop.py` holds a T3 Code coordinator's
   stop once, in Claude Code and in Antigravity, when a run it delegated has
   waited 2 minutes or more for its provider, and names the task, the model, the
-  wait and a known reset. It keeps no state and does nothing outside T3 Code.
+  wait and a known reset. It reads T3 Code's store (read-only) and
+  `provider-health.json`, runs nothing, keeps no state, writes only `guard.log`
+  on an error, and lets every stop outside T3 Code through.
 - **Delegate brief hook**: `hooks/delegate_brief.py` also denies a message to a
   delegated thread whose model is in cooldown. It runs before T3 Code's
   `delegate_task`, in Claude Code and in Antigravity, so an orchestrator that
@@ -522,11 +523,15 @@ another language. See [evals/README.md](evals/README.md).
   `provider-health.json`; `0` ends it. Cooldowns are also found in T3 Code's
   store (read-only, and only after it changed): a usage limit cools its model
   until the reset, or the family when two of its models share a reset, and a
-  launch the provider has not taken for 2 minutes cools its model for 30. A
-  later run on the model ends them. `t3 usage limits`, asked at most once a
-  minute while T3 Code runs, cools a model or family as soon as one of its
-  windows is used up, until the reset or a newer reading. JSON answers list them under `quotas`.
-  `MASTACK_T3_STORE` names another store; empty, it turns this off.
+  launch the provider has not taken for 2 minutes cools its model for 30, unless
+  a reset is known. A later run on the model ends them. `bin/role` and the Agent
+  and delegate hooks also run `t3 usage limits` (`$T3CODE_CLI_PATH`, else
+  `~/.t3/bin/t3`) for up to 2.5 seconds, at most once a minute while T3 Code
+  writes to its store: a used-up window cools its model or family until the
+  reset, a newer reading with room, or a completed run that started after the
+  reading. The account's email address in that answer is neither stored nor
+  logged. JSON answers list cooldowns under `quotas`.
+  `MASTACK_T3_STORE` names another store; empty, it turns all of this off.
 - `bin/quiet-cap -- <cmd>` caps >8K command output to a temp log file.
 - `bin/ci <repo> <sha>` prints the CI runs of a commit after making a short
   SHA full, and exits 0 only when runs exist, are completed and none failed

@@ -67,7 +67,8 @@ ORDER BY run.requested_at
 """
 PROGRESS = """
 SELECT provider, json_extract(payload_json, '$.modelSelection.model'),
-    MAX(json_extract(payload_json, '$.startedAt')), MAX(CASE WHEN status = 'completed' THEN completed_at END)
+    MAX(json_extract(payload_json, '$.startedAt')), MAX(CASE WHEN status = 'completed' THEN completed_at END),
+    MAX(CASE WHEN status = 'completed' THEN json_extract(payload_json, '$.startedAt') END)
 FROM orchestration_v2_projection_runs WHERE completed_at IS NULL OR completed_at > ? GROUP BY 1, 2
 """
 DELEGATED = """
@@ -82,7 +83,8 @@ WHERE thread_id = ? AND json_extract(payload_json, '$.lineage.relationshipToPare
 STALLED_CHILDREN = """
 SELECT task, model, instance, requested_at, ordinal FROM (
     SELECT json_extract(run.payload_json, '$.modelSelection.model') AS model,
-        json_extract(run.payload_json, '$.modelSelection.instanceId') AS instance, run.requested_at, run.ordinal, (
+        COALESCE(json_extract(run.payload_json, '$.modelSelection.instanceId'), run.provider_instance_id) AS instance,
+        run.requested_at, run.ordinal, (
             SELECT subagent.subagent_id
             FROM orchestration_v2_projection_subagents AS subagent
                 INDEXED BY orchestration_v2_projection_subagents_child_thread_idx
@@ -146,7 +148,7 @@ class Quota(NamedTuple):
     stalled: list[Launch]
     stalls_at: float | None  # when the next launch that is still young counts as stalled
     started: dict[tuple[str, str], float]  # {(driver, model): its last start}, as far back as the caller asked
-    completed: dict[tuple[str, str], float]  # the same for the last completed run; model "" is any of the driver's
+    answered: dict[tuple[str, str], float]  # the same for the runs that completed; model "" is any of the driver's
 
 
 def userdata() -> Path:
@@ -200,7 +202,7 @@ def _seconds(value) -> float | None:
 
 def quota_observations(now: float, since: float | None = None) -> Quota:
     """Which models the store in quota_store() shows out of reach at `now`; `since` is how far back `started` and
-    `completed` must reach. Raises sqlite3.Error when the store is missing or not as expected."""
+    `answered` must reach. Raises sqlite3.Error when the store is missing or not as expected."""
     path = quota_store()
     if path is None:
         return Quota([], [], None, {}, {})
@@ -216,20 +218,23 @@ def quota_observations(now: float, since: float | None = None) -> Quota:
                      + ([since] if since is not None else []), default=None)
         started: dict[tuple[str, str], float] = {}
         completed: dict[tuple[str, str], float] = {}
+        answered: dict[tuple[str, str], float] = {}
         if oldest is not None:
             bound = datetime.fromtimestamp(oldest, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
-            for driver, model, start, end in store.execute(PROGRESS, (bound,)):
+            for driver, model, start, end, began in store.execute(PROGRESS, (bound,)):
                 started[text(driver), text(model)] = _seconds(start) or 0.0
                 completed[text(driver), text(model)] = _seconds(end) or 0.0
+                answered[text(driver), text(model)] = _seconds(began) or 0.0
     finally:
         store.close()
-    for (driver, _), end in list(completed.items()):  # any model's run answers a limit that names none
-        completed[driver, ""] = max(end, completed.get((driver, ""), 0.0))
+    for times in (completed, answered):  # any model's run answers a limit that names none
+        for (driver, _), at in list(times.items()):
+            times[driver, ""] = max(at, times.get((driver, ""), 0.0))
     limits = [limit for limit in limits if completed.get((limit.driver, limit.model), 0.0) <= limit.failed]
     waiting = [launch for launch in waiting if started.get((launch.driver, launch.model), 0.0) <= launch.requested]
     young = [launch.requested + STALL_SECONDS for launch in waiting if now - launch.requested < STALL_SECONDS]
     return Quota(limits, [launch for launch in waiting if now - launch.requested >= STALL_SECONDS],
-                 min(young, default=None), started, completed)
+                 min(young, default=None), started, answered)
 
 
 def delegated_thread(thread: str) -> tuple[str, str] | None:
@@ -263,8 +268,8 @@ def stalled_children(parent: str, now: float) -> list[StalledRun]:
 
 def full_windows(now: float) -> list[dict]:
     """The usage windows with nothing left that reset after `now`, as `t3 usage limits` gives them: {driver, window,
-    until, checked}, times in seconds since the epoch. Only the accounts T3 Code runs by default count, whose instance
-    has the driver's name. Raises UsageError."""
+    until, checked}, times in seconds since the epoch. Only this machine's default accounts count, whose id is
+    `<machine>:<driver>`; an account or a window that lacks what this reads is passed over. Raises UsageError."""
     import subprocess
     command = os.environ.get("T3CODE_CLI_PATH") or str(Path.home() / ".t3" / "bin" / "t3")
     try:
@@ -278,15 +283,27 @@ def full_windows(now: float) -> list[dict]:
         raise UsageError(f"exit {done.returncode}")
     try:
         accounts = json.loads(done.stdout)["accounts"]
-        return [{"driver": account["driver"], "window": window["id"], "until": until,
-                 "checked": _seconds(account["limits"].get("checkedAt")) or now}
-                for account in accounts if account["id"].rpartition(":")[2] == account["driver"] and account.get("limits")
-                for window in account["limits"]["windows"]
-                # not remainingPercent, which is rounded: 99.6 used leaves "0"
-                if window["usedPercent"] >= 100 and math.isfinite(window["usedPercent"])
-                and (until := _seconds(window.get("resetsAt"))) is not None and until > now]
-    except (ValueError, KeyError, TypeError, AttributeError) as error:
+    except (ValueError, KeyError, TypeError) as error:
         raise UsageError(f"unexpected answer ({type(error).__name__})") from None
+    if not isinstance(accounts, list):
+        raise UsageError("unexpected answer (no list of accounts)")
+    here, found = environment_id(), []
+    for account in accounts:
+        if not isinstance(account, dict) or not isinstance(account.get("limits"), dict):
+            continue
+        machine, _, instance = text(account.get("id")).rpartition(":")
+        driver, windows = text(account.get("driver")), account["limits"].get("windows")
+        if not driver or instance != driver or here not in (None, machine) or not isinstance(windows, list):
+            continue
+        for window in windows:
+            if not isinstance(window, dict) or not text(window.get("id")):
+                continue
+            used, until = window.get("usedPercent"), _seconds(window.get("resetsAt"))
+            # not remainingPercent, which is rounded: 99.6 used leaves "0"
+            if isinstance(used, (int, float)) and math.isfinite(used) and used >= 100 and until is not None and until > now:
+                found.append({"driver": driver, "window": window["id"], "until": until,
+                              "checked": _seconds(account["limits"].get("checkedAt")) or now})
+    return found
 
 
 def environment_id() -> str | None:

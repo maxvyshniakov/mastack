@@ -949,6 +949,8 @@ class UsageLimitTests(T3HealthCase):
         reset = self.NOW + 9000
         google = [usage_window("gemini-5h", 99.97, reset), usage_window("3p-weekly", 100, reset)]
         fable = usage_window("seven_day_fable", 100, reset)
+        (self.tmp / ".t3" / "userdata").mkdir(parents=True)
+        (self.tmp / ".t3" / "userdata" / "environment-id").write_text("env-1\n")
         cases = {
             "one model": ([self.claude(fable, usage_window("seven_day", 84, reset))], {"fable"}),
             "a family": ([self.claude(usage_window("seven_day", 100.0, reset))], {"anthropic"}),
@@ -961,6 +963,15 @@ class UsageLimitTests(T3HealthCase):
             "past or no reset": ([self.claude(usage_window("seven_day", 100, self.NOW - 1),
                                               usage_window("seven_day_fable", 100, None))], set()),
             "another account": ([self.claude(fable, instance="claude-2")], set()),
+            "another provider's names": ([self.claude(usage_window("gemini-weekly", 100, reset)), usage_account(
+                "antigravity", usage_window("seven_day", 100, reset), usage_window("five_hour", 100, reset),
+                checked=self.NOW)], set()),
+            "another machine": ([{**self.claude(fable), "id": "env-2:claudeAgent"}], set()),
+            "beside accounts and windows of no use": ([
+                "text", {"driver": "claudeAgent"}, {"id": 7, "driver": "antigravity"},
+                {"id": "env-1:antigravity", "driver": "antigravity", "limits": None},
+                {"id": "env-1:codex", "driver": "codex", "limits": {"error": "signed out"}},
+                self.claude("text", {"id": "five_hour"}, {**fable, "usedPercent": None}, fable)], {"fable"}),
         }
         for number, (name, (accounts, want)) in enumerate(cases.items()):
             with self.subTest(name):
@@ -1001,6 +1012,38 @@ class UsageLimitTests(T3HealthCase):
         self.assertEqual(self.cooling(self.NOW + 130), {}, "the same full window, read again")
         says(self.NOW + 200, reset=self.NOW + 700000)
         self.assertEqual(set(self.cooling(self.NOW + 200)), {"fable"}, "the next week's window")
+
+    def test_a_run_that_started_before_the_reading_proves_nothing(self):
+        for name, window, model in (("model", "seven_day_fable", self.FABLE), ("family", "seven_day", self.OPUS)):
+            with self.subTest(name):
+                self.cli.says(self.claude(usage_window(window, 100, self.NOW + 90000), checked=self.NOW - 100))
+                self.store.run(model, "completed", requested=self.NOW - 210, started=self.NOW - 200,
+                               completed=self.NOW - 10)
+                self.touch()
+                now = self.NOW + (0 if name == "model" else 60)
+                self.assertEqual(set(self.cooling(now)), {"fable"} if name == "model" else {"anthropic"})
+
+    def test_a_known_reset_goes_before_the_rest_a_stall_gives(self):
+        self.store.run(self.FABLE, "starting", requested=self.NOW - 300)
+        self.store.run(self.OPUS, "starting", requested=self.NOW - 300)
+        self.touch()
+        self.assertEqual(self.cooling(), {"fable": ("t3:stalled_launch", 1800), "opus": ("t3:stalled_launch", 1800)})
+        self.cli.says(self.claude(usage_window("seven_day_fable", 100, self.NOW + 660)))
+        self.assertEqual(self.cooling(self.NOW + 60), {"fable": ("t3:usage_window", 600), "opus": ("t3:stalled_launch", 1740)})
+        self.cli.says(self.claude(usage_window("five_hour", 100, self.NOW + 720)))
+        self.assertEqual(self.cooling(self.NOW + 120), {"anthropic": ("t3:usage_window", 600)})
+        self.cli.says()
+        self.assertEqual(set(self.cooling(self.NOW + 721)), {"fable", "opus"}, "still parked after the reset")
+
+    def test_a_limit_or_an_owners_cooldown_goes_before_a_stall_and_hands_back_to_it(self):
+        self.store.run(self.FABLE, "starting", requested=self.NOW - 300)
+        self.store.run(self.OPUS, "starting", requested=self.NOW - 300)
+        self.store.limit(self.FABLE, failed=self.NOW - 400, reset=self.NOW + 50)
+        model_roles.set_cooldown("opus", "40s", table=TABLE, now=self.NOW)
+        self.assertEqual(self.cooling(), {"fable": ("t3:usage_limit", 50), "opus": ("manual", 40)})
+        self.assertEqual(self.cooling(self.NOW + 45), {"fable": ("t3:usage_limit", 5), "opus": ("t3:stalled_launch", 1800)},
+                         "with no write to the store")
+        self.assertEqual(self.cooling(self.NOW + 51)["fable"], ("t3:stalled_launch", 1800))
 
     def test_a_reading_good_or_failed_is_kept_for_a_minute_and_a_failure_logs_no_answer(self):
         log = self.tmp / "state" / "guard.log"

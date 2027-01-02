@@ -194,8 +194,10 @@ PIN_STALE_DAYS = 30
 STALL_COOLDOWN = 1800  # seconds a model rests after a launch the provider never took
 USAGE_KEPT = 60  # seconds a reading of `t3 usage limits`, good or failed, is used before the next
 STORE_IDLE = 900  # seconds without a write to T3 Code's store after which its usage is not read
-# The windows of `t3 usage limits` that limit a whole family; `seven_day_<model>` limits the model of that name.
-FAMILY_WINDOWS = {"five_hour": "anthropic", "seven_day": "anthropic", "gemini-5h": "google", "gemini-weekly": "google"}
+# The windows of `t3 usage limits`, by driver, that limit a whole family; `seven_day_<model>` limits the model of that
+# name.
+FAMILY_WINDOWS = {("claudeAgent", "five_hour"): "anthropic", ("claudeAgent", "seven_day"): "anthropic",
+                  ("antigravity", "gemini-5h"): "google", ("antigravity", "gemini-weekly"): "google"}
 MODEL_WINDOW = "seven_day_"
 SHARED_RESET = 60  # seconds between two models' resets that still make them one limit of the family
 DURATION_RE = re.compile(r"^(\d+)([smhd]?)$")
@@ -487,6 +489,7 @@ def _t3_cooldowns(table: dict, health: dict, now: float) -> tuple[dict, dict, di
     cleared_at = health["cleared_at"]
     families: dict[str, dict] = {}
     models: dict[str, dict] = {}
+    stalls: dict[str, dict] = {}
     stalled: dict[str, list[str]] = {}
 
     def cleared(at: float, *refs: str) -> bool:
@@ -505,18 +508,17 @@ def _t3_cooldowns(table: dict, health: dict, now: float) -> tuple[dict, dict, di
     for key, (name, family) in names.items():
         entry = held.get(name)
         if entry and seen.started.get(key, 0.0) <= entry["requested"] and not cleared(entry["requested"], name, family):
-            models[name] = entry
+            stalls[name] = entry
     for launch in seen.stalled:
         name, family = names.get((launch.driver, launch.model), (None, None))
         if name is None:
             continue
         if launch.child:
             stalled.setdefault(name, []).append(launch.thread)
-        if name not in models and not cleared(launch.requested, name, family):
-            cool(models, name, now + STALL_COOLDOWN, "t3:stalled_launch",
+        if name not in stalls and not cleared(launch.requested, name, family):
+            cool(stalls, name, now + STALL_COOLDOWN, "t3:stalled_launch",
                  f"a launch on {name} waited {t3_store.STALL_SECONDS}s or more without reaching the provider",
                  requested=launch.requested)
-    rests = [entry["until"] for entry in models.values()]
     resets: dict[str, list[tuple[str, float]]] = {}
     for limit in seen.limits:
         name, family = names.get((limit.driver, limit.model), (None, None))
@@ -536,13 +538,25 @@ def _t3_cooldowns(table: dict, health: dict, now: float) -> tuple[dict, dict, di
         driver, label = window["driver"], window["window"]
         name = label.removeprefix(MODEL_WINDOW) if label.startswith(MODEL_WINDOW) else None
         key = next((key for key, (known, _) in names.items() if known == name and key[0] == driver), None)
-        family = names[key][1] if key else FAMILY_WINDOWS.get(label)
-        if family is None or seen.completed.get(key or (driver, ""), 0.0) > window["checked"]:
+        family = names[key][1] if key else FAMILY_WINDOWS.get((driver, label))
+        # A run under way when the window was read proves nothing: it may be the one that filled it.
+        if family is None or seen.answered.get(key or (driver, ""), 0.0) > window["checked"]:
             continue
         # A clear holds for as long as the window stays full, however often it is read again.
         if not cleared(window["since"], *([name] if key else []), family):
             cool(models if key else families, name if key else family, window["until"], "t3:usage_window",
                  f"T3 Code shows the usage window {label} used up")
+    # A stall says only that something is wrong: where the end of a cooldown is known, that end counts, and the stall
+    # again after it if the launch is still parked.
+    rests = []
+    for name, entry in stalls.items():
+        family = table["models"][name]["family"]
+        owners = [kept for kept in (health["models"].get(name), health["families"].get(family))
+                  if kept and kept["source"] == "manual"]
+        known = [found for found in (models.get(name), families.get(family), *owners) if found]
+        if not known:
+            models[name] = entry
+        rests.append(max(found["until"] for found in known or [entry]))
     again = min([*rests, *([seen.stalls_at] if seen.stalls_at is not None else [])], default=None)
     return families, models, stalled, again
 

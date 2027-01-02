@@ -10,9 +10,11 @@ waited, and when the limit resets if provider-health.json says so.
 
 It keeps no state. The harness says when the agent goes on because of a Stop hook (`stop_hook_active` in Claude Code,
 `continuationActive` in Antigravity), and that stop passes, as does an Antigravity turn that ended for any other reason
-than NO_TOOL_CALL. Claude Code takes `{"decision": "block"}`, Antigravity `{"decision": "continue"}`.
+than NO_TOOL_CALL. Claude Code takes `{"decision": "block"}`, Antigravity `{"decision": "continue"}`. To let the agent
+stop, Claude Code takes an empty answer, and Antigravity, which must be told a decision, `{"decision": "allow"}`.
 
-Without T3CODE_THREAD_ID, or without a store (t3_store.quota_store), it prints nothing. Fails open: a store that cannot
+Without T3CODE_THREAD_ID, or without a store (t3_store.quota_store), it lets the agent
+stop without reading the store. Fails open: a store that cannot
 be read is logged to guard.log. hooks/register.py and hooks/register_antigravity.py register it.
 """
 from __future__ import annotations
@@ -33,7 +35,7 @@ TAIL = ("If a reset is close, end your turn and wait: this reminder comes once p
 
 
 def resets() -> dict[tuple[str, str], float]:
-    """{(provider instance, model id): when its cooldown ends}, without the rest a stall itself gives a model."""
+    """{(provider instance, model id): when its cooldown ends}. The rest a stall itself gives a model is no reset."""
     import model_roles
     try:
         table = model_roles.load()
@@ -42,9 +44,11 @@ def resets() -> dict[tuple[str, str], float]:
     cooldowns = model_roles.load_cooldowns()
     found = {}
     for name, model in table["models"].items():
-        cooling = model_roles.cooldown_of(cooldowns, name, model["family"])
-        if cooling and cooling[1]["source"] != "t3:stalled_launch":
-            found[model_roles.T3_DRIVER.get(model["cli"], ""), model["id"]] = cooling[1]["until"]
+        ends = [entry["until"] for entry in (cooldowns.get("models", {}).get(name),
+                                             cooldowns.get("families", {}).get(model["family"]))
+                if entry and entry["source"] != "t3:stalled_launch"]
+        if ends:
+            found[model_roles.T3_DRIVER.get(model["cli"], ""), model["id"]] = max(ends)
     return found
 
 
@@ -69,19 +73,22 @@ def stalled_reason(thread: str) -> str | None:
     return "\n".join([HEAD.format(count=len(runs)), *(describe(run, now, known) for run in runs), TAIL])
 
 
-def main() -> int:
+def watched_thread() -> str | None:
+    """The T3 Code thread this agent runs in, when there is a store to look its runs up in."""
     thread = os.environ.get("T3CODE_THREAD_ID", "").strip()
     if not thread:
-        return 0
+        return None
     import t3_store
-    if t3_store.quota_store() is None:
-        return 0
+    return thread if t3_store.quota_store() else None
+
+
+def main() -> int:
     data = hook_io.read_input()
     native = "hook_event_name" in data  # Claude Code names the event; anything else is answered as Antigravity
     held = data.get("stop_hook_active") if native else (
         data.get("continuationActive") or data.get("terminationReason") != "NO_TOOL_CALL")
     reason = None
-    if not held:
+    if not held and (thread := watched_thread()):
         try:
             reason = stalled_reason(thread)
         except Exception as error:  # noqa: BLE001 - fail open
@@ -89,7 +96,7 @@ def main() -> int:
     if reason:
         json.dump({"decision": "block" if native else "continue", "reason": reason}, sys.stdout)
     elif not native:
-        sys.stdout.write("{}")
+        json.dump({"decision": "allow"}, sys.stdout)
     return 0
 
 
