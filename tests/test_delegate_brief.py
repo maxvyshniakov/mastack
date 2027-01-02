@@ -402,7 +402,7 @@ class DelegateBriefTests(DelegateBriefCase):
 STORE = """\
 CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, title TEXT NOT NULL);
 CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
-  title TEXT NOT NULL, archived_at TEXT, deleted_at TEXT, payload_json TEXT NOT NULL);
+  title TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT NOT NULL);
 CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL,
   ordinal INTEGER NOT NULL, status TEXT NOT NULL, payload_json TEXT NOT NULL);
 CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL);
@@ -422,7 +422,7 @@ class LaneCapTests(DelegateBriefCase):
         self.addCleanup(self.store.close)
         self.store.executescript(STORE)
 
-    def lane(self, title: str, *runs: str, project: str = "p1", task: str = "Role: implement\nSECRET-BRIEF",
+    def lane(self, title: str, *runs: str, project: str = "p1", task="Role: implement\nSECRET-BRIEF",
              settled: str | None = None, archived: str | None = None, deleted: str | None = None):
         """A thread launched with `task`, with a run per status in `runs`; each later run was started by a message."""
         with self.store:
@@ -434,6 +434,11 @@ class LaneCapTests(DelegateBriefCase):
                                    (key, json.dumps({"text": task if ordinal == 1 else "Fix the findings."})))
                 self.store.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?, ?, ?)",
                                    (key, title, ordinal, status, json.dumps({"userMessageId": key})))
+
+    def assertCompleted(self, after: dict):
+        """The lane cap let BARE through, and the header and the model were still added."""
+        self.assertTrue(after["task"].startswith("Role: implement\nRead "), after["task"])
+        self.assertEqual("claude-test-1", after["target"]["model"])
 
     def three_lanes(self):
         for number in range(3):
@@ -476,13 +481,48 @@ class LaneCapTests(DelegateBriefCase):
     def test_a_lane_bound_for_another_machine_passes(self):
         self.three_lanes()
         self.lane("fourth", "running")
-        for environment, denied in (("vps", False), ("here", True)):
+        for environment, denied in (("vps", False), (" vps ", False), ("here", True), (" here ", True), ("  ", True),
+                                    (7, True), (["vps"], True)):
             args = {**COMPLETE, "target": {**COMPLETE["target"], "environmentId": environment}}
             with self.subTest(environment=environment):
                 if denied:
                     self.assertDeniedEverywhere(args, "[lane-cap]")
                 else:
                     self.assertPasses(args)
+
+    def test_only_another_machine_takes_a_shared_launch_out_of_the_sessions_worktree(self):
+        lane = self.home / "worktrees" / "app" / "fix-1"
+        for environment, denied in (("vps", True), (" vps ", True), ("here", False), (" here ", False), ("  ", False),
+                                    (7, False)):
+            args = {**COMPLETE, "isolation": "shared", "target": {**COMPLETE["target"], "environmentId": environment}}
+            with self.subTest(environment=environment):
+                if denied:
+                    self.assertIn("[main-checkout]", self.denied(self.answers(args, str(lane))["claude"]))
+                else:
+                    self.assertPasses(args, str(lane))
+
+    def test_an_unreadable_machine_id_still_completes_the_call(self):
+        target = {"environmentId": "here"}
+        for content in (b"\xff\xfe\x00", b"", b" \n"):
+            with self.subTest(content=content):
+                (self.userdata / "environment-id").write_bytes(content)
+                self.assertCompleted(self.rewritten({**BARE, "target": target}))
+                import t3_store
+                with mock.patch.dict(os.environ, self.env):
+                    self.assertIsNone(t3_store.environment_id())
+
+    def test_store_values_of_an_unexpected_type_still_complete_the_call(self):
+        self.lane("first", "running")
+        self.lane("numeric brief", "running", task=7)
+        self.lane("no brief", "running", task=None)
+        with self.store:
+            self.store.execute("UPDATE orchestration_v2_projection_threads SET title = NULL WHERE thread_id = 'first'")
+        self.assertCompleted(self.rewritten(BARE))
+        for title in ("second", "third", "fourth"):
+            self.lane(title, "running")
+        with self.store:
+            self.store.execute("UPDATE orchestration_v2_projection_threads SET title = x'ff' WHERE thread_id = 'second'")
+        self.assertDeniedEverywhere(COMPLETE, "4 implement lanes", "untitled (shop)", "third (shop)")
 
     def test_the_owners_override_passes_one_launch_and_is_logged(self):
         self.three_lanes()
@@ -492,9 +532,22 @@ class LaneCapTests(DelegateBriefCase):
                 self.assertPasses({**COMPLETE, "task": f"{line}\n{COMPLETE['task']}"})
         self.assertIn("delegate-brief lane-cap override reason='owner: hotfix'",
                       (self.tmp / "state" / "guard.log").read_text())
-        for task in (f'LANE_CAP_OK=""\n{COMPLETE["task"]}', COMPLETE["task"] + "\n```\nLANE_CAP_OK=why\n```"):
-            with self.subTest(task=task):
-                self.assertDeniedEverywhere({**COMPLETE, "task": task}, "[lane-cap]")
+        self.assertDeniedEverywhere({**COMPLETE, "task": COMPLETE["task"] + "\n```\nLANE_CAP_OK=why\n```"}, "[lane-cap]")
+
+    def test_an_override_needs_a_reason_in_whole_quotes_or_none(self):
+        self.three_lanes()
+        self.lane("fourth", "running")
+        log = self.tmp / "state" / "guard.log"
+        for value in ('', '""', "''", '" "', '"', "'", '"""', '""""', "'\"\"'", "\"''\"", "'\"'", '"hotfix', 'hotfix"', "'hotfix",
+                      '"hotfix\'', '"hotfix""', '\'"hotfix"\'', 'hot"fix'):
+            with self.subTest(value=value):
+                self.assertDeniedEverywhere({**COMPLETE, "task": f"LANE_CAP_OK={value}\n{COMPLETE['task']}"}, "[lane-cap]")
+        for value, reason in (('"the owner\'s hotfix"', "the owner's hotfix"), ("the owner's hotfix", "the owner's hotfix"),
+                              ("'say \"go\" now' ", 'say "go" now'), ("x", "x")):
+            with self.subTest(value=value):
+                log.unlink(missing_ok=True)
+                self.assertPasses({**COMPLETE, "task": f"LANE_CAP_OK={value}\n{COMPLETE['task']}"})
+                self.assertIn(f"override reason={reason!r}\n", log.read_text())
 
     def test_an_unreadable_or_unknown_store_lets_the_launch_through_and_says_so(self):
         store, log = self.userdata / "statev2.sqlite", self.tmp / "state" / "guard.log"
@@ -508,7 +561,7 @@ class LaneCapTests(DelegateBriefCase):
                     store.write_bytes(b"not a database, long enough to hold a header" * 9)
                 elif case == "missing":
                     store.unlink()
-                self.assertPasses(COMPLETE)
+                self.assertCompleted(self.rewritten(BARE))
                 self.assertIn("lane-cap unreadable, passed", log.read_text())
         self.assertFalse(store.exists(), "the hook never creates the store")
 

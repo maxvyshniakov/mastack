@@ -84,7 +84,7 @@ REFERENCES = {"implement": ROOT / "skills" / "orchestrate" / "references" / "imp
               "review": ROOT / "skills" / "blind-review" / "references" / "reviewer-brief.md"}
 HEADER_LINES = 5
 LANE_CAP = 4  # implement lanes at once on the machine, as skills/orchestrate/SKILL.md says
-LANE_CAP_OK_RE = re.compile(r"""\s*LANE_CAP_OK=(["']?)(.*?)\1\s*$""")
+LANE_CAP_OK_RE = re.compile(r"""\s*LANE_CAP_OK=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'][^"]*))\s*$""")
 TYPED_ROLE_RE = re.compile(r"Act as the ([a-z]+) sub-agent for this task\.\s*")  # T3 Code's line for a typed role
 SKILL_HOMES = ("~/.claude/skills", "~/.agents/skills", "~/.gemini/config/skills")
 PROJECT_SKILLS = (".claude/skills", ".agents/skills")
@@ -198,18 +198,34 @@ def launched_implementer(launch: str, known: set[str]) -> bool:
     return (stated_role(task, known) or ROLES.get(typed.group(1) if typed else "")) == "implement"
 
 
+def other_machine(args: dict) -> bool:
+    """Whether the target names a machine that is not this one. A blank or non-string id names none."""
+    import t3_store  # only an implementer's launch pays for it
+    target = args.get("target")
+    environment = target.get("environmentId") if isinstance(target, dict) else None
+    return filled(environment) and environment.strip() != t3_store.environment_id()
+
+
+def override_reason(task: str) -> str | None:
+    """The reason the header's `LANE_CAP_OK=` line gives, bare or in one pair of quotes; None without one. A reason
+    that starts or ends with a quote is an unmatched or nested one."""
+    for line in header_lines(task):
+        if match := LANE_CAP_OK_RE.match(line):
+            reason = "".join(group or "" for group in match.groups()).strip()
+            if reason and reason[0] not in "\"'" and reason[-1] not in "\"'":
+                return reason
+    return None
+
+
 def over_lane_cap(args: dict, task: str, known: set[str]) -> str | None:
     """Why one more implement lane is too many on this machine, or None."""
     import sqlite3  # only an implementer's launch pays for it
     import t3_store
-    target = args.get("target")
-    environment = target.get("environmentId") if isinstance(target, dict) else None
-    if environment and environment != t3_store.environment_id():
+    if other_machine(args):
         return None
-    for line in header_lines(task):
-        if (match := LANE_CAP_OK_RE.match(line)) and match.group(2).strip():
-            hook_io.log("guard.log", f"delegate-brief lane-cap override reason={match.group(2).strip()!r}")
-            return None
+    if reason := override_reason(task):
+        hook_io.log("guard.log", f"delegate-brief lane-cap override reason={reason!r}")
+        return None
     try:
         threads = t3_store.working_threads()
     except sqlite3.Error as error:
@@ -229,8 +245,8 @@ def edits_main_checkout(args: dict, task: str, cwd) -> bool:
     if args.get("isolation") == "worktree" or names_worktree(task):
         return False
     target = args.get("target")
-    elsewhere = isinstance(target, dict) and (target.get("projectId") or target.get("environmentId"))
-    return bool(elsewhere) or not in_worktree(cwd)
+    other_project = isinstance(target, dict) and bool(target.get("projectId"))
+    return other_project or other_machine(args) or not in_worktree(cwd)
 
 
 def pointed_skills(task: str) -> list[Path]:

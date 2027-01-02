@@ -39,18 +39,24 @@ def userdata() -> Path:
     return Path.home() / ".t3" / "userdata"
 
 
+def text(value, default: str = "") -> str:
+    """`value` as the store should hold it; `default` for NULL, another type and the empty string."""
+    return value if isinstance(value, str) and value else default
+
+
 def working_threads() -> list[Thread]:
     """The threads with a run in progress. Raises sqlite3.Error when the store is missing or not as expected."""
     store = sqlite3.connect(f"{(userdata() / 'statev2.sqlite').as_uri()}?mode=ro", uri=True, timeout=BUSY_TIMEOUT)
     try:
-        return [Thread(title, project or "no project", launch or "") for title, project, launch in store.execute(WORKING)]
+        return [Thread(text(title, "untitled"), text(project, "no project"), text(launch))
+                for title, project, launch in store.execute(WORKING)]
     finally:
         store.close()
 
 
 def environment_id() -> str | None:
-    """The id T3 Code gives this machine; None when it has none."""
+    """The id T3 Code gives this machine; None when it has none that can be read."""
     try:
-        return (userdata() / "environment-id").read_text(encoding="utf-8").strip()
-    except OSError:
+        return (userdata() / "environment-id").read_text(encoding="utf-8").strip() or None
+    except (OSError, UnicodeDecodeError):
         return None
