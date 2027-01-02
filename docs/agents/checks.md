@@ -16,8 +16,8 @@
 
 ## Full gate
 - `bin/check`: the private-detail scan, then every tracked `*_test.sh`,
-  `*_test.py` and `test_*.py`. The pre-push hook runs it. It takes its own two
-  slots from `slotfather` where that is installed, so do not wrap it.
+  `*_test.py` and `test_*.py`. The pre-push hook runs it. It takes its own
+  slot from `slotfather` where that is installed, so do not wrap it.
 
 ## Slot wrapper
 - `slotfather run --cores <C> --label "mastack <what>" -- <command>` for any other

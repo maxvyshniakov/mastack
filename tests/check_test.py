@@ -87,7 +87,7 @@ SLOTFATHER_LEASE=lease exec "$@"
             result = self.run_check(probe, PATH=path, SLOTFATHER_LEASE="")
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
             self.assertIn("tests/lease_test.py passed", result.stderr)
-            self.assertRegex(calls.read_text(), r"\Arun -n 2 --label mastack check -- .*--patterns .*\n\Z", "one lease")
+            self.assertRegex(calls.read_text(), r"\Arun -n 1 --label mastack check -- .*--patterns .*\n\Z", "one lease")
 
             calls.unlink()
             self.assertEqual(0, self.run_check(probe, PATH=path, SLOTFATHER_LEASE="outer").returncode)

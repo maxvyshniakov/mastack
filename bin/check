@@ -21,7 +21,7 @@ Without --history it then runs the tests: tracked files named `*_test.sh`,
 `*_test.py` or `test_*.py`, each with an empty home directory of its own and none
 of the caller's MASTACK_* and XDG_* variables. A test that writes to that home,
 tool caches aside, fails; skipped tests are listed with their reason. Where
-slotfather is installed the tests wait for and hold two of the machine's slots,
+slotfather is installed the tests wait for and hold one of the machine's slots,
 unless the caller already holds a lease. Exit status 1 when anything is found or a
 test fails.
 """
@@ -145,13 +145,13 @@ def skipped_tests(output):
 
 
 def hold_slots():
-    """Start over under a slotfather lease, so the tests queue with the machine's other heavy work. Two slots,
-    since three cannot start beside a two-slot gate on a four-slot machine; run_tests() keeps to the lease's cores.
+    """Start over under a slotfather lease, so the tests queue with the machine's other heavy work. One slot,
+    since its three cores cover the 2.8 that a week of runs used; run_tests() keeps to the lease's cores.
     Does nothing under a lease or without slotfather, as in CI."""
     slotfather = shutil.which("slotfather")
     if slotfather and not os.environ.get("SLOTFATHER_LEASE"):
         sys.stderr.flush()
-        os.execv(slotfather, [slotfather, "run", "-n", "2", "--label", "mastack check", "--",
+        os.execv(slotfather, [slotfather, "run", "-n", "1", "--label", "mastack check", "--",
                               sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
 
 
