@@ -28,11 +28,11 @@ cli = "antigravity"
 choices = [{ model = "opus", effort = "medium" }, { model = "neon", effort = "low" }]
 [roles.review]
 choices = [{ model = "neon", effort = "high" }, { model = "opus", effort = "high" }]
-[roles.specify]
+[roles.architect]
 choices = [{ model = "opus", effort = "high" }]
 [roles.research]
 choices = [{ model = "opus", effort = "medium" }]
-[roles.ui-review]
+[roles.review-ui]
 choices = [{ model = "opus", effort = "high" }]
 [roles.scout]
 choices = []
@@ -213,7 +213,7 @@ class DelegateBriefTests(HookCase):
         debug, benchmark = (ROOT / "skills" / name / "SKILL.md" for name in ("debug", "benchmark"))
         reads = f"Read {debug}, then:\nRead {benchmark}, then:\n"
         for role, reference in (("implement", f"Read {IMPLEMENTER}, then:\n"), ("review", f"Read {REVIEWER}, then:\n"),
-                                ("specify", ""), ("research", "")):
+                                ("architect", ""), ("research", "")):
             for line in ("Skills: debug, benchmark", "**Skills:** `debug`, `benchmark`, debug", "- skills: debug,benchmark.",
                          "**Skills: debug, benchmark.**", "Skills: `debug`, `benchmark.`", "Skills: `debug`, `benchmark`."):
                 with self.subTest(role=role, line=line):
@@ -245,10 +245,10 @@ class DelegateBriefTests(HookCase):
 
     def test_many_expanded_skills_keep_the_stated_role_in_the_header(self):
         names = ["debug", "benchmark", "architecture", "browser-verify", "tdd", "research"]
-        args = {**COMPLETE, "role": "review", "task": f"Goal: speed.\nSkills: {', '.join(names)}\nRole: ui-review\nGo."}
+        args = {**COMPLETE, "role": "review", "task": f"Goal: speed.\nSkills: {', '.join(names)}\nRole: review-ui\nGo."}
         after = self.rewritten(args)
         self.assertEqual(len(names), after["task"].count("/SKILL.md, then:"))
-        self.assertNotIn("Role: review", after["task"])
+        self.assertNotIn("Role: review\n", after["task"])
         self.assertPasses(after)
 
     def test_a_skill_resolves_from_the_project_then_the_pack_then_the_user(self):
@@ -266,7 +266,7 @@ class DelegateBriefTests(HookCase):
         self.assertEqual([f"Read {path}, then:" for path in wanted.values()], after["task"].splitlines()[:len(wanted)])
 
     def test_an_unknown_skill_is_denied_by_name_for_every_role(self):
-        for role in ("implement", "review", "specify", "research"):
+        for role in ("implement", "review", "architect", "research"):
             with self.subTest(role=role):
                 task = f"Role: {role}\nSkills: debug, debugg, ../tdd\nimplementer.md reviewer-brief.md"
                 self.assertDeniedEverywhere({**COMPLETE, "role": "general", "task": task},

@@ -28,7 +28,7 @@ Nothing a person sees changed: skip, and say so in the report.
 
 ## Brief
 
-Run `<this skill's directory>/scripts/role ui-review` for the model and launch per
+Run `<this skill's directory>/scripts/role review-ui` for the model and launch per
 [orchestrate Launch](../orchestrate/SKILL.md#launch). Take its first choice even
 when the same model built the screens: never pass `--against` here, it drops the
 owner's default. Start a fresh critic for new scope and give it:

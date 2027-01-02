@@ -108,14 +108,14 @@ choices = [
   { model = "neon", effort = "high" },
 ]
 
-[roles.ui-review]
+[roles.review-ui]
 purpose = "visual, product, and design-system UI review of assembled screens across themes, widths, and interactive states"
 choices = [
   { model = "opus", effort = "high" },
   { model = "fable", effort = "high" },
 ]
 
-[roles.specify]
+[roles.architect]
 purpose = "specs, interface design, critiques, audits, and mid-flight Advisor calls"
 choices = [
   { model = "fable", effort = "high" },

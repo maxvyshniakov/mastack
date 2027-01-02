@@ -1,5 +1,5 @@
 {
-  "_comment": "delegate_task arguments, as T3 Code takes them. {implementer} and {reviewer} are the reference files of this checkout, {home} the test's home. The session's cwd is {home}/app, a main checkout, unless a case names one. The table: implement = opus (claude-test-1, effort medium) then neon (gemini-test-1, thought_level low); review = neon high then opus high; specify, research, ui-review = opus; scout is open.",
+  "_comment": "delegate_task arguments, as T3 Code takes them. {implementer} and {reviewer} are the reference files of this checkout, {home} the test's home. The session's cwd is {home}/app, a main checkout, unless a case names one. The table: implement = opus (claude-test-1, effort medium) then neon (gemini-test-1, thought_level low); review = neon high then opus high; architect, research, review-ui = opus; scout is open.",
   "rewrite": [
     {
       "name": "an implementer brief with no header gets the role and the implementer rules",
@@ -33,10 +33,10 @@
       "changed": {"task": "Role: review\nRead {reviewer}, then:\n\nBlind review of /tmp/review-1.diff."}
     },
     {
-      "name": "a design brief gets the specify role and no reference",
+      "name": "a design brief gets the architect role and no reference",
       "args": {"role": "design", "task": "Design the sync interface.",
                "target": {"model": "claude-test-1", "options": {"effort": "high"}}},
-      "changed": {"task": "Role: specify\n\nDesign the sync interface."}
+      "changed": {"task": "Role: architect\n\nDesign the sync interface."}
     },
     {
       "name": "a research brief gets the research role",
@@ -119,7 +119,7 @@
     },
     {
       "name": "the role the brief states picks the model, not the typed role",
-      "args": {"role": "review", "task": "Role: ui-review\nJudge the settings screen."},
+      "args": {"role": "review", "task": "Role: review-ui\nJudge the settings screen."},
       "changed": {"target": {"model": "claude-test-1", "options": {"effort": "high"}, "driverKind": "claudeAgent"}}
     }
   ],
@@ -153,7 +153,7 @@
     },
     {
       "name": "another role the brief states is kept, with no reviewer brief asked of it",
-      "args": {"role": "review", "task": "Role: ui-review\nJudge the settings screen.",
+      "args": {"role": "review", "task": "Role: review-ui\nJudge the settings screen.",
                "target": {"model": "claude-test-1", "options": {"effort": "high"}}}
     },
     {

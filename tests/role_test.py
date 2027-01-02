@@ -63,9 +63,9 @@ class ResolveTests(RoleCase):
             ("implement", ["--exclude-family", "anthropic"], ("neon", "google", "medium", "thought_level")),
             ("review", [], ("fable", "anthropic", "high", "effort")),
             ("review", ["--exclude-family", "anthropic"], ("carbon", "google", "medium", "thought_level")),
-            ("ui-review", [], ("opus", "anthropic", "high", "effort")),
-            ("specify", [], ("fable", "anthropic", "high", "effort")),
-            ("specify", ["--exclude-family", "anthropic"], ("carbon", "google", "medium", "thought_level")),
+            ("review-ui", [], ("opus", "anthropic", "high", "effort")),
+            ("architect", [], ("fable", "anthropic", "high", "effort")),
+            ("architect", ["--exclude-family", "anthropic"], ("carbon", "google", "medium", "thought_level")),
             ("research", [], ("opus", "anthropic", "high", "effort")),
             ("research", ["--exclude-family", "anthropic"], ("neon", "google", "high", "thought_level")),
             ("scout", [], ("hydrogen", "google", "medium", "thought_level")),
@@ -78,7 +78,7 @@ class ResolveTests(RoleCase):
                 self.assertFalse(ans["open"])
                 self.assertEqual(ans["quotas"], {})
 
-        ui_pair = self.answer("ui-review", "--pair")
+        ui_pair = self.answer("review-ui", "--pair")
         self.assertEqual((ui_pair["primary"]["model"], ui_pair["primary"]["effort"]), ("opus", "high"))
         self.assertEqual((ui_pair["partner"]["model"], ui_pair["partner"]["effort"]), ("fable", "high"))
         self.assertFalse(ui_pair["open"])
@@ -104,7 +104,7 @@ class ResolveTests(RoleCase):
 
     def test_pair_resolves_two_distinct_models_and_exits_1_when_only_one_remains(self):
         # Cross-family preference: primary fable (anthropic) pairs with carbon (google) over opus (anthropic).
-        pair = self.answer("specify", "--pair")
+        pair = self.answer("architect", "--pair")
         self.assertEqual((pair["primary"]["model"], pair["primary"]["effort"], pair["primary"]["family"]),
                          ("fable", "high", "anthropic"))
         self.assertEqual((pair["partner"]["model"], pair["partner"]["effort"], pair["partner"]["family"]),
@@ -113,31 +113,31 @@ class ResolveTests(RoleCase):
         self.assertEqual(pair["quotas"], {})
         self.assertNotIn("error", pair)
 
-        proc_text = self.role("specify", "--pair")
+        proc_text = self.role("architect", "--pair")
         self.assertEqual(proc_text.returncode, 0, proc_text.stderr)
-        self.assertIn("specify (pair):", proc_text.stdout)
+        self.assertIn("architect (pair):", proc_text.stdout)
         self.assertIn("primary: fable", proc_text.stdout)
         self.assertIn("partner: carbon", proc_text.stdout)
 
-        pair_t3 = self.answer("specify", "--pair", "--harness", "t3")
+        pair_t3 = self.answer("architect", "--pair", "--harness", "t3")
         self.assertEqual(pair_t3["primary"]["launch"]["target"]["driverKind"], "claudeAgent")
         self.assertEqual(pair_t3["partner"]["launch"]["target"]["driverKind"], "antigravity")
 
-        pair_google = self.answer("specify", "--pair", "--family", "google")
+        pair_google = self.answer("architect", "--pair", "--family", "google")
         self.assertEqual((pair_google["primary"]["model"], pair_google["primary"]["family"]), ("carbon", "google"))
         self.assertEqual((pair_google["partner"]["model"], pair_google["partner"]["family"]), ("fable", "anthropic"))
 
-        pair_anth = self.answer("specify", "--pair", "--family", "anthropic")
+        pair_anth = self.answer("architect", "--pair", "--family", "anthropic")
         self.assertEqual((pair_anth["primary"]["model"], pair_anth["primary"]["family"]), ("fable", "anthropic"))
         self.assertEqual((pair_anth["partner"]["model"], pair_anth["partner"]["family"]), ("carbon", "google"))
 
-        # When google is excluded, specify --pair gracefully falls back to same-family second distinct model (opus).
-        pair_no_google = self.answer("specify", "--pair", "--exclude-family", "google")
+        # When google is excluded, architect --pair gracefully falls back to same-family second distinct model (opus).
+        pair_no_google = self.answer("architect", "--pair", "--exclude-family", "google")
         self.assertEqual((pair_no_google["primary"]["model"], pair_no_google["primary"]["family"]), ("fable", "anthropic"))
         self.assertEqual((pair_no_google["partner"]["model"], pair_no_google["partner"]["family"]), ("opus", "anthropic"))
 
-        # Two distinct models of the same family pair when no other family exists in the role (ui-review: opus + fable).
-        same_fam_pair = self.answer("ui-review", "--pair")
+        # Two distinct models of the same family pair when no other family exists in the role (review-ui: opus + fable).
+        same_fam_pair = self.answer("review-ui", "--pair")
         self.assertEqual((same_fam_pair["primary"]["family"], same_fam_pair["partner"]["family"]),
                          ("anthropic", "anthropic"))
 
@@ -176,8 +176,8 @@ class ResolveTests(RoleCase):
         vs_opus_no_google = self.answer("review", "--against", "opus", "--exclude-family", "google")
         self.assertEqual((vs_opus_no_google["model"], vs_opus_no_google["family"]), ("fable", "anthropic"))
 
-        # Against opus in ui-review picks fable.
-        ui_vs_opus = self.answer("ui-review", "--against", "opus")
+        # Against opus in review-ui picks fable.
+        ui_vs_opus = self.answer("review-ui", "--against", "opus")
         self.assertEqual((ui_vs_opus["model"], ui_vs_opus["family"]), ("fable", "anthropic"))
 
         # Two-model review against opus excludes opus (primary fable) and pairs cross-family (partner carbon).
@@ -223,7 +223,7 @@ class ResolveTests(RoleCase):
                            ("--family", "unknown family"), ("--exclude-family", "unknown family")):
             for shape in ((), ("--pair",), ("--panel",)):
                 with self.subTest(flag=flag, shape=shape):
-                    proc = self.role("specify", *shape, flag, "nonesuch")
+                    proc = self.role("architect", *shape, flag, "nonesuch")
                     self.assertEqual((proc.returncode, proc.stdout), (2, ""))
                     self.assertIn(f"{says} `nonesuch`", proc.stderr)
 
@@ -235,38 +235,38 @@ class ResolveTests(RoleCase):
         return [seat["model"] for seat in answer["seats"]], answer
 
     def test_panel_seats_three_models_across_families_by_default(self):
-        seats, answer = self.panel("specify", "--panel")
+        seats, answer = self.panel("architect", "--panel")
         self.assertEqual(seats, ["fable", "carbon", "neon"])
         self.assertEqual([seat["effort"] for seat in answer["seats"]], ["high", "medium", "high"])
         self.assertEqual((answer["requested"], answer["degraded"], answer["open"], answer["skipped"]),
                          (3, False, False, []))
         self.assertNotIn("error", answer)
-        self.assertEqual(self.panel("specify", "--panel", "2")[0], ["fable", "carbon"])
-        self.assertEqual(self.panel("specify", "--panel", "4")[0], ["fable", "carbon", "neon", "opus"])
+        self.assertEqual(self.panel("architect", "--panel", "2")[0], ["fable", "carbon"])
+        self.assertEqual(self.panel("architect", "--panel", "4")[0], ["fable", "carbon", "neon", "opus"])
 
-        text = self.role("specify", "--panel").stdout
-        for line in ("specify (panel of 3):", "seat 1: fable", "seat 2: carbon", "seat 3: neon"):
+        text = self.role("architect", "--panel").stdout
+        for line in ("architect (panel of 3):", "seat 1: fable", "seat 2: carbon", "seat 3: neon"):
             self.assertIn(line, text)
-        _, t3 = self.panel("specify", "--panel", "--harness", "t3")
+        _, t3 = self.panel("architect", "--panel", "--harness", "t3")
         self.assertEqual([seat["launch"]["target"]["model"] for seat in t3["seats"]],
                          [model_id(name) for name in ("fable", "carbon", "neon")])
 
     def test_panel_seat_1_follows_pins_and_filters(self):
-        self.assertEqual(self.role("--pin", "specify", "opus", "high").returncode, 0)
-        seats, answer = self.panel("specify", "--panel")
+        self.assertEqual(self.role("--pin", "architect", "opus", "high").returncode, 0)
+        seats, answer = self.panel("architect", "--panel")
         self.assertEqual(seats, ["opus", "carbon", "neon"])
         self.assertEqual([seat["source"] for seat in answer["seats"]], ["pin", "table", "table"])
-        self.assertEqual(self.panel("specify", "--panel", "--no-pins")[0], ["fable", "carbon", "neon"])
-        self.assertEqual(self.panel("specify", "--panel", "--against", "opus")[0], ["fable", "carbon", "neon"])
-        self.assertEqual(self.panel("specify", "--panel", "--exclude-model", "neon")[0], ["opus", "carbon", "fable"])
-        self.assertEqual(self.role("--pin", "specify", "neon").returncode, 0)
-        self.assertEqual(self.panel("specify", "--panel")[0], ["neon", "fable", "carbon"])
-        seats, answer = self.panel("specify", "--panel", "--no-pins", "--family", "google")
+        self.assertEqual(self.panel("architect", "--panel", "--no-pins")[0], ["fable", "carbon", "neon"])
+        self.assertEqual(self.panel("architect", "--panel", "--against", "opus")[0], ["fable", "carbon", "neon"])
+        self.assertEqual(self.panel("architect", "--panel", "--exclude-model", "neon")[0], ["opus", "carbon", "fable"])
+        self.assertEqual(self.role("--pin", "architect", "neon").returncode, 0)
+        self.assertEqual(self.panel("architect", "--panel")[0], ["neon", "fable", "carbon"])
+        seats, answer = self.panel("architect", "--panel", "--no-pins", "--family", "google")
         self.assertEqual((seats, answer["skipped"]), (["carbon", "fable", "neon"], []))
 
     def test_panel_pin_decides_seat_1_only(self):
-        self.assertEqual(self.role("--pin", "specify", "opus", "high").returncode, 0)
-        seats, answer = self.panel("specify", "--panel", "--family", "google")
+        self.assertEqual(self.role("--pin", "architect", "opus", "high").returncode, 0)
+        seats, answer = self.panel("architect", "--panel", "--family", "google")
         self.assertEqual((seats, answer["skipped"]), (["carbon", "fable", "neon"], []))
         self.assertEqual({seat["source"] for seat in answer["seats"]}, {"table"})
 
@@ -279,8 +279,8 @@ class ResolveTests(RoleCase):
         self.assertRegex(entry["reason"], r"^sonnet \(pin.*\): family is anthropic, requested google$")
 
     def test_panel_names_a_ruled_out_pin_once(self):
-        self.assertEqual(self.role("--pin", "specify", "neon", "high").returncode, 0)
-        seats, answer = self.panel("specify", "--panel", "--exclude-model", "neon")
+        self.assertEqual(self.role("--pin", "architect", "neon", "high").returncode, 0)
+        seats, answer = self.panel("architect", "--panel", "--exclude-model", "neon")
         self.assertEqual(seats, ["fable", "carbon", "opus"])
         (entry,) = answer["skipped"]
         self.assertRegex(entry["reason"], r"^neon \(pin.*\): model neon excluded$")
@@ -288,11 +288,11 @@ class ResolveTests(RoleCase):
     def test_a_full_panel_still_names_the_models_ruled_out(self):
         for flag in ("--exclude-model", "--against"):
             with self.subTest(flag):
-                seats, answer = self.panel("specify", "--panel", flag, "neon")
+                seats, answer = self.panel("architect", "--panel", flag, "neon")
                 self.assertEqual(seats, ["fable", "carbon", "opus"])
                 self.assertEqual([entry["reason"] for entry in answer["skipped"]], ["neon: model neon excluded"])
         self.assertEqual(self.role("--cooldown", "google", "2h").returncode, 0)
-        seats, answer = self.panel("specify", "--panel", "2")
+        seats, answer = self.panel("architect", "--panel", "2")
         self.assertEqual((seats, [entry["model"] for entry in answer["skipped"]]),
                          (["fable", "opus"], ["carbon", "neon"]))
 
@@ -303,25 +303,25 @@ class ResolveTests(RoleCase):
             self.assertIn("tier_multiplier = 0.8", tail)
             return self.table(head + "[pricing.neon]"
                               + tail.replace("tier_multiplier = 0.8", f"tier_multiplier = {neon_price}", 1))
-        self.assertEqual(self.panel("specify", "--panel", MASTACK_MODELS=table(1.5))[0], ["fable", "carbon", "opus"])
-        self.assertEqual(self.panel("specify", "--panel", MASTACK_MODELS=table(1.0))[0], ["fable", "carbon", "opus"])
+        self.assertEqual(self.panel("architect", "--panel", MASTACK_MODELS=table(1.5))[0], ["fable", "carbon", "opus"])
+        self.assertEqual(self.panel("architect", "--panel", MASTACK_MODELS=table(1.0))[0], ["fable", "carbon", "opus"])
 
     def test_panel_degrades_to_two_seats_and_fails_below_two(self):
         for args, want in ((("--exclude-family", "google"), ["fable", "opus"]),
                            (("--harness", "claude"), ["fable", "opus"]),
                            (("--exclude-family", "anthropic"), ["carbon", "neon"])):
             with self.subTest(args):
-                seats, answer = self.panel("specify", "--panel", *args)
+                seats, answer = self.panel("architect", "--panel", *args)
                 self.assertEqual((seats, answer["degraded"]), (want, True))
                 self.assertEqual(len(answer["skipped"]), 2, "each model left out is explained once")
-                text = self.role("specify", "--panel", *args)
+                text = self.role("architect", "--panel", *args)
                 self.assertEqual(text.returncode, 0)
                 self.assertIn("2 of 3 seats (degraded)", text.stdout)
 
         seats, answer = self.panel("implement", "--panel", "--exclude-family", "anthropic", code=1)
         self.assertEqual((seats, answer["degraded"]), (["neon"], False))
         self.assertIn("only neon available", answer["error"])
-        seats, answer = self.panel("specify", "--panel", "--exclude-family", "anthropic", "--exclude-family", "google",
+        seats, answer = self.panel("architect", "--panel", "--exclude-family", "anthropic", "--exclude-family", "google",
                                    code=1)
         self.assertEqual((seats, answer["error"]), ([], "no choice qualifies"))
         self.assertIn("no second model qualifies",
@@ -330,7 +330,7 @@ class ResolveTests(RoleCase):
     def test_panel_takes_two_seats_or_more_and_not_a_pair(self):
         for args in (("--panel", "1"), ("--panel", "0"), ("--panel", "--pair")):
             with self.subTest(args):
-                self.assertEqual(self.role("specify", *args).returncode, 2)
+                self.assertEqual(self.role("architect", *args).returncode, 2)
 
     def test_load_time_validation_enforces_active_families_and_forbid_models(self):
         bad_forbid = self.table(
@@ -405,7 +405,7 @@ class ResolveTests(RoleCase):
     def test_schema_is_1_and_has_expected_roles_without_retired_fields(self):
         self.assertEqual(TABLE["schema"], 1)
         self.assertEqual(TABLE["active_families"], ["anthropic", "google"])
-        self.assertEqual(set(TABLE["roles"]), {"implement", "review", "ui-review", "specify", "research", "scout"})
+        self.assertEqual(set(TABLE["roles"]), {"implement", "review", "review-ui", "architect", "research", "scout"})
         self.assertNotIn("sol", TABLE["models"])
         self.assertNotIn("codex", TABLE.get("cli", {}))
         self.assertNotIn("openai", TABLE.get("providers", {}))
@@ -457,7 +457,7 @@ class ResolveTests(RoleCase):
         for role, expected_model, expected_effort in (
             ("implement", "neon", "medium"),
             ("review", "carbon", "medium"),
-            ("specify", "carbon", "medium"),
+            ("architect", "carbon", "medium"),
         ):
             with self.subTest(role=role):
                 answer = self.answer(role, "--family", "google")
@@ -593,6 +593,20 @@ class OpenRoleTests(RoleCase):
 
 
 class RolePinTests(RoleCase):
+    def test_a_renamed_role_answers_to_its_old_name_also_in_saved_pins(self):
+        for old, new in (("specify", "architect"), ("ui-review", "review-ui")):
+            with self.subTest(old):
+                self.assertEqual(self.answer(old), self.answer(new))
+                self.assertIn(f"{new}: ", self.role(old).stdout)
+        pins_file = self.config_dir / "role-pins.json"
+        pins_file.write_text(json.dumps({"v": 1, "pins": {"specify": {"model": "neon", "effort": "high"}}}))
+        self.assertEqual((self.answer("architect")["model"], self.answer("architect")["source"]), ("neon", "pin"))
+        self.assertEqual(self.role("--pin", "specify", "opus", "high").returncode, 0)
+        self.assertEqual(set(json.loads(pins_file.read_text())["pins"]), {"architect"})
+        self.assertEqual(self.answer("architect")["model"], "opus")
+        self.assertIn("pin cleared: architect", self.role("--unpin", "specify").stdout)
+        self.assertEqual(self.answer("architect")["source"], "table")
+
     def test_pin_persists_across_calls_honors_guardrails_and_falls_back_cleanly(self):
         # Pin implement -> opus high and review -> carbon medium in one call.
         proc = self.role("--pin", "implement", "opus", "high", "--pin", "review", "carbon", "medium")

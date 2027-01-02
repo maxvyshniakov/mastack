@@ -58,13 +58,15 @@ class AgentRoleTests(unittest.TestCase):
         self.assertEqual(updated["description"], "Build lane alpha")
         self.assertNotIn("permissionDecision", out["hookSpecificOutput"])
 
-    def test_fills_specify_review_and_implement_roles_with_claude_choices(self):
+    def test_fills_architect_review_and_implement_roles_with_claude_choices(self):
         cases = [
-            ("[role: specify] Write ticket contract", "Specify invariants", model_id("fable"), "high"),
+            ("[role: architect] Write ticket contract", "Specify invariants", model_id("fable"), "high"),
+            ("[role: specify] Old name", "Specify invariants", model_id("fable"), "high"),
+            ("ui-review: old name", "Inspect screenshots", model_id("opus"), "high"),
             ("specifier: pre-lane note", "Write pre-lane note", model_id("fable"), "high"),
             ("advisor: mid-flight check", "Check architecture", model_id("fable"), "high"),
             ("Review lane beta", "Check diff", model_id("fable"), "high"),
-            ("ui-review: check Voice screen", "Inspect screenshots", model_id("opus"), "high"),
+            ("review-ui: check Voice screen", "Inspect screenshots", model_id("opus"), "high"),
             ("ui-critic: verify round 2", "Check fixes", model_id("opus"), "high"),
             ("implementer: fix-lane alpha", "Fix findings", model_id("opus"), "medium"),
             ("scout: find callers of parse()", "List call sites", model_id("sonnet"), "medium"),
@@ -86,7 +88,7 @@ class AgentRoleTests(unittest.TestCase):
             ("Build lane", "- **Role:** implementer\nTickets: acme/app#1", model_id("opus"), "medium"),
             ("Check diff", "* **Role:** reviewer\nInspect changes", model_id("fable"), "high"),
             ("Check diff", "[role: reviewer] Inspect changes", model_id("fable"), "high"),
-            ("Write spec", "Role: specify\nScope: models", model_id("fable"), "high"),
+            ("Write spec", "Role: architect\nScope: models", model_id("fable"), "high"),
             ("Fix parser", "Role: implement\nNote: fix how [role: scout] is parsed", model_id("opus"), "medium"),
             ("Plan API", "[role: specifier]\nRole: implement", model_id("fable"), "high"),
         ]
@@ -103,7 +105,7 @@ class AgentRoleTests(unittest.TestCase):
         self.assertEqual(only_model["hookSpecificOutput"]["updatedInput"]["model"], "sonnet")
         self.assertEqual(only_model["hookSpecificOutput"]["updatedInput"]["effort"], "medium")
 
-        only_effort = self.launch({"description": "specify api", "prompt": "Plan", "effort": "medium"})
+        only_effort = self.launch({"description": "architect api", "prompt": "Plan", "effort": "medium"})
         self.assertIsNotNone(only_effort)
         self.assertEqual(only_effort["hookSpecificOutput"]["updatedInput"]["model"], model_id("fable"))
         self.assertEqual(only_effort["hookSpecificOutput"]["updatedInput"]["effort"], "medium")

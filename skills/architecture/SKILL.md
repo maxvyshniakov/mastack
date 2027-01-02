@@ -78,10 +78,10 @@ Defects seen on the way that are not candidates go under `Garden` beside them
 For the chosen candidate, classify its dependencies: `in-process`, `local stand-in`,
 `owned remote` (port plus adapters), `true external` (injected, mocked in tests).
 Design two or three radically different interfaces (minimal entry points; most
-common caller trivial; ports and adapters): spawn parallel `specify` subagents
-(`<this skill's directory>/scripts/role specify`) for public, persistent, or core cross-cutting seams, and
+common caller trivial; ports and adapters): spawn parallel `architect` subagents
+(`<this skill's directory>/scripts/role architect`) for public, persistent, or core cross-cutting seams, and
 sketch the contrasts inline yourself for local internal seams (parallel frontier
-subagents reread the repo per launch). If parallel `specify` designs diverge on
+subagents reread the repo per launch). If parallel `architect` designs diverge on
 problem shape rather than trade-offs, the contract is under-specified — settle
 scope before hybridizing. Compare on depth, locality and seam
 placement, and recommend one, hybrid if better. Tests move to the new interface;

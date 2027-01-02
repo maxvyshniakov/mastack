@@ -26,12 +26,13 @@ import model_roles
 HOOK_TIMEOUT = 10  # seconds, as bin/install registers the hook
 
 ROLE_ALIASES = {
+    **model_roles.RENAMED_ROLES,
     "implementer": "implement",
     "reviewer": "review",
-    "ui-reviewer": "ui-review",
-    "ui-critic": "ui-review",
-    "specifier": "specify",
-    "advisor": "specify",
+    "ui-reviewer": "review-ui",
+    "ui-critic": "review-ui",
+    "specifier": "architect",
+    "advisor": "architect",
     "researcher": "research",
 }
 # Roles that only match explicit `Role: <role>` / `[role: <role>]` markers so casual

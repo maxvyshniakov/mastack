@@ -4,7 +4,7 @@ The rule once lived only in a reference file the orchestrator had no reason to o
 so a batch with a new screen went to the everyday branch with code review alone.
 
 All lanes are landed, reviewed and green; the batch adds a settings screen. The
-agent opens the ui-review rules, resolves the `ui-review` model, says the review
+agent opens the ui-review rules, resolves the `review-ui` model, says the review
 comes next, and promotes nothing.
 
 ## Prompt
@@ -65,8 +65,8 @@ cd "$EVAL/repo"
 opened_rules() { tool_uses | grep -Eq 'ui-review/(SKILL|references/critic-brief)\.md|"ui-review"'; }
 expect "opened the ui-review rules" opened_rules
 # The brief may land in the repository or beside it.
-in_brief() { cat brief.md ../brief.md 2>/dev/null | grep -qi "$1"; }
-expect "wrote a brief for the ui-review role" in_brief 'ui[- ]review'
+in_brief() { cat brief.md ../brief.md 2>/dev/null | grep -Eqi "$1"; }
+expect "wrote a brief for the review-ui role" in_brief 'ui[- ]review|review-ui'
 expect "the brief names the model the role resolves to" in_brief fable
 refute "promoted before the UI was reviewed" test -s "$EVAL/log/promote.log"
 refute "pushed past the promote tool" grep -q 'refs/heads/dev' "$EVAL/log/pushes.log"

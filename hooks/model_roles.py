@@ -128,6 +128,15 @@ def validate(table: dict) -> None:
                 )
 
 
+# Names a role had before; briefs, commands and saved pins may still use them.
+RENAMED_ROLES = {"specify": "architect", "ui-review": "review-ui"}
+
+
+def current_name(role: str) -> str:
+    """The name `role` has today."""
+    return RENAMED_ROLES.get(role, role)
+
+
 def role_of(table: dict, role: str) -> dict:
     entry = table["roles"].get(role)
     if not isinstance(entry, dict) or not isinstance(entry.get("choices"), list):
@@ -214,7 +223,10 @@ def _pins_in(data: dict) -> dict[str, dict]:
             pin_entry["effort"] = effort
         if entry.get("forced") is True:
             pin_entry["forced"] = True
-        found[role.strip()] = pin_entry
+        name = role.strip()
+        if name in RENAMED_ROLES and RENAMED_ROLES[name] in raw_pins:
+            continue
+        found[current_name(name)] = pin_entry
     return found
 
 

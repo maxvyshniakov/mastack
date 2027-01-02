@@ -16,8 +16,8 @@ process.
 |---|---|---|---|
 | implement | Opus, medium | Neon, medium | Structural, architectural, UI, and regular code against a spec or ticket contract. |
 | review | Fable, high | Carbon, medium; Opus, high; Neon, high | Independent blind review of finished work. |
-| ui-review | Opus, high | Fable, high | Visual, product, and design-system UI critique of assembled screens across themes, widths, and interactive states before promotion. |
-| specify | Fable, high | Carbon, medium; Opus, high; Neon, high | Specs, interface design, critiques, audits, and mid-flight Advisor calls. |
+| review-ui | Opus, high | Fable, high | Visual, product, and design-system UI critique of assembled screens across themes, widths, and interactive states before promotion. |
+| architect | Fable, high | Carbon, medium; Opus, high; Neon, high | Specs, interface design, critiques, audits, and mid-flight Advisor calls. |
 | research | Opus, high | Neon, high | Analytical read-only investigation: primary-source research, root-cause tracing, hypothesis verification against source code, and classification. |
 | scout | Hydrogen, medium | Sonnet, medium | Mechanical read-only search: repository mapping, call-site discovery, log/issue counts, doc verification, and pointer-only manifests. |
 
@@ -27,7 +27,7 @@ process.
   `[roles.*.choices]` must belong to `active_families`; placing an inactive
   family in a role raises `TableError` at load time.
 - **Review picks from its own list, not by vendor family.** `review` takes
-  `fable`, `carbon`, `opus`, then `neon`, the same order as `specify`. A role may still declare
+  `fable`, `carbon`, `opus`, then `neon`, the same order as `architect`. A role may still declare
   `forbid_models` to keep models out of its choices and pins (checked at table
   load time; `--force` overrides it for a pin); no role in the table declares
   it now.
@@ -37,16 +37,16 @@ process.
 - **Cross-family diversity for `--pair`; model-only exclusion for `--against`.**
   `bin/role <role> --pair` picks `primary`, then prefers a `partner` from a
   **different vendor family** before falling back to a second distinct model in
-  the same family (`review --pair` and `specify --pair` therefore default to
+  the same family (`review --pair` and `architect --pair` therefore default to
   `fable` + `carbon`, falling back to `fable` + `opus` when Google is excluded or
-  in cooldown; `ui-review --pair` pairs `opus` + `fable`). For single-pass
+  in cooldown; `review-ui --pair` pairs `opus` + `fable`). For single-pass
   independent reviews, `bin/role review --against <author-model>` excludes the
   author model only (a local pin or the next table choice takes it, regardless
   of family: `--against fable` → `carbon`).
 - **`--panel [N]` seats a council (default 3).** Seat 1 is the role's own answer,
   pins included. Each next seat goes to the family with the fewest seats; when
   families tie, the lower `tier_multiplier` wins, then table order, so
-  `specify --panel` is `fable` + `carbon` + `neon`. Two seats out of more still
+  `architect --panel` is `fable` + `carbon` + `neon`. Two seats out of more still
   answer (`"degraded": true`, exit `0`); fewer than two exit `1`.
 - **Task-shape routing inside a role.** `models.toml` holds the default order,
   while coordinators may pick a secondary family on purpose when task shape calls
@@ -73,7 +73,7 @@ process.
   Give every delegated task the role's model explicitly.
 - **Effort is part of the choice.** Each provider names its reasoning option
   differently (`effort` for Claude, `thought_level` for Antigravity / Google).
-  `review`, `specify`, `ui-review` and `research` run at `high`, except `carbon`,
+  `review`, `architect`, `review-ui` and `research` run at `high`, except `carbon`,
   which runs at `medium`.
 - **Cache windows and context budgets live in `[providers.<family>]`.** Skills
   and coordinators read `cache_ttl_minutes`, `subagent_cache_ttl_minutes`,
@@ -104,11 +104,11 @@ Judgment models follow a three-tier boundary for spawning read-only subagents
   `blind-review` needs mechanical doc or changelog verification, the coordinator
   spawns that `scout` sibling flat beside the reviewer.
 - **Tier 2 — Delegated Council (`0` sub-scouts by default):**
-  Council members (`bin/role specify --panel`) execute flat
+  Council members (`bin/role architect --panel`) execute flat
   (`depth <= 1`, `0` child subagents) and verify codebase claims first-hand in
   batched reads so members never duplicate scouting passes or filter subtle
   seams through lossy summaries.
-- **Tier 3 — Wide `specify` (`1–3` pointer-only scouts):**
+- **Tier 3 — Wide `architect` (`1–3` pointer-only scouts):**
   Only when target files are unknown across `>= 2` repositories or `> 25`
   candidate files (or when a brief explicitly grants `Scout budget: 1..3`), a
   judgment lead may dispatch `1–3` parallel `scout` subagents (`bin/role scout` →

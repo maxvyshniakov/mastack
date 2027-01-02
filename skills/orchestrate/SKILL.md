@@ -54,7 +54,7 @@ When the owner chooses or changes role models in a session (unless explicitly
 
 - **Scout / Advisor (optional, read-only)**: spawn `scripts/role scout` when a
   wide read-only pointer search would bloat coordinator context, or
-  `scripts/role specify` as a one-shot read-only advisor if a worker stalls on
+  `scripts/role architect` as a one-shot read-only advisor if a worker stalls on
   an architectural seam. Never spawn subagents inside `review` or `critique`.
   Detach >5–10 min SSH/provisioning commands per
   [long or remote commands](references/batch-verification.md#long-or-remote-commands).

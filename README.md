@@ -285,7 +285,7 @@ repository's own [docs/agents/](docs/agents/) is a small example.
 
 ## Models
 
-[models.toml](models.toml) maps six roles (`implement`, `review`, `ui-review`, `specify`,
+[models.toml](models.toml) maps six roles (`implement`, `review`, `review-ui`, `architect`,
 `research`, `scout`) to an ordered list of models with effort, and optional `forbid_models`
 guards; the current order is in that file. `research` is for analytical
 primary-source and code investigations, `scout` for mechanical pointer-only

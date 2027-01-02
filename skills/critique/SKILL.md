@@ -34,7 +34,7 @@ verify. Three strong points beat ten weak ones; skip flattery and hedging.
 ## Council
 
 Several models judge the same question. Resolve the seats with
-`<this skill's directory>/scripts/role specify --panel` (three by default;
+`<this skill's directory>/scripts/role architect --panel` (three by default;
 `--pair` for an explicit two-seat check; `--exclude-family` when a provider is
 down). A `degraded` answer still makes a council: name the missing seat.
 

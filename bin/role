@@ -71,6 +71,8 @@ def main() -> int:
                          help="seat N distinct models across families (default 3)")
     parser.add_argument("--json", action="store_true", help="print the answer as JSON")
     args = parser.parse_args()
+    if args.role:
+        args.role = model_roles.current_name(args.role)
     if args.panel is not None and args.panel < 2:
         parser.error("--panel takes 2 seats or more")
     mutated = False
@@ -94,7 +96,7 @@ def main() -> int:
         else:
             print("no role pins to clear")
         mutated = True
-    for unpin_role in args.unpin:
+    for unpin_role in map(model_roles.current_name, args.unpin):
         removed = model_roles.clear_pin(unpin_role)
         if removed:
             print(f"pin cleared: {unpin_role}")
@@ -107,7 +109,7 @@ def main() -> int:
             for spec in args.pin:
                 if len(spec) not in (2, 3):
                     raise ValueError(f"--pin expects ROLE MODEL [EFFORT], got: {' '.join(spec)}")
-                pin_role, pin_model = spec[0], spec[1]
+                pin_role, pin_model = model_roles.current_name(spec[0]), spec[1]
                 pin_effort = spec[2] if len(spec) == 3 else None
                 rec = model_roles.set_pin(pin_role, pin_model, pin_effort, table=table, force=args.force)
                 forced_note = " [forced]" if rec.get("forced") else ""

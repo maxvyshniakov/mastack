@@ -8,7 +8,7 @@ implementer's rules, on whatever model T3 Code defaults to, into the checkout it
 each `delegate_task` call from the call alone, in Claude Code and in Antigravity.
 
 The role is the one the brief's header states, else the typed `role`: implementation -> implement, review -> review,
-design -> specify, research -> research. A call with neither has no role and passes as it is. The header is the
+design -> architect, research -> research. A call with neither has no role and passes as it is. The header is the
 task's first 5 lines, blank ones and this hook's own `Read <file>, then:` lines aside, up to a code fence or a diff;
 in it a line `Role: <role>` or a line that starts with `[role: <role>]` states the role, with the aliases of
 hooks/agent_role.py. Further down, or inside a sentence, the same words are what the task is about (a review of how
@@ -22,7 +22,7 @@ hooks/agent_role.py. Further down, or inside a sentence, the same words are what
   header         `Role: <role>` is put on top of a `task` that states no role, and, for implement and review, a line
                  pointing at skills/orchestrate/references/implementer.md or
                  skills/blind-review/references/reviewer-brief.md of this checkout when the task names neither file.
-                 A role the brief states is kept, also when it differs from the typed one (`Role: ui-review` under
+                 A role the brief states is kept, also when it differs from the typed one (`Role: review-ui` under
                  `review`). A task that has its header is not touched, so running the hook again changes nothing.
   skills         A header line `Skills: a, b` puts `Read <absolute path>/SKILL.md, then:` on top for each skill the
                  task has no such `Read` line for yet, whichever path that line takes to the skill. Any other mention
@@ -73,7 +73,7 @@ ANTIGRAVITY_ROUTER = f"mcp_{SERVER}_{ROUTER}"
 ANTIGRAVITY_LAZY = "call_mcp_tool"
 ANTIGRAVITY_MATCHER = f"{ANTIGRAVITY_TOOL}|{ANTIGRAVITY_ROUTER}|{ANTIGRAVITY_LAZY}"
 
-ROLES = {"implementation": "implement", "review": "review", "design": "specify", "research": "research"}
+ROLES = {"implementation": "implement", "review": "review", "design": "architect", "research": "research"}
 REFERENCES = {"implement": ROOT / "skills" / "orchestrate" / "references" / "implementer.md",
               "review": ROOT / "skills" / "blind-review" / "references" / "reviewer-brief.md"}
 HEADER_LINES = 5
