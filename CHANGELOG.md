@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`deps-update` re-checks shims on patch bumps and aligns callers.** The
+  inventory covers unmarked couplings (patched globals, private channels, quirk
+  filters) and names the package behind each, also a transitive one. A coupled
+  package gets its changelog read on every bump, an uncoupled one on minors and
+  majors only. Every kept shim needs a gated test against the installed package.
+  Small behavior changes are aligned at once, larger proven costs become `Garden`
+  items, and optional features are one report line under **Candidates**.
 - **A used-up limit cools its model before a run fails on it.** `bin/role` and
   the Agent and delegate hooks ask `t3 usage limits`, at most once a minute
   while T3 Code runs, and cool the model (`seven_day_fable`) or family
