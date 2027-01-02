@@ -440,6 +440,12 @@ class CooldownDenyTests(DelegateBriefCase):
         self.cool(models={"neon": {**self.entry(), "until": time.time() - 1}})
         self.assertPasses({**review, "target": neon})
 
+    def test_an_open_role_leaves_the_next_model_to_the_caller(self):
+        self.cool(models={"opus": self.entry()})
+        launch = {"task": "Role: scout\nLook.", "target": COMPLETE["target"]}
+        self.assertDeniedEverywhere(launch, "[cooldown]", "Pick another model.")
+        self.assertNotIn("has no other model now", self.denied(self.answers(launch)["claude"]))
+
     def test_only_the_owners_reason_in_whole_quotes_passes_and_is_logged(self):
         self.cool(models={"opus": self.entry()})
         log = self.tmp / "state" / "guard.log"

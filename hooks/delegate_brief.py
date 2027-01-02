@@ -40,12 +40,13 @@ with the aliases of hooks/agent_role.py. Further down, or inside a sentence, the
                  count each other and a failed one frees its place; the same brief again takes no second place. A
                  header line `LANE_CAP_OK="<reason>"` passes the launch and is logged to guard.log; the override is
                  the owner's, and the deny message does not offer it.
-  cooldown       A `target` whose `model` is in cooldown, alone or with its family (provider-health.json, brought up to
-                 date from T3 Code's store first), is denied, with or without a role: T3 Code would park the launch and
-                 never fail it. The message gives the end of the cooldown, the delegated threads already parked on the
-                 model, and what `bin/role` gives instead. A launch bound for another machine passes, and so does the
-                 model through another provider or a provider instance other than the default. A header line `COOLDOWN_OK="<reason>"` passes the launch and is logged
-                 to guard.log; as for the lane cap, it is the owner's and the message does not offer it.
+  cooldown       A `target` whose `model` is in cooldown, alone or with its family (provider-health.json, brought up
+                 to date from T3 Code's store first), is denied, with or without a role: T3 Code would park the launch
+                 and never fail it. The message gives the end of the cooldown, the delegated threads already parked on
+                 the model, and what `bin/role` gives instead. A launch bound for another machine passes, and so does
+                 the model through another provider or a provider instance other than the default. A header line
+                 `COOLDOWN_OK="<reason>"` passes the launch and is logged to guard.log; as for the lane cap, it is the
+                 owner's and the message does not offer it.
   target         A `target` without a model gets the one `bin/role <role>` gives (pins and cooldowns count), among
                  the models of `driverKind` when that is set, with its driver and reasoning option. A model without a
                  reasoning option (`effort`, `thought_level`, `reasoningEffort`) gets the effort the role gives that
@@ -314,9 +315,9 @@ def cooled_down(table: dict, role: str | None, args: dict, task: str) -> str | N
     instead = "Pick another model."
     if role in table["roles"]:
         choice, _, _ = model_roles.resolve(table, role, harness="t3")
-        if choice is None:
+        if choice is None and not model_roles.is_open(table, role):
             instead = f"`bin/role {role}` has no other model now: wait, or ask the owner."
-        else:
+        elif choice is not None:
             instead = f"`bin/role {role}` now gives {choice.model} ({choice.id}, effort {choice.effort})"
             instead += "; run it with `--against <author model>`, so that no model reviews its own work." \
                 if role == "review" else "."
