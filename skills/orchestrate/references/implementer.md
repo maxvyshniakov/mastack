@@ -52,11 +52,10 @@ comments first.
 - Batch parallel whole-file reads instead of sequential narrow line slices. Keep
   command output compact (`<orchestrate skill dir>/scripts/quiet-cap -- <cmd>`
   is available as an optional helper for noisy commands).
-- Use the brief's focused checks for your edit-check loop, never the full batch
-  gate; run heavy focused checks through the project's slot wrapper. Running the
-  project's scoped diff check (for example `lanefather verify --changed --base <integration>`)
-  once after merging the integration tip is allowed when `docs/agents/orchestration.md`
-  calls for it.
+- Use the brief's focused checks for your edit-check loop, never the batch
+  gate or its changed-files form (`lanefather verify`, `--changed` included): the
+  gate runs once, at promote. Run heavy focused checks through the project's slot
+  wrapper.
 
 ## Before reporting
 

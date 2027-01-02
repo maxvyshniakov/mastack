@@ -142,8 +142,10 @@ with every finding and `Garden` item dispositioned (`fixed:`/`ticket:`/`rejected
    per [push](../push/SKILL.md#red-check) before any rerun; bisect a suite the
    batch broke across merges. Run the review stamp command on the reviewed tip when
    `docs/agents/publishing.md` names one. Move to the everyday branch
-   only when green and all reviews are resolved; push small batches (3–5
-   tickets) per `docs/agents/publishing.md` ([push](../push/SKILL.md)), report
+   only when green and all reviews are resolved, per
+   `docs/agents/publishing.md` ([push](../push/SKILL.md)). Promote as soon as one
+   or two reviewed lanes are merged and no gate of this repository runs or
+   queues; never hold them for more. Lanes finished meanwhile go next. Report
    in one line (no owner wait unless `publishing.md` says so), and **immediately
    recompute the frontier for the next wave** while ready tickets remain.
    Between major batches, if the coordinator context has grown past ~200k
@@ -163,7 +165,7 @@ with every finding and `Garden` item dispositioned (`fixed:`/`ticket:`/`rejected
 ## Finish
 
 Enter `Finish` only when the ready frontier is empty, remaining tickets are
-owner-blocked, or the user stops — not after one 3–5 ticket batch. Reconcile
+owner-blocked, or the user stops — not after one batch. Reconcile
 tickets and accepted requirements with commits and checks,
 [read back tracker changes](references/batch-verification.md#tracker-readback),
 route non-code report items (`Least sure`, `Decisions`, `Garden`,

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Reviewed lanes no longer wait for a batch.** `orchestrate` promotes as soon as
+  one or two are merged and no gate of the repository runs or queues, instead of
+  collecting 3–5 tickets. Lanes run focused checks only, never
+  `lanefather verify --changed`: the gate repeated it.
 - **`research` runs at `high`.** It takes `opus`, then `neon`, both at `high`;
   it was `opus` and `carbon` at `medium`.
 - **`specify` and `review` start with Fable.** Both now take `fable` (`high`),
