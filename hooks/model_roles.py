@@ -1,4 +1,4 @@
-"""The role table (models.toml) evaluated offline: which model takes a role now.
+"""The role table (models.toml) evaluated on this machine: which model takes a role now.
 
 `bin/role` prints it and `hooks/agent_role.py` reads role defaults from it.
 
@@ -192,6 +192,11 @@ HEALTH_FILE = "provider-health.json"
 PINS_FILE = "role-pins.json"
 PIN_STALE_DAYS = 30
 STALL_COOLDOWN = 1800  # seconds a model rests after a launch the provider never took
+USAGE_KEPT = 60  # seconds a reading of `t3 usage limits`, good or failed, is used before the next
+STORE_IDLE = 900  # seconds without a write to T3 Code's store after which its usage is not read
+# The windows of `t3 usage limits` that limit a whole family; `seven_day_<model>` limits the model of that name.
+FAMILY_WINDOWS = {"five_hour": "anthropic", "seven_day": "anthropic", "gemini-5h": "google", "gemini-weekly": "google"}
+MODEL_WINDOW = "seven_day_"
 SHARED_RESET = 60  # seconds between two models' resets that still make them one limit of the family
 DURATION_RE = re.compile(r"^(\d+)([smhd]?)$")
 
@@ -396,9 +401,15 @@ def _health_in(data: dict, now: float) -> dict:
 
     old = {family: _manual(until) for family, value in section("cooldowns").items()
            if (until := _number(value)) is not None and until > now}
+    listed = data.get("t3_usage_windows")
+    windows = [window for window in (listed if isinstance(listed, list) else []) if isinstance(window, dict)
+               and isinstance(window.get("driver"), str) and isinstance(window.get("window"), str)
+               and all(_number(window.get(key)) is not None for key in ("until", "checked", "since"))
+               and window["until"] > now]
     return {"v": 2, "families": {**old, **active("families")}, "models": active("models"),
             "cleared_at": {name: at for name, value in section("cleared_at").items()
-                           if (at := _number(value)) is not None}}
+                           if (at := _number(value)) is not None},
+            "t3_usage_windows": windows, "t3_usage_checked_at": _number(data.get("t3_usage_checked_at"))}
 
 
 def load_cooldowns(now: float | None = None) -> dict[str, dict[str, dict]]:
@@ -469,7 +480,7 @@ def set_cooldown(ref: str, duration: str, *, table: dict, now: float | None = No
 
 def _t3_cooldowns(table: dict, health: dict, now: float) -> tuple[dict, dict, dict, float | None]:
     """(families, models, {model: its stalled child threads}, when to look again without a change in the store), all as
-    T3 Code's store shows them at `now`."""
+    T3 Code's store and the usage windows kept in `health` show them at `now`."""
     import t3_store
     names = {(T3_DRIVER.get(info["cli"]), info["id"]): (name, info["family"]) for name, info in table["models"].items()
              if isinstance(info, dict) and {"id", "family", "cli"} <= info.keys()}
@@ -488,7 +499,9 @@ def _t3_cooldowns(table: dict, health: dict, now: float) -> tuple[dict, dict, di
     # A stall found earlier holds until a run on its model starts: cancelling the launch proves nothing.
     held = {name: entry for name, entry in health["models"].items()
             if entry["source"] == "t3:stalled_launch" and _number(entry.get("requested")) is not None}
-    seen = t3_store.quota_observations(now, min((entry["requested"] for entry in held.values()), default=None))
+    windows = health["t3_usage_windows"]
+    seen = t3_store.quota_observations(now, min([*(entry["requested"] for entry in held.values()),
+                                                 *(window["checked"] for window in windows)], default=None))
     for key, (name, family) in names.items():
         entry = held.get(name)
         if entry and seen.started.get(key, 0.0) <= entry["requested"] and not cleared(entry["requested"], name, family):
@@ -519,13 +532,56 @@ def _t3_cooldowns(table: dict, health: dict, now: float) -> tuple[dict, dict, di
             sharing = {other for other, at in hits if abs(at - reset) <= SHARED_RESET}
             if len(sharing) > 1:
                 cool(families, family, reset, "t3:usage_limit", f"usage limit shared by {', '.join(sorted(sharing))}")
+    for window in windows:
+        driver, label = window["driver"], window["window"]
+        name = label.removeprefix(MODEL_WINDOW) if label.startswith(MODEL_WINDOW) else None
+        key = next((key for key, (known, _) in names.items() if known == name and key[0] == driver), None)
+        family = names[key][1] if key else FAMILY_WINDOWS.get(label)
+        if family is None or seen.completed.get(key or (driver, ""), 0.0) > window["checked"]:
+            continue
+        # A clear holds for as long as the window stays full, however often it is read again.
+        if not cleared(window["since"], *([name] if key else []), family):
+            cool(models if key else families, name if key else family, window["until"], "t3:usage_window",
+                 f"T3 Code shows the usage window {label} used up")
     again = min([*rests, *([seen.stalls_at] if seen.stalls_at is not None else [])], default=None)
     return families, models, stalled, again
 
 
+def _sync_t3_usage(path: Path, store: Path, now: float) -> None:
+    """Keep what `t3 usage limits` says now in the health file at `path`, unless it was asked less than USAGE_KEPT
+    seconds ago or T3 Code is not running. The command runs before the file is locked."""
+    import t3_store
+    at = _number(hook_io.read_json(str(path)).get("t3_usage_checked_at"))
+    if at is not None and 0 <= now - at < USAGE_KEPT:
+        return
+    try:
+        if abs(now - os.stat(f"{store}-wal").st_mtime) >= STORE_IDLE:
+            return
+    except OSError:
+        return
+    found = None
+    try:
+        found = t3_store.full_windows(now)
+    except t3_store.UsageError as error:
+        hook_io.log("guard.log", f"t3 usage limits unreadable, kept as it was: {error}")
+
+    def change(data: dict) -> dict:
+        health = _health_in(data, now)
+        if found is None:
+            return {**data, "t3_usage_checked_at": now}
+        kept = [{**window, "since": next(
+            (old["since"] for old in health["t3_usage_windows"]
+             if (old["driver"], old["window"]) == (window["driver"], window["window"])
+             and abs(old["until"] - window["until"]) <= SHARED_RESET), window["checked"])} for window in found]
+        # Without its stamp the store is read again, and the cooldowns with it.
+        return {**data, "t3_usage_windows": kept, "t3_usage_checked_at": now, "t3_wal_stamp": None}
+
+    hook_io.update_json(path, change)
+
+
 def sync_t3_health(table: dict, now: float | None = None) -> None:
-    """Bring the `t3:*` cooldowns of provider-health.json up to date with T3 Code's store; a store unchanged since the
-    last call is not read. Fails open: a store or a file that cannot be used is logged and leaves the file as it is."""
+    """Bring the `t3:*` cooldowns of provider-health.json up to date with T3 Code's usage limits, read at most once a
+    minute, and with its store; a store unchanged since the last call is not read. Fails open: a store or a file that cannot be used is logged and leaves the file as it is."""
     import sqlite3
     import t3_store
     store = t3_store.quota_store()
@@ -551,9 +607,10 @@ def sync_t3_health(table: dict, now: float | None = None) -> None:
                     health[kind][name] = entry
         return {**health, "t3_stalled": stalled, "t3_wal_stamp": stamp, "t3_recheck_at": again}
 
-    if current(hook_io.read_json(str(path))):
-        return
     try:
+        _sync_t3_usage(path, store, now)
+        if current(hook_io.read_json(str(path))):
+            return
         hook_io.update_json(path, change)
     except (sqlite3.Error, OSError) as error:
         hook_io.log("guard.log", f"t3 health unreadable, kept as it was: {error!r}")

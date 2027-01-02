@@ -231,7 +231,7 @@ check "a refused worktree changes nothing" cmp -s "$sf" "$scratch/settings.unins
 rm -f "$sf" "$scratch"/settings.json.mastack-backup-*
 install --only hooks
 check "a missing settings file is created" py "len($commands) == 4 and len($ours) == 1 and any(c.endswith('$root/hooks/agent_role.py') for c in $commands) and 'PostToolUse' not in s['hooks']"
-check "the delegate_task brief hook is registered for T3 Code's tool and deferred router" py "[g['hooks'][0]['command'].endswith('$root/hooks/delegate_brief.py') for g in s['hooks']['PreToolUse'] if g['matcher'] == 'mcp__t3-code__delegate_task|mcp__t3-code__tool_call'] == [True]"
+check "the delegate_task brief hook is registered for T3 Code's tool and deferred router" py "[g['hooks'][0]['command'].endswith('$root/hooks/delegate_brief.py') for g in s['hooks']['PreToolUse'] if g['matcher'] == 'mcp__t3-code__delegate_task|mcp__t3-code__t3_thread_send|mcp__t3-code__t3_thread_send_attachments|mcp__t3-code__tool_call'] == [True]"
 check "the agent-docs hook is registered for Edit and Write" py "[g['hooks'][0]['command'].endswith('$root/hooks/agent_docs_guard.py') for g in s['hooks']['PreToolUse'] if g['matcher'] == 'Edit|Write'] == [True]"
 docs_command=$(python3 -c "import json, sys; s = json.load(open(sys.argv[1])); print(next(c for c in $commands if c.endswith('agent_docs_guard.py')))" "$sf")
 docs_call='{"session_id": "s1", "tool_name": "Edit", "tool_input": {"file_path": "/r/AGENTS.md"}}'
@@ -328,7 +328,7 @@ ag_command=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ma
 ag_deny=$(echo '{"toolCall": {"args": {"CommandLine": "git worktree remove ~/.t3/worktrees/w/t3-a/app"}}, "cwd": "/tmp"}' | sh -c "$ag_command")
 check "the registered command denies a bundle removal" grep -q '"decision": "deny"' <<< "$ag_deny"
 check "a missing guard file leaves the call alone" test "$(sh -c "${ag_command/antigravity_guard.py/gone.py}" < /dev/null)" = '{}'
-check "the Antigravity brief hook matches delegate_task under direct, router, and lazy names" ag_is 'd["mastack"]["PreToolUse"][1]["matcher"] == "mcp_t3-code_delegate_task|mcp_t3-code_tool_call|call_mcp_tool"'
+check "the Antigravity brief hook matches delegate_task under direct, router, and lazy names" ag_is 'd["mastack"]["PreToolUse"][1]["matcher"] == "mcp_t3-code_delegate_task|mcp_t3-code_t3_thread_send|mcp_t3-code_t3_thread_send_attachments|mcp_t3-code_tool_call|call_mcp_tool"'
 ag_brief=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["mastack"]["PreToolUse"][1]["hooks"][0]["command"])' "$ag/hooks.json")
 ag_rewrite=$(echo '{"toolCall": {"name": "mcp_t3-code_delegate_task", "args": {"role": "research", "task": "Find why the queue stalls."}}}' | sh -c "$ag_brief")
 check "the registered brief command overwrites the task" grep -q '"overwrite": {"task": "Role: research' <<< "$ag_rewrite"

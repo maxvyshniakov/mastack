@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook for T3 Code's `delegate_task`: keep what the orchestrate skill asks of every launch.
+"""PreToolUse hook for T3 Code's `delegate_task` and thread sends: keep what the orchestrate skill asks of every launch.
 
     hooks/delegate_brief.py < hook.json
 
@@ -47,6 +47,9 @@ with the aliases of hooks/agent_role.py. Further down, or inside a sentence, the
                  the model through another provider or a provider instance other than the default. A header line
                  `COOLDOWN_OK="<reason>"` passes the launch and is logged to guard.log; as for the lane cap, it is the
                  owner's and the message does not offer it.
+                 A message sent to a delegated thread (`t3_thread_send`, `t3_thread_send_attachments`) is a launch
+                 too: it is denied while the model the thread runs on is in cooldown, with the same exceptions, and is
+                 never rewritten. The thread's model comes from T3 Code's store. A send to any other thread passes.
   target         A `target` without a model gets the one `bin/role <role>` gives (pins and cooldowns count), among
                  the models of `driverKind` when that is set, with its driver and reasoning option. A model without a
                  reasoning option (`effort`, `thought_level`, `reasoningEffort`) gets the effort the role gives that
@@ -54,6 +57,7 @@ with the aliases of hooks/agent_role.py. Further down, or inside a sentence, the
                  `target`. A review launched with no target gets the role's first choice: the hook cannot know which
                  model wrote the code, which `bin/role review --against` is for.
 
+Each tool comes in the same shapes, shown here for delegate_task.
 Claude Code sends `{"tool_name": "mcp__t3-code__delegate_task", "tool_input": {...}}` directly, or
 `{"tool_name": "mcp__t3-code__tool_call", "tool_input": {"name": "delegate_task", "arguments": {...}}}` through the
 deferred-tool router, and takes the rewritten input as `updatedInput`. Antigravity (agy 1.6.4, tried with a plugin's
@@ -83,13 +87,14 @@ HOOK_TIMEOUT = 10  # seconds, as the installers register the hook
 ROOT = Path(__file__).resolve().parent.parent
 
 SERVER, TOOL, ROUTER = "t3-code", "delegate_task", "tool_call"
-CLAUDE_TOOL = f"mcp__{SERVER}__{TOOL}"
+TOOLS = (TOOL, "t3_thread_send", "t3_thread_send_attachments")
+CLAUDE_TOOLS = {f"mcp__{SERVER}__{tool}": tool for tool in TOOLS}
 CLAUDE_ROUTER = f"mcp__{SERVER}__{ROUTER}"
-CLAUDE_MATCHER = f"{CLAUDE_TOOL}|{CLAUDE_ROUTER}"
-ANTIGRAVITY_TOOL = f"mcp_{SERVER}_{TOOL}"
+CLAUDE_MATCHER = "|".join([*CLAUDE_TOOLS, CLAUDE_ROUTER])
+ANTIGRAVITY_TOOLS = {f"mcp_{SERVER}_{tool}": tool for tool in TOOLS}
 ANTIGRAVITY_ROUTER = f"mcp_{SERVER}_{ROUTER}"
 ANTIGRAVITY_LAZY = "call_mcp_tool"
-ANTIGRAVITY_MATCHER = f"{ANTIGRAVITY_TOOL}|{ANTIGRAVITY_ROUTER}|{ANTIGRAVITY_LAZY}"
+ANTIGRAVITY_MATCHER = "|".join([*ANTIGRAVITY_TOOLS, ANTIGRAVITY_ROUTER, ANTIGRAVITY_LAZY])
 
 ROLES = {"implementation": "implement", "review": "review", "design": "architect", "research": "research"}
 REFERENCES = {"implement": ROOT / "skills" / "orchestrate" / "references" / "implementer.md",
@@ -130,15 +135,19 @@ LANE_CAP_REACHED = (
 COOLED_DOWN = (
     "delegate-brief denied [cooldown]: {label} is in cooldown until {until} ({source}: {why}), and T3 Code parks a "
     "launch on it without an error.{parked} {instead}")
+SEND_INSTEAD = (
+    "A message to this thread is such a launch. Wait for the end of the cooldown, or delegate what is left as a new task "
+    "on another model and name this thread's worktree and commits in it.")
 
 
 def filled(value) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def routed_to_tool(outer: dict) -> bool:
+def routed_tool(outer: dict) -> str | None:
+    """The tool of TOOLS the router's input names, or None."""
     name = outer.get("name")
-    return isinstance(name, str) and name.strip() == TOOL
+    return name.strip() if isinstance(name, str) and name.strip() in TOOLS else None
 
 
 def header_lines(task: str) -> list[str]:
@@ -221,10 +230,10 @@ def launched_implementer(launch: str, known: set[str]) -> bool:
     return (stated_role(task, known) or ROLES.get(typed)) == "implement"
 
 
-def other_machine(args: dict) -> bool:
-    """Whether the target names a machine that is not this one. A blank or non-string id names none."""
-    import t3_store  # only an implementer's launch pays for it
-    target = args.get("target")
+def other_machine(target) -> bool:
+    """Whether `target` (a launch's, or a send itself) names a machine that is not this one. A blank or non-string id
+    names none."""
+    import t3_store
     environment = target.get("environmentId") if isinstance(target, dict) else None
     return filled(environment) and environment.strip() != t3_store.environment_id()
 
@@ -258,7 +267,7 @@ def over_lane_cap(args: dict, task: str, sent: str, cwd, known: set[str]) -> str
     brief T3 Code will get for `task`."""
     import sqlite3  # only an implementer's launch pays for it
     import t3_store
-    if other_machine(args):
+    if other_machine(args.get("target")):
         return None
     if reason := override_reason(task, "LANE_CAP_OK"):
         hook_io.log("guard.log", f"delegate-brief lane-cap override reason={reason!r}")
@@ -290,9 +299,9 @@ def over_lane_cap(args: dict, task: str, sent: str, cwd, known: set[str]) -> str
     return LANE_CAP_REACHED.format(count=len(lanes), cap=LANE_CAP, lanes="; ".join(lanes))
 
 
-def cooled_down(table: dict, role: str | None, args: dict, task: str) -> str | None:
-    """Why the model the target names cannot take a launch now; None when it can, or the owner's line passes it."""
-    target = args.get("target")
+def cooled_down(table: dict, role: str | None, target, task: str, instead: str = "Pick another model.") -> str | None:
+    """Why the model `target` names cannot take a launch now; None when it can, or the owner's line passes it.
+    `instead` is what to do about it when `role` has no answer."""
     if not isinstance(target, dict) or not filled(target.get("model")):
         return None
     try:
@@ -312,7 +321,6 @@ def cooled_down(table: dict, role: str | None, args: dict, task: str) -> str | N
                 if isinstance(info, dict) and info.get("family") == model["family"]}
     threads = model_roles.stalled_threads({name} if label.startswith("model") else siblings)
     parked = f" Already parked; task_cancel those that are yours: {', '.join(threads)}." if threads else ""
-    instead = "Pick another model."
     if role in table["roles"]:
         choice, _, _ = model_roles.resolve(table, role, harness="t3")
         if choice is None and not model_roles.is_open(table, role):
@@ -333,7 +341,7 @@ def edits_main_checkout(args: dict, task: str, cwd) -> bool:
         return False
     target = args.get("target")
     other_project = isinstance(target, dict) and bool(target.get("projectId"))
-    return other_project or other_machine(args) or not in_worktree(cwd)
+    return other_project or other_machine(target) or not in_worktree(cwd)
 
 
 def pointed_skills(task: str) -> list[Path]:
@@ -425,9 +433,9 @@ def judge(args: dict, cwd) -> tuple[str | None, dict]:
     role = stated or ROLES.get(typed if isinstance(typed, str) else "")
     if (typed == "implementation" or role == "implement") and edits_main_checkout(args, task, cwd):
         return MAIN_CHECKOUT, {}
-    if table and not other_machine(args):
+    if table and not other_machine(args.get("target")):
         model_roles.sync_t3_health(table)
-        if denied := cooled_down(table, role, args, task):
+        if denied := cooled_down(table, role, args.get("target"), task):
             return denied, {}
     if not role:
         return None, {}
@@ -450,21 +458,50 @@ def judge(args: dict, cwd) -> tuple[str | None, dict]:
     return None, changed
 
 
+def judge_send(args: dict) -> str | None:
+    """Why one message to a thread is denied, or None."""
+    import sqlite3
+    import t3_store
+    thread = args.get("threadId")
+    if not filled(thread) or other_machine(args):
+        return None
+    try:
+        found = t3_store.delegated_thread(thread.strip())
+    except sqlite3.Error as error:
+        hook_io.log("guard.log", f"delegate-brief thread unreadable, passed: {error!r}")
+        return None
+    if found is None:
+        return None
+    try:
+        table = model_roles.load()
+    except model_roles.TableError:
+        return None
+    model_roles.sync_t3_health(table)
+    message = args.get("message")
+    return cooled_down(table, None, {"model": found[0], "providerInstanceId": found[1]},
+                       message if isinstance(message, str) else "", SEND_INSTEAD)
+
+
+def judge_call(tool: str, args: dict, cwd) -> tuple[str | None, dict]:
+    """`judge` for a launch; a send is denied or left as it is."""
+    return judge(args, cwd) if tool == TOOL else (judge_send(args), {})
+
+
 def check(data: dict) -> hook_io.Answer | tuple[str, str] | None:
     """Claude Code's answer."""
     outer = data.get("tool_input")
     tool_name = data.get("tool_name")
     if not isinstance(outer, dict):
         return None
-    if tool_name == CLAUDE_TOOL:
+    if isinstance(tool_name, str) and (tool := CLAUDE_TOOLS.get(tool_name)):
         routed, args = False, outer
-    elif tool_name == CLAUDE_ROUTER and routed_to_tool(outer):
+    elif tool_name == CLAUDE_ROUTER and (tool := routed_tool(outer)):
         routed, args = True, outer.get("arguments")
     else:
         return None
     if not isinstance(args, dict):
         return None
-    denied, changed = judge(args, data.get("cwd"))
+    denied, changed = judge_call(tool, args, data.get("cwd"))
     if denied:
         return hook_io.deny(denied)
     if not changed:
@@ -477,17 +514,17 @@ def answer(data: dict) -> dict:
     """Antigravity's answer; {} leaves the call to its own permissions."""
     call = data.get("toolCall")
     name, outer = (call.get("name"), call.get("args")) if isinstance(call, dict) else (None, None)
-    if not isinstance(outer, dict):
+    if not isinstance(name, str) or not isinstance(outer, dict):
         return {}
-    if name == ANTIGRAVITY_TOOL:
+    if tool := ANTIGRAVITY_TOOLS.get(name):
         mode, router_args, args = "direct", None, outer
-    elif name == ANTIGRAVITY_ROUTER and routed_to_tool(outer):
+    elif name == ANTIGRAVITY_ROUTER and (tool := routed_tool(outer)):
         mode, router_args, args = "router", outer, outer.get("arguments")
     elif name == ANTIGRAVITY_LAZY and outer.get("ServerName") == SERVER:
         lazy_tool, lazy_args = outer.get("ToolName"), outer.get("Arguments")
-        if lazy_tool == TOOL:
-            mode, router_args, args = "lazy", None, lazy_args
-        elif lazy_tool == ROUTER and isinstance(lazy_args, dict) and routed_to_tool(lazy_args):
+        if lazy_tool in TOOLS:
+            tool, mode, router_args, args = lazy_tool, "lazy", None, lazy_args
+        elif lazy_tool == ROUTER and isinstance(lazy_args, dict) and (tool := routed_tool(lazy_args)):
             mode, router_args, args = "lazy-router", lazy_args, lazy_args.get("arguments")
         else:
             return {}
@@ -495,7 +532,7 @@ def answer(data: dict) -> dict:
         return {}
     if not isinstance(args, dict):
         return {}
-    denied, changed = judge(args, data.get("cwd"))
+    denied, changed = judge_call(tool, args, data.get("cwd"))
     if denied:
         return {"decision": "deny", "reason": denied}
     if not changed:

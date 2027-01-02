@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`bin/role`: which model takes a role now, by models.toml (offline, zero subprocesses)."""
+"""`bin/role`: which model takes a role now, by models.toml and the cooldowns known on this machine."""
 from __future__ import annotations
 
 import json
@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / "hooks"))
 import model_roles  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests"))
-from hook_test_support import T3Store, hook_io_reset  # noqa: E402
+from hook_test_support import T3Cli, T3Store, hook_io_reset, usage_account, usage_window  # noqa: E402
 
 
 def model_id(name: str) -> str:
@@ -786,8 +786,8 @@ class CooldownTests(RoleCase):
                 self.assertEqual((self.answer("implement")["model"], self.answer("review")["model"]), ("opus", "fable"))
 
 
-class T3HealthTests(unittest.TestCase):
-    """What model_roles.sync_t3_health learns from T3 Code's store, seen through load_cooldowns."""
+class T3HealthCase(unittest.TestCase):
+    """A scratch T3 Code store, and the cooldowns model_roles.sync_t3_health makes of it."""
 
     NOW = 1_800_000_000.0
     FABLE, OPUS, CARBON = model_id("fable"), model_id("opus"), model_id("carbon")
@@ -797,7 +797,7 @@ class T3HealthTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.store = T3Store(self.tmp)
         self.addCleanup(self.store.db.close)
-        env = {key: value for key, value in os.environ.items() if not key.startswith("MASTACK_")}
+        env = {key: value for key, value in os.environ.items() if not key.startswith(("MASTACK_", "T3CODE_"))}
         env.update(HOME=str(self.tmp), MASTACK_HOOK_STATE=str(self.tmp / "state"), MASTACK_CONFIG=str(self.tmp),
                    MASTACK_T3_STORE=str(self.store.path))
         patched = mock.patch.dict(os.environ, env, clear=True)
@@ -812,6 +812,10 @@ class T3HealthTests(unittest.TestCase):
         found = model_roles.load_cooldowns(now)
         return {name: (entry["source"], round(entry["until"] - now))
                 for kind in ("families", "models") for name, entry in found.get(kind, {}).items()}
+
+
+class T3HealthTests(T3HealthCase):
+    """What model_roles.sync_t3_health learns from T3 Code's store, seen through load_cooldowns."""
 
     def test_a_usage_limit_cools_its_own_model_until_the_reset_or_a_later_completed_run(self):
         self.store.limit(self.OPUS, failed=self.NOW - 9000, reset=self.NOW - 10)
@@ -923,6 +927,142 @@ class T3HealthTests(unittest.TestCase):
         proc = subprocess.run([sys.executable, str(ROLE), "review", "--json"], capture_output=True, text=True, timeout=60)
         answer = json.loads(proc.stdout)
         self.assertEqual((answer["model"], answer["quotas"]["models"]["fable"]["source"]), ("carbon", "t3:usage_limit"))
+
+
+class UsageLimitTests(T3HealthCase):
+    """What model_roles.sync_t3_health learns from `t3 usage limits`, before any run fails on the limit."""
+
+    def setUp(self):
+        super().setUp()
+        self.cli = T3Cli(self.tmp)
+        os.environ["T3CODE_CLI_PATH"] = str(self.cli.path)
+        self.touch()
+
+    def touch(self, at: float = T3HealthCase.NOW) -> None:
+        """T3 Code last wrote its store at `at`."""
+        os.utime(f"{self.store.path}-wal", (at, at))
+
+    def claude(self, *windows: dict, checked: float = T3HealthCase.NOW - 100, **extra) -> dict:
+        return usage_account("claudeAgent", *windows, checked=checked, **extra)
+
+    def test_a_full_window_cools_what_it_names(self):
+        reset = self.NOW + 9000
+        google = [usage_window("gemini-5h", 99.97, reset), usage_window("3p-weekly", 100, reset)]
+        fable = usage_window("seven_day_fable", 100, reset)
+        cases = {
+            "one model": ([self.claude(fable, usage_window("seven_day", 84, reset))], {"fable"}),
+            "a family": ([self.claude(usage_window("seven_day", 100.0, reset))], {"anthropic"}),
+            "Claude's session": ([self.claude(usage_window("five_hour", 100, reset))], {"anthropic"}),
+            "99.97 rounds to none left but is not full": ([usage_account("antigravity", *google, checked=self.NOW)], set()),
+            "Gemini session": ([usage_account("antigravity", usage_window("gemini-5h", 100, reset), checked=self.NOW)], {"google"}),
+            "Gemini week": ([usage_account("antigravity", usage_window("gemini-weekly", 101, reset), checked=self.NOW)], {"google"}),
+            "unknown windows": ([self.claude(usage_window("seven_day_overage_included", 100, reset),
+                                             usage_window("monthly", 100, reset))], set()),
+            "past or no reset": ([self.claude(usage_window("seven_day", 100, self.NOW - 1),
+                                              usage_window("seven_day_fable", 100, None))], set()),
+            "another account": ([self.claude(fable, instance="claude-2")], set()),
+        }
+        for number, (name, (accounts, want)) in enumerate(cases.items()):
+            with self.subTest(name):
+                now = self.NOW + number * 60
+                self.cli.says(*accounts)
+                found = self.cooling(now)
+                self.assertEqual(set(found), want)
+                self.assertLessEqual(set(found.values()), {("t3:usage_window", round(reset - now))})
+        self.assertEqual(self.cli.called(), ["usage limits"] * len(cases))
+
+    def test_a_window_survives_store_writes_and_goes_with_the_next_reading_that_frees_it(self):
+        full = self.claude(usage_window("seven_day_fable", 100, self.NOW + 90000))
+        self.cli.says(full)
+        self.assertEqual(set(self.cooling()), {"fable"})
+        self.store.run(self.OPUS, "running", requested=self.NOW, started=self.NOW)
+        self.touch()
+        self.assertEqual(set(self.cooling(self.NOW + 30)), {"fable"}, "the store changed, the usage was not read again")
+        self.assertEqual(len(self.cli.called()), 1)
+        self.cli.says(text="down", code=3)
+        self.assertEqual(set(self.cooling(self.NOW + 60)), {"fable"}, "a failed reading proves nothing")
+        self.cli.says(self.claude(usage_window("seven_day_fable", 2, self.NOW + 90000)))
+        self.assertEqual(self.cooling(self.NOW + 120), {}, "an early reset ends it at once")
+
+    def test_a_clear_holds_for_the_whole_window_and_a_completed_run_until_the_next_reading(self):
+        def says(checked: float, reset: float = self.NOW + 90000) -> None:
+            self.cli.says(self.claude(usage_window("seven_day_fable", 100, reset), checked=checked))
+
+        says(self.NOW - 100)
+        self.assertEqual(set(self.cooling()), {"fable"})
+        self.store.run(self.FABLE, "completed", requested=self.NOW - 50, started=self.NOW - 50, completed=self.NOW - 10)
+        self.touch()
+        self.assertEqual(self.cooling(self.NOW + 1), {})
+        says(self.NOW + 50)
+        self.assertEqual(set(self.cooling(self.NOW + 61)), {"fable"}, "still full after that run")
+        model_roles.set_cooldown("fable", "0", table=TABLE, now=self.NOW + 70)
+        self.assertEqual(self.cooling(self.NOW + 71), {})
+        says(self.NOW + 110)
+        self.assertEqual(self.cooling(self.NOW + 130), {}, "the same full window, read again")
+        says(self.NOW + 200, reset=self.NOW + 700000)
+        self.assertEqual(set(self.cooling(self.NOW + 200)), {"fable"}, "the next week's window")
+
+    def test_a_reading_good_or_failed_is_kept_for_a_minute_and_a_failure_logs_no_answer(self):
+        log = self.tmp / "state" / "guard.log"
+        private = json.dumps({"accounts": "owner@example.com"})
+        for number, (text, code) in enumerate((("owner@example.com", 0), (private, 0), (private, 3), ("[]", 0))):
+            with self.subTest(text=text, code=code):
+                self.cli.says(text=text, code=code)
+                start = self.NOW + number * 60
+                for now in (start, start + 1, start + 59):
+                    self.assertEqual(self.cooling(now), {})
+                self.assertEqual(len(self.cli.called()), number + 1)
+                self.assertEqual(log.read_text().count("t3 usage limits"), number + 1)
+        os.environ["T3CODE_CLI_PATH"] = str(self.tmp / "gone")
+        self.cooling(self.NOW + 300)
+        with mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired("t3", 2.5, output="owner@example.com")):
+            self.cooling(self.NOW + 360)
+        self.assertEqual(len(log.read_text().splitlines()), 6)
+        self.assertNotIn("example.com", log.read_text())
+
+    def test_an_answer_keeps_no_account_detail(self):
+        self.cli.says(self.claude(usage_window("seven_day_fable", 100, self.NOW + 9000)))
+        self.cooling()
+        self.assertNotIn("example.com", (self.tmp / "state" / "provider-health.json").read_text())
+
+    def test_a_broken_store_does_not_read_the_usage_again_and_again(self):
+        with self.store.db:
+            self.store.db.execute("DROP TABLE orchestration_v2_projection_turn_items")
+        self.touch()
+        for now in (self.NOW, self.NOW + 1):
+            self.cooling(now)
+        self.assertEqual(len(self.cli.called()), 1)
+
+    def test_only_a_store_t3_code_is_writing_to_is_worth_a_reading(self):
+        self.touch(self.NOW - 901)
+        self.cooling()
+        os.environ["MASTACK_T3_STORE"] = ""
+        self.touch()
+        self.cooling()
+        self.assertEqual(self.cli.called(), [])
+        os.environ["MASTACK_T3_STORE"] = str(self.store.path)
+        default = self.tmp / ".t3" / "bin"
+        default.mkdir(parents=True)
+        os.environ.pop("T3CODE_CLI_PATH")
+        self.cli.path.rename(default / "t3")
+        self.cooling()
+        self.assertEqual(self.cli.called(), ["usage limits"], "without the variable, T3 Code's own command")
+
+    def test_no_lock_is_held_while_the_command_runs(self):
+        import fcntl
+        import t3_store
+        lock = self.tmp / "state" / "provider-health.json.lock"
+        lock.parent.mkdir()
+        real = t3_store.full_windows
+
+        def reading(now):
+            with open(lock, "a") as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return real(now)
+
+        with mock.patch("t3_store.full_windows", side_effect=reading) as read:
+            self.cooling()
+        self.assertEqual(read.call_count, 1)
 
 
 class SkillTests(unittest.TestCase):

@@ -33,7 +33,7 @@ PROJECT_STEPS = ["tools/lane land", "tools/lane promote", "tools/lane start", "t
 T3_SCHEMA = """\
 CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, title TEXT NOT NULL);
 CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
-  title TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT NOT NULL,
+  provider_instance_id TEXT, title TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
 CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL,
   ordinal INTEGER NOT NULL, provider TEXT NOT NULL DEFAULT 'claudeAgent', status TEXT NOT NULL,
@@ -72,13 +72,13 @@ class T3Store:
 
     def run(self, model: str | None, status: str, *, requested: float, started: float | None = None,
             completed: float | None = None, provider: str = "claudeAgent", child: bool = True,
-            settled: bool = False) -> str:
+            settled: bool = False, instance: str | None = None) -> str:
         """One run in a thread of its own; the id of the thread, which is also the run's."""
         self.runs += 1
         key = f"thread-{self.runs}"
-        selection = {"modelSelection": {"model": model}} if model else {}
-        thread = {"settledAt": t3_time(requested) if settled else None,
-                  "lineage": {"relationshipToParent": "subagent" if child else None}}
+        selection = {"modelSelection": {"model": model, "instanceId": instance or provider}} if model else {}
+        thread = {**selection, "settledAt": t3_time(requested) if settled else None,
+                  "lineage": {"relationshipToParent": "subagent", "parentThreadId": "parent"} if child else {}}
         with self.db:
             self.db.execute("INSERT INTO orchestration_v2_projection_threads (thread_id, project_id, payload_json) "
                             "VALUES (?, 'p1', ?)", (key, json.dumps(thread)))
@@ -101,6 +101,33 @@ class T3Store:
         with self.db:
             self.db.execute("UPDATE orchestration_v2_projection_runs SET status = 'cancelled' WHERE thread_id = ?",
                             (thread,))
+
+
+def usage_account(driver: str, *windows: dict, checked: float, instance: str | None = None) -> dict:
+    """An account of `t3 usage limits`, with the private fields the real answer carries."""
+    return {"id": f"env-1:{instance or driver}", "driver": driver, "email": "owner@example.com", "plan": "Max",
+            "limits": {"checkedAt": t3_time(checked), "windows": list(windows)}}
+
+
+def usage_window(name: str, used: float, resets: float | None) -> dict:
+    return {"id": name, "usedPercent": used, "remainingPercent": round(100 - used),
+            **({"resetsAt": t3_time(resets)} if resets is not None else {})}
+
+
+class T3Cli:
+    """A stand-in for T3 Code's `t3` command that answers `usage limits` and counts its calls."""
+
+    def __init__(self, directory: pathlib.Path):
+        self.path, self.answer, self.calls = directory / "t3", directory / "usage.json", directory / "calls"
+        self.says()
+
+    def says(self, *accounts: dict, text: str | None = None, code: int = 0) -> None:
+        self.answer.write_text(json.dumps({"accounts": accounts}) if text is None else text)
+        self.path.write_text(f'#!/bin/sh\necho "$*" >> "{self.calls}"\ncat "{self.answer}"\nexit {code}\n')
+        self.path.chmod(0o755)
+
+    def called(self) -> list[str]:
+        return self.calls.read_text().splitlines() if self.calls.exists() else []
 
 
 def hook_io_reset():
@@ -126,7 +153,7 @@ class HookCase(unittest.TestCase):
         for directory in (self.home, self.config):
             directory.mkdir()
         self.settings({"checkouts": ["~/app", "~/kit", "~/grid"]})
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("MASTACK_") and k != "XDG_STATE_HOME"}
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("MASTACK_", "T3CODE_")) and k != "XDG_STATE_HOME"}
         self.env.update(HOME=str(self.home), MASTACK_CONFIG=str(self.config), MASTACK_HOOK_STATE=str(self.tmp / "state"),
                         MASTACK_PLATFORM="darwin", MASTACK_SHELL="/bin/zsh")
         # A project with its own steps, as the unguarded-sequence fixtures expect.

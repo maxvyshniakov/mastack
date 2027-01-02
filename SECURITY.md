@@ -34,10 +34,10 @@ Read these before installing; they are short.
   hooks in `~/.claude/settings.json` after writing a backup:
   `hooks/bash_guard.py` on `PreToolUse[Bash]`, `hooks/agent_role.py` on
   `PreToolUse[Agent]`, `hooks/delegate_brief.py` on
-  `PreToolUse[mcp__t3-code__delegate_task|mcp__t3-code__tool_call]` (it
-  rewrites the call's `task` and `target`, or denies it; it reads
+  `PreToolUse[mcp__t3-code__delegate_task|mcp__t3-code__t3_thread_send|mcp__t3-code__t3_thread_send_attachments|mcp__t3-code__tool_call]` (it
+  rewrites a launch's `task` and `target`, or denies the call; it reads
   `models.toml` and, read-only, T3 Code's store under `~/.t3/userdata`, and
-  runs nothing; in the hooks' state directory it writes `guard.log`,
+  runs only `t3 usage limits` (see `bin/role` below); in the hooks' state directory it writes `guard.log`,
   `lane-reservations.json` (a digest of each recent implementer brief, the time
   and the name of the directory it came from) and `provider-health.json` (see
   `bin/role` below)), `hooks/agent_docs_guard.py` on `PreToolUse[Edit|Write]`
@@ -69,8 +69,12 @@ Read these before installing; they are short.
   delegated T3 Code threads parked on a model, and the time and size of the
   store's write-ahead log. They read usage-limit errors and the times and models
   of runs from T3 Code's store, opened read-only, and no message text for it.
+  At most once a minute, while T3 Code writes to that store, they run
+  `t3 usage limits` (`$T3CODE_CLI_PATH`, else `~/.t3/bin/t3`) for up to 2.5
+  seconds and keep the driver, name and times of each used-up window. The
+  account's email address in that answer is neither stored nor logged.
   `MASTACK_T3_STORE=""` turns the reading off. An unreadable store changes
-  nothing and is logged to `guard.log`.
+  nothing and is logged to `guard.log`, and so is a failed command.
 - **Harness scope boundary:** Claude Code hooks (`PreToolUse` and `lifecycle`)
   run in **Claude-backed sessions** (standalone Claude Code and Claude-backed T3
   Code threads). Non-Claude harnesses (Antigravity `agy` and Antigravity-backed
@@ -78,7 +82,7 @@ Read these before installing; they are short.
   `hooks/antigravity_guard.py` (the `git_guard` and `docker_data` rules),
   `hooks/agent_docs_guard.py` (matched on `edit_file|write_file`) and
   `hooks/delegate_brief.py` (matched on
-  `mcp_t3-code_delegate_task|mcp_t3-code_tool_call|call_mcp_tool`), all of
+  `mcp_t3-code_delegate_task|mcp_t3-code_t3_thread_send|mcp_t3-code_t3_thread_send_attachments|mcp_t3-code_tool_call|call_mcp_tool`), all of
   which `bin/install` registers in Antigravity's own `hooks.json` files,
   isolated worktrees and repository Git hooks (such as `lanefather` /
   `package-kit` `reference-transaction`). Delegations sent through the

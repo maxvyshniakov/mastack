@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Which model takes a role now, by models.toml (offline, zero subprocesses).
+"""Which model takes a role now, by models.toml and the cooldowns known on this machine.
 
     bin/role <role> [--family F] [--exclude-family F] [--exclude-model M] [--against M] [--pair | --panel [N]]
                     [--no-pins] [--json]
@@ -21,7 +21,8 @@ to table order; with fewer than N but at least two it answers with those, marked
 
 `--cooldown` skips a family, or one model by short name or id, for a while (`2h`, `30m`; `0` ends it), in choices,
 pins, pairs and panels. Usage limits and parked launches in T3 Code's store (read-only; MASTACK_T3_STORE names another,
-empty turns it off) cool models down too. JSON answers list what is cooling down under `quotas`.
+empty turns it off) cool models down too, and so do the used-up windows of `t3 usage limits`, which runs at most once a
+minute while T3 Code does. JSON answers list what is cooling down under `quotas`.
 
 MASTACK_MODELS names another table; MASTACK_ROLE_PINS names another local pins file.
 

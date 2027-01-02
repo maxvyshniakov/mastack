@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A used-up limit cools its model before a run fails on it.** `bin/role` and
+  the Agent and delegate hooks ask `t3 usage limits`, at most once a minute
+  while T3 Code runs, and cool the model (`seven_day_fable`) or family
+  (`five_hour`, `seven_day`, `gemini-5h`, `gemini-weekly`) whose window is at
+  100%, until it resets or a newer reading shows room.
+- **A message to a delegated thread on a model in cooldown is denied.**
+  `hooks/delegate_brief.py` now also checks `t3_thread_send` and
+  `t3_thread_send_attachments`; sends to threads that are not delegated pass.
+  Run `bin/install --only hooks` to register the wider matcher.
 - **The first edit of an agent instruction file waits for the `agent-docs`
   skill.** `hooks/agent_docs_guard.py` denies a session's first edit of an
   `AGENTS.md`, `CLAUDE.md`, `SKILL.md`, `skills/*/references/*.md` or

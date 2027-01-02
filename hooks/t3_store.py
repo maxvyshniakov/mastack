@@ -8,9 +8,13 @@ round sent to a lane is a new run of its thread. `queued` and `waiting` runs do 
 
 A provider's usage limit is a failed `error` item with the time the limit resets. A launch on a model T3 Code holds back
 stays `preparing` or `starting` and never fails: its run has no `startedAt`, the time the provider took it.
+
+How full each limit is comes from T3 Code's own command, `t3 usage limits`, before any run fails on one.
 """
 from __future__ import annotations
 
+import json
+import math
 import os
 import sqlite3
 from datetime import datetime, timezone
@@ -66,6 +70,17 @@ SELECT provider, json_extract(payload_json, '$.modelSelection.model'),
     MAX(json_extract(payload_json, '$.startedAt')), MAX(CASE WHEN status = 'completed' THEN completed_at END)
 FROM orchestration_v2_projection_runs WHERE completed_at IS NULL OR completed_at > ? GROUP BY 1, 2
 """
+DELEGATED = """
+SELECT json_extract(payload_json, '$.modelSelection.model'),
+    COALESCE(json_extract(payload_json, '$.modelSelection.instanceId'), provider_instance_id)
+FROM orchestration_v2_projection_threads
+WHERE thread_id = ? AND json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
+"""
+USAGE_TIMEOUT = 2.5  # seconds `t3 usage limits` may take; it answers in about 0.6
+
+
+class UsageError(Exception):
+    """`t3 usage limits` gave no usable answer. The message never quotes the answer, which names the account."""
 
 
 class Thread(NamedTuple):
@@ -100,6 +115,7 @@ class Quota(NamedTuple):
     stalled: list[Launch]
     stalls_at: float | None  # when the next launch that is still young counts as stalled
     started: dict[tuple[str, str], float]  # {(driver, model): its last start}, as far back as the caller asked
+    completed: dict[tuple[str, str], float]  # the same for the last completed run; model "" is any of the driver's
 
 
 def userdata() -> Path:
@@ -152,11 +168,11 @@ def _seconds(value) -> float | None:
 
 
 def quota_observations(now: float, since: float | None = None) -> Quota:
-    """Which models the store in quota_store() shows out of reach at `now`; `since` is how far back `started` must
-    reach. Raises sqlite3.Error when the store is missing or not as expected."""
+    """Which models the store in quota_store() shows out of reach at `now`; `since` is how far back `started` and
+    `completed` must reach. Raises sqlite3.Error when the store is missing or not as expected."""
     path = quota_store()
     if path is None:
-        return Quota([], [], None, {})
+        return Quota([], [], None, {}, {})
     store = sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True, timeout=BUSY_TIMEOUT)
     try:
         store.execute("BEGIN")  # one snapshot for the three reads
@@ -182,7 +198,49 @@ def quota_observations(now: float, since: float | None = None) -> Quota:
     waiting = [launch for launch in waiting if started.get((launch.driver, launch.model), 0.0) <= launch.requested]
     young = [launch.requested + STALL_SECONDS for launch in waiting if now - launch.requested < STALL_SECONDS]
     return Quota(limits, [launch for launch in waiting if now - launch.requested >= STALL_SECONDS],
-                 min(young, default=None), started)
+                 min(young, default=None), started, completed)
+
+
+def delegated_thread(thread: str) -> tuple[str, str] | None:
+    """(model, provider instance) of `thread` in quota_store(), each "" when it names none; None when it is no
+    delegated thread. Raises sqlite3.Error when the store is missing or not as expected."""
+    path = quota_store()
+    if path is None:
+        return None
+    store = sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True, timeout=BUSY_TIMEOUT)
+    try:
+        found = store.execute(DELEGATED, (thread,)).fetchone()
+    finally:
+        store.close()
+    return (text(found[0]), text(found[1])) if found else None
+
+
+def full_windows(now: float) -> list[dict]:
+    """The usage windows with nothing left that reset after `now`, as `t3 usage limits` gives them: {driver, window,
+    until, checked}, times in seconds since the epoch. Only the accounts T3 Code runs by default count, whose instance
+    has the driver's name. Raises UsageError."""
+    import subprocess
+    command = os.environ.get("T3CODE_CLI_PATH") or str(Path.home() / ".t3" / "bin" / "t3")
+    try:
+        done = subprocess.run([command, "usage", "limits"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=USAGE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise UsageError(f"no answer in {USAGE_TIMEOUT}s") from None
+    except OSError as error:
+        raise UsageError(f"cannot run {command}: {error.strerror}") from None
+    if done.returncode:
+        raise UsageError(f"exit {done.returncode}")
+    try:
+        accounts = json.loads(done.stdout)["accounts"]
+        return [{"driver": account["driver"], "window": window["id"], "until": until,
+                 "checked": _seconds(account["limits"].get("checkedAt")) or now}
+                for account in accounts if account["id"].rpartition(":")[2] == account["driver"] and account.get("limits")
+                for window in account["limits"]["windows"]
+                # not remainingPercent, which is rounded: 99.6 used leaves "0"
+                if window["usedPercent"] >= 100 and math.isfinite(window["usedPercent"])
+                and (until := _seconds(window.get("resetsAt"))) is not None and until > now]
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise UsageError(f"unexpected answer ({type(error).__name__})") from None
 
 
 def environment_id() -> str | None:

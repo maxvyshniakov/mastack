@@ -310,7 +310,7 @@ are the author's; edit the table, not the skills, to use yours.
 `bin/install` registers Claude Code hooks in `~/.claude/settings.json`:
 `hooks/bash_guard.py` on `PreToolUse[Bash]`, `hooks/agent_role.py` on
 `PreToolUse[Agent]`, `hooks/delegate_brief.py` on
-`PreToolUse[mcp__t3-code__delegate_task|mcp__t3-code__tool_call]`,
+`PreToolUse[mcp__t3-code__delegate_task|mcp__t3-code__t3_thread_send|mcp__t3-code__t3_thread_send_attachments|mcp__t3-code__tool_call]`,
 `hooks/agent_docs_guard.py` on `PreToolUse[Edit|Write]`, and
 `hooks/lifecycle.py` for configured `lifecycle` events (and cleanly removes
 any legacy `hooks/friction_hook.py` entry).
@@ -339,7 +339,8 @@ no local publish tokens) rather than shell parsing.
 - **Agent role hook**: `bin/install` also registers `hooks/agent_role.py` as a
   `PreToolUse` hook for the `Agent` tool so a subagent launch naming `Role: <role>`
   fills in the role's model and effort from `models.toml` when omitted.
-- **Delegate brief hook**: `hooks/delegate_brief.py` runs before T3 Code's
+- **Delegate brief hook**: `hooks/delegate_brief.py` also denies a message to a
+  delegated thread whose model is in cooldown. It runs before T3 Code's
   `delegate_task`, in Claude Code and in Antigravity, so an orchestrator that
   lost the skill to a context compaction still launches whole briefs. It puts
   `Role: <role>` and the pointer to `implementer.md` or `reviewer-brief.md` on
@@ -443,8 +444,8 @@ no local publish tokens) rather than shell parsing.
   Antigravity account; it runs every `git_guard` rule with the same settings and
   override, and `docker_data`, which has no override there; the other guards are
   Claude Code only. The same named hook runs `hooks/delegate_brief.py` before
-  `delegate_task`, matched as
-  `mcp_t3-code_delegate_task|mcp_t3-code_tool_call|call_mcp_tool`: the direct,
+  `delegate_task`, `t3_thread_send` and `t3_thread_send_attachments`, matched as
+  `mcp_t3-code_delegate_task|mcp_t3-code_t3_thread_send|mcp_t3-code_t3_thread_send_attachments|mcp_t3-code_tool_call|call_mcp_tool`: the direct,
   deferred-router, and lazy names Antigravity gives an MCP tool (delegations
   sent through the terminal `acp-mcp-call` fallback bypass MCP hooks), and
   `hooks/agent_docs_guard.py` before `edit_file` and `write_file`. Run
@@ -516,7 +517,9 @@ another language. See [evals/README.md](evals/README.md).
   store (read-only, and only after it changed): a usage limit cools its model
   until the reset, or the family when two of its models share a reset, and a
   launch the provider has not taken for 2 minutes cools its model for 30. A
-  later run on the model ends them. JSON answers list them under `quotas`.
+  later run on the model ends them. `t3 usage limits`, asked at most once a
+  minute while T3 Code runs, cools a model or family as soon as one of its
+  windows is used up, until the reset or a newer reading. JSON answers list them under `quotas`.
   `MASTACK_T3_STORE` names another store; empty, it turns this off.
 - `bin/quiet-cap -- <cmd>` caps >8K command output to a temp log file.
 - `bin/ci <repo> <sha>` prints the CI runs of a commit after making a short

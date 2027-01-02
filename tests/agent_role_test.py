@@ -39,7 +39,7 @@ class AgentRoleTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.config = self.tmp / "config"
         self.config.mkdir()
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("MASTACK_")}
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("MASTACK_", "T3CODE_"))}
         self.env.update(HOME=str(self.tmp), MASTACK_CONFIG=str(self.config), MASTACK_HOOK_STATE=str(self.tmp / "state"))
 
     def run_hook(self, payload: dict | str, **extra_env: str) -> dict | None:

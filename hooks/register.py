@@ -4,7 +4,7 @@
     hooks/register.py --settings FILE [--config DIR] [--dry-run] [--uninstall] [--from-worktree]
 
 Install adds four PreToolUse groups that run hooks of this checkout: matcher Bash for hooks/bash_guard.py, matcher
-Agent for hooks/agent_role.py, matcher mcp__t3-code__delegate_task|mcp__t3-code__tool_call for
+Agent for hooks/agent_role.py, T3 Code's delegate_task, thread sends and tool_call (delegate_brief.CLAUDE_MATCHER) for
 hooks/delegate_brief.py and matcher Edit|Write for hooks/agent_docs_guard.py, each through `sh`
 so a missing file lets every call through instead of blocking it. In Bash groups only, it removes the handlers that
 one replaces: the separate checks of an earlier
@@ -65,6 +65,8 @@ REPLACED_FRICTION = re.compile(
 )
 REPLACED = re.compile(r"agent-hooks/(git-guard|zsh-word-split|unguarded-sequence|lease-guard)\.py[\"']?\s*$"
                       r"|\.claude/hooks/macos-shell-pitfalls\.sh[\"']?\s*$")
+# What earlier installs registered hooks/delegate_brief.py for.
+REPLACED_BRIEF_MATCHERS = ("mcp__t3-code__delegate_task", "mcp__t3-code__delegate_task|mcp__t3-code__tool_call")
 RECORD = "hooks-installed.json"
 ATTEMPTS = 3
 
@@ -308,7 +310,7 @@ def updated(settings: dict, uninstall: bool, ours: set[str], report: list[str], 
         raise Refused("`hooks.PreToolUse` is not a list")
     kept, position = [], None
     singles, present, single_position = single_groups(), set(), {}
-    replaced_singles = {delegate_brief.CLAUDE_TOOL: delegate_brief.CLAUDE_MATCHER}
+    replaced_singles = {old: delegate_brief.CLAUDE_MATCHER for old in REPLACED_BRIEF_MATCHERS}
     for group in groups:
         entries = group.get("hooks") if isinstance(group, dict) else None
         matcher = group.get("matcher") if isinstance(group, dict) else None

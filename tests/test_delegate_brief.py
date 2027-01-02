@@ -47,26 +47,26 @@ COMPLETE = {"role": "implementation", "isolation": "worktree", "task": "Role: im
 BARE = {"role": "implementation", "isolation": "worktree", "task": "Fix the parser."}
 
 
-def shapes(args: dict, cwd: str) -> dict:
-    """One delegate_task call as each harness sends it (direct, deferred router, and lazy)."""
+def shapes(args: dict, cwd: str, tool: str = "delegate_task") -> dict:
+    """One call of T3 Code's `tool` as each harness sends it (direct, deferred router, and lazy)."""
     return {
-        "claude": {"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__delegate_task", "tool_input": args,
+        "claude": {"hook_event_name": "PreToolUse", "tool_name": f"mcp__t3-code__{tool}", "tool_input": args,
                    "cwd": cwd},
         "claude-router": {"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__tool_call",
-                          "tool_input": {"name": "delegate_task", "arguments": args, "toolSummary": "Delegate"},
+                          "tool_input": {"name": tool, "arguments": args, "toolSummary": "Delegate"},
                           "cwd": cwd},
         "antigravity": {"hookEventName": "PreToolUse", "cwd": cwd, "toolCall": {
-            "id": "call_1", "name": "mcp_t3-code_delegate_task", "args": {**args, "toolSummary": "Delegate"}}},
+            "id": "call_1", "name": f"mcp_t3-code_{tool}", "args": {**args, "toolSummary": "Delegate"}}},
         "antigravity-router": {"hookEventName": "PreToolUse", "cwd": cwd, "toolCall": {
             "id": "call_1", "name": "mcp_t3-code_tool_call",
-            "args": {"name": "delegate_task", "arguments": args, "toolSummary": "Delegate"}}},
+            "args": {"name": tool, "arguments": args, "toolSummary": "Delegate"}}},
         "antigravity-lazy": {"hookEventName": "PreToolUse", "cwd": cwd, "toolCall": {
             "id": "call_1", "name": "call_mcp_tool",
-            "args": {"ServerName": "t3-code", "ToolName": "delegate_task", "Arguments": args}}},
+            "args": {"ServerName": "t3-code", "ToolName": tool, "Arguments": args}}},
         "antigravity-lazy-router": {"hookEventName": "PreToolUse", "cwd": cwd, "toolCall": {
             "id": "call_1", "name": "call_mcp_tool",
             "args": {"ServerName": "t3-code", "ToolName": "tool_call",
-                     "Arguments": {"name": "delegate_task", "arguments": args, "toolSummary": "Delegate"}}}},
+                     "Arguments": {"name": tool, "arguments": args, "toolSummary": "Delegate"}}}},
     }
 
 
@@ -100,10 +100,10 @@ class DelegateBriefCase(HookCase):
                 hook_io_reset()
         return out.getvalue()
 
-    def answers(self, args: dict, cwd: str = "{home}/app") -> dict:
+    def answers(self, args: dict, cwd: str = "{home}/app", tool: str = "delegate_task") -> dict:
         """The hook's parsed answer to one call, per harness; None where it printed nothing."""
         return {harness: json.loads(out) if out else None
-                for harness, payload in shapes(args, self.fill(cwd)).items() for out in [self.main(payload)]}
+                for harness, payload in shapes(args, self.fill(cwd), tool).items() for out in [self.main(payload)]}
 
     def rewritten(self, args: dict, cwd: str = "{home}/app") -> dict:
         """The arguments the call runs with after the hook, which every harness must agree on."""
@@ -124,12 +124,12 @@ class DelegateBriefCase(HookCase):
             answers["antigravity-lazy-router"], "lazy router Arguments whole")
         return after
 
-    def assertPasses(self, args: dict, cwd: str = "{home}/app"):
+    def assertPasses(self, args: dict, cwd: str = "{home}/app", tool: str = "delegate_task"):
         self.assertEqual({"claude": None, "claude-router": None, "antigravity": {}, "antigravity-router": {},
-                          "antigravity-lazy": {}, "antigravity-lazy-router": {}}, self.answers(args, cwd))
+                          "antigravity-lazy": {}, "antigravity-lazy-router": {}}, self.answers(args, cwd, tool))
 
-    def assertDeniedEverywhere(self, args: dict, *words: str):
-        answers = self.answers(args)
+    def assertDeniedEverywhere(self, args: dict, *words: str, tool: str = "delegate_task"):
+        answers = self.answers(args, tool=tool)
         reason = self.denied(answers["claude"])
         for word in words:
             self.assertIn(word, reason)
@@ -357,12 +357,15 @@ class DelegateBriefTests(DelegateBriefCase):
         import register
         import register_antigravity
         groups = register.updated({}, False, set(), [])["hooks"]["PreToolUse"]
-        mine = [group for group in groups if group["matcher"] == "mcp__t3-code__delegate_task|mcp__t3-code__tool_call"]
+        mine = [group for group in groups if group["matcher"] == (
+            "mcp__t3-code__delegate_task|mcp__t3-code__t3_thread_send|mcp__t3-code__t3_thread_send_attachments|"
+            "mcp__t3-code__tool_call")]
         self.assertEqual([[{"type": "command", "command": register.delegate_brief_command(), "timeout": 10}]],
                          [group["hooks"] for group in mine])
         self.assertTrue(register.delegate_brief_command().endswith("/hooks/delegate_brief.py"))
         antigravity = {group["matcher"]: group["hooks"][0] for group in register_antigravity.hook()["PreToolUse"]}
-        self.assertEqual({"run_command", "mcp_t3-code_delegate_task|mcp_t3-code_tool_call|call_mcp_tool",
+        self.assertEqual({"run_command", "mcp_t3-code_delegate_task|mcp_t3-code_t3_thread_send|"
+                          "mcp_t3-code_t3_thread_send_attachments|mcp_t3-code_tool_call|call_mcp_tool",
                           "edit_file|write_file"}, set(antigravity))
         self.assertTrue(antigravity[delegate_brief.ANTIGRAVITY_MATCHER]["command"].endswith("/hooks/delegate_brief.py"))
         self.assertIn('echo "{}"', antigravity[delegate_brief.ANTIGRAVITY_MATCHER]["command"])
@@ -480,6 +483,73 @@ class CooldownDenyTests(DelegateBriefCase):
         self.cool(models={"opus": self.entry()})
         self.denied(self.answers(COMPLETE)["claude"])
         self.assertFalse((self.tmp / "state" / "lane-reservations.json").exists())
+
+
+class ThreadSendTests(DelegateBriefCase):
+    """A message to a delegated thread whose model is in cooldown, which T3 Code would park as it parks a launch."""
+
+    def setUp(self):
+        super().setUp()
+        userdata = self.home / ".t3" / "userdata"
+        userdata.mkdir(parents=True)
+        (userdata / "environment-id").write_text("here\n")
+        self.store = T3Store(userdata)
+        self.addCleanup(self.store.db.close)
+        self.env["MASTACK_T3_STORE"] = str(self.store.path)
+        subprocess.run([sys.executable, str(ROOT / "bin" / "role"), "--cooldown", "opus", "2h"], env=self.env, check=True,
+                       capture_output=True, timeout=60)
+        self.now = time.time()
+
+    def thread(self, model: str = "claude-test-1", **extra) -> str:
+        return self.store.run(model, "completed", requested=self.now - 900, started=self.now - 900,
+                              completed=self.now - 800, **extra)
+
+    def test_a_send_to_a_delegated_thread_on_a_cooled_model_is_denied(self):
+        child = self.thread()
+        for tool in ("t3_thread_send", "t3_thread_send_attachments"):
+            with self.subTest(tool):
+                self.assertDeniedEverywhere({"threadId": child, "message": "Fix it."}, "[cooldown]", "model opus",
+                                            "manual", "worktree", tool=tool)
+        self.assertDeniedEverywhere({"threadId": child, "attachments": []}, "[cooldown]",
+                                    tool="t3_thread_send_attachments")
+        self.assertDeniedEverywhere({"threadId": child, "message": "Fix it.", "environmentId": "here"}, "[cooldown]",
+                                    tool="t3_thread_send")
+        self.assertNotIn("COOLDOWN_OK", self.denied(self.answers({"threadId": child, "message": "x"},
+                                                                 tool="t3_thread_send")["claude"]))
+
+    def test_every_other_send_passes_untouched(self):
+        child = self.thread()
+        fork = self.thread()
+        with self.store.db:
+            self.store.db.execute("UPDATE orchestration_v2_projection_threads SET payload_json = json_set(payload_json, "
+                                  "'$.lineage.relationshipToParent', 'fork') WHERE thread_id = ?", (fork,))
+        for name, args in {
+            "a top-level thread": {"threadId": self.thread(child=False)}, "a fork": {"threadId": fork},
+            "another model": {"threadId": self.thread("gemini-test-1", provider="antigravity")},
+            "another account": {"threadId": self.thread(instance="claude-2")},
+            "a model the table does not know": {"threadId": self.thread("claude-unknown")},
+            "another machine": {"threadId": child, "environmentId": "elsewhere"},
+            "an unknown thread": {"threadId": "nowhere"}, "no thread": {}, "a malformed id": {"threadId": 7},
+            "the owner's reason": {"threadId": child, "message": 'COOLDOWN_OK="quota was raised"\nFix it.'},
+        }.items():
+            with self.subTest(name):
+                self.assertPasses({"message": "Role: implement\nFix it.", **args}, tool="t3_thread_send")
+        self.assertIn("cooldown override model=opus reason='quota was raised'",
+                      (self.tmp / "state" / "guard.log").read_text())
+
+    def test_the_account_is_the_threads_own_column_when_its_payload_names_none(self):
+        child = self.thread()
+        with self.store.db:
+            self.store.db.execute("UPDATE orchestration_v2_projection_threads SET provider_instance_id = 'claude-2', "
+                                  "payload_json = json_remove(payload_json, '$.modelSelection.instanceId')")
+        self.assertPasses({"threadId": child, "message": "x"}, tool="t3_thread_send")
+
+    def test_a_store_that_cannot_be_read_lets_the_send_through_and_says_so(self):
+        child = self.thread()
+        with self.store.db:
+            self.store.db.execute("DROP TABLE orchestration_v2_projection_threads")
+        self.assertPasses({"threadId": child, "message": "x"}, tool="t3_thread_send")
+        self.assertIn("delegate-brief thread unreadable, passed", (self.tmp / "state" / "guard.log").read_text())
 
 
 class LaneCapTests(DelegateBriefCase):
