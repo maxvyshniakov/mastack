@@ -9,8 +9,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ROLE = ROOT / "bin" / "role"
@@ -18,6 +20,9 @@ TABLE = tomllib.loads((ROOT / "models.toml").read_text())
 sys.path.insert(0, str(ROOT / "hooks"))
 
 import model_roles  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "tests"))
+from hook_test_support import T3Store, hook_io_reset  # noqa: E402
 
 
 def model_id(name: str) -> str:
@@ -693,7 +698,7 @@ class RolePinTests(RoleCase):
         health = self.tmp / "state" / "provider-health.json"
         for number in range(25):
             self.both(("--cooldown", "anthropic", "2h"), ("--cooldown", "google", "2h"))
-            self.assertEqual(set(json.loads(health.read_text())["cooldowns"]), {"anthropic", "google"}, f"round {number}")
+            self.assertEqual(set(json.loads(health.read_text())["families"]), {"anthropic", "google"}, f"round {number}")
             health.unlink()
 
     def test_a_lock_left_by_a_dead_process_does_not_block(self):
@@ -722,6 +727,202 @@ class RolePinTests(RoleCase):
         self.assertEqual(forced.returncode, 0, forced.stderr)
         self.assertIn("[forced]", forced.stdout)
         self.assertEqual(self.answer("review", MASTACK_MODELS=path)["model"], "sonnet")
+
+
+class CooldownTests(RoleCase):
+    @property
+    def health(self) -> pathlib.Path:
+        return self.tmp / "state" / "provider-health.json"
+
+    def test_a_cooled_down_model_leaves_its_family_in_choices_pins_pairs_and_panels(self):
+        before = time.time()
+        for ref in ("fable", model_id("fable")):
+            with self.subTest(ref=ref):
+                self.assertEqual(self.role("--cooldown", ref, "2h").returncode, 0)
+                review = self.answer("review", "--exclude-family", "google")
+                self.assertEqual(review["model"], "opus")
+                self.assertRegex(review["skipped"][0]["reason"], r"^fable: model fable in cooldown \(~1[12]\dm left, manual\)$")
+                self.assertEqual(list(review["quotas"]), ["models"])
+                quota = review["quotas"]["models"]["fable"]
+                self.assertEqual((set(quota), quota["source"]), ({"until", "source", "reason"}, "manual"))
+                self.assertTrue(before + 7200 <= quota["until"] <= time.time() + 7200)
+                self.assertEqual(self.role("--cooldown", ref, "0").returncode, 0)
+                self.assertEqual((self.answer("review")["model"], self.answer("review")["quotas"]), ("fable", {}))
+
+        self.assertEqual(self.role("--cooldown", "fable", "2h").returncode, 0)
+        pair = self.answer("review", "--pair")
+        self.assertEqual((pair["primary"]["model"], pair["partner"]["model"]), ("carbon", "opus"))
+        self.assertIn("fable", pair["quotas"]["models"])
+        panel = self.answer("review", "--panel", "4")
+        self.assertEqual({seat["model"] for seat in panel["seats"]}, {"carbon", "opus", "neon"})
+        self.assertIn("fable", panel["quotas"]["models"])
+        self.assertEqual(self.role("--pin", "implement", "fable").returncode, 0)
+        pinned = self.answer("implement")
+        self.assertEqual(pinned["model"], "opus")
+        self.assertIn("model fable in cooldown", pinned["skipped"][0]["reason"])
+
+    def test_an_unknown_cooldown_target_exits_2_and_names_the_known_ones(self):
+        proc = self.role("--cooldown", "fabel", "2h")
+        self.assertEqual(proc.returncode, 2)
+        for name in ("fabel", "anthropic", "fable"):
+            self.assertIn(name, proc.stderr)
+        self.assertFalse(self.health.exists())
+
+    def test_a_v1_file_still_counts_and_the_next_write_keeps_it(self):
+        self.health.parent.mkdir()
+        self.health.write_text(json.dumps({"cooldowns": {"anthropic": time.time() + 3600, "google": 1}}))
+        answer = self.answer("implement")
+        self.assertEqual((answer["model"], list(answer["quotas"]["families"])), ("neon", ["anthropic"]))
+        self.assertEqual(self.role("--cooldown", "carbon", "1h").returncode, 0)
+        quotas = self.answer("implement")["quotas"]
+        self.assertEqual((list(quotas["families"]), list(quotas["models"])), (["anthropic"], ["carbon"]))
+
+    def test_a_malformed_health_file_holds_no_cooldown(self):
+        self.health.parent.mkdir()
+        for text in ("[]", "{", json.dumps({"v": 2, "families": [], "models": {
+                "opus": {"until": "soon"}, "neon": {"until": True}, "fable": {"until": float("nan")}}})):
+            with self.subTest(text=text):
+                self.health.write_text(text)
+                self.assertEqual((self.answer("implement")["model"], self.answer("review")["model"]), ("opus", "fable"))
+
+
+class T3HealthTests(unittest.TestCase):
+    """What model_roles.sync_t3_health learns from T3 Code's store, seen through load_cooldowns."""
+
+    NOW = 1_800_000_000.0
+    FABLE, OPUS, CARBON = model_id("fable"), model_id("opus"), model_id("carbon")
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="mastack-t3-health-")).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.store = T3Store(self.tmp)
+        self.addCleanup(self.store.db.close)
+        env = {key: value for key, value in os.environ.items() if not key.startswith("MASTACK_")}
+        env.update(HOME=str(self.tmp), MASTACK_HOOK_STATE=str(self.tmp / "state"), MASTACK_CONFIG=str(self.tmp),
+                   MASTACK_T3_STORE=str(self.store.path))
+        patched = mock.patch.dict(os.environ, env, clear=True)
+        patched.start()
+        self.addCleanup(patched.stop)
+        hook_io_reset()
+        self.addCleanup(hook_io_reset)
+
+    def cooling(self, now: float = NOW) -> dict:
+        """{name: (source, seconds left)} after a sync at `now`."""
+        model_roles.sync_t3_health(TABLE, now=now)
+        found = model_roles.load_cooldowns(now)
+        return {name: (entry["source"], round(entry["until"] - now))
+                for kind in ("families", "models") for name, entry in found.get(kind, {}).items()}
+
+    def test_a_usage_limit_cools_its_own_model_until_the_reset_or_a_later_completed_run(self):
+        self.store.limit(self.OPUS, failed=self.NOW - 9000, reset=self.NOW - 10)
+        self.store.limit(self.OPUS, failed=self.NOW - 50, reset=None)
+        self.store.limit(self.OPUS, failed=self.NOW - 50, reset="zoon")
+        self.store.limit(self.OPUS, failed=self.NOW - 50, reset=self.NOW + 500, kind="overloaded")
+        self.store.limit(self.OPUS, failed=self.NOW - 50, reset=self.NOW + 500, provider="antigravity")
+        self.store.limit("claude-retired-1", failed=self.NOW - 50, reset=self.NOW + 500)
+        self.store.limit(self.FABLE, failed=self.NOW - 600, reset=self.NOW + 9000)
+        self.store.run(self.FABLE, "completed", requested=self.NOW - 800, started=self.NOW - 800, completed=self.NOW - 700)
+        self.store.run(self.FABLE, "running", requested=self.NOW - 90, started=self.NOW - 90)
+        self.store.run(self.OPUS, "completed", requested=self.NOW - 90, started=self.NOW - 90, completed=self.NOW - 60)
+        self.assertEqual(self.cooling(), {"fable": ("t3:usage_limit", 9000)})
+        self.store.run(self.FABLE, "completed", requested=self.NOW - 90, started=self.NOW - 90, completed=self.NOW - 5)
+        self.assertEqual(self.cooling(), {})
+
+    def test_a_newer_shorter_limit_does_not_revive_one_a_completed_run_ended(self):
+        self.store.limit(self.FABLE, failed=self.NOW - 3000, reset=self.NOW + 86400)
+        self.store.run(self.FABLE, "completed", requested=self.NOW - 2000, started=self.NOW - 2000,
+                       completed=self.NOW - 1900)
+        self.store.limit(self.FABLE, failed=self.NOW - 60, reset=self.NOW + 300)
+        self.assertEqual(self.cooling(), {"fable": ("t3:usage_limit", 300)})
+
+    def test_models_that_share_a_reset_or_a_limit_without_a_model_cool_the_family(self):
+        self.store.limit(self.FABLE, failed=self.NOW - 60, reset=self.NOW + 9000)
+        self.store.limit(self.OPUS, failed=self.NOW - 60, reset=self.NOW + 9061)
+        self.assertEqual(set(self.cooling()), {"fable", "opus"})
+        self.store.limit(self.OPUS, failed=self.NOW - 50, reset=self.NOW + 9060)
+        self.assertEqual(self.cooling()["anthropic"], ("t3:usage_limit", 9060))
+        self.store.limit(None, failed=self.NOW - 50, reset=self.NOW + 300, provider="antigravity")
+        self.assertEqual(self.cooling()["google"], ("t3:usage_limit", 300))
+        for model, provider in ((self.FABLE, "claudeAgent"), (self.CARBON, "antigravity")):
+            self.assertIn("google", self.cooling(), "a run through another provider proves nothing")
+            self.store.run(model, "completed", requested=self.NOW - 20, started=self.NOW - 20, completed=self.NOW - 5,
+                           provider=provider)
+        self.assertNotIn("google", self.cooling())
+
+    def test_a_launch_that_never_reaches_the_provider_cools_its_model_for_30_minutes(self):
+        for status, extra in (("starting", {"settled": True}), ("queued", {}), ("running", {"started": self.NOW - 400})):
+            self.store.run(self.OPUS, status, requested=self.NOW - 400, **extra)
+        self.store.run(self.CARBON, "starting", requested=self.NOW - 500, provider="antigravity")
+        self.store.run(self.CARBON, "running", requested=self.NOW - 600, started=self.NOW - 450, provider="antigravity")
+        parked = self.store.run(self.FABLE, "preparing", requested=self.NOW - 119)
+        self.assertEqual(self.cooling(), {})
+        self.assertEqual(self.cooling(self.NOW + 1), {"fable": ("t3:stalled_launch", 1800)},
+                         "a launch comes of age while the store stands still")
+        self.store.cancel(parked)
+        self.assertEqual(self.cooling(self.NOW + 601), {"fable": ("t3:stalled_launch", 1200)}, "a cancel proves nothing")
+        self.store.run(self.FABLE, "running", requested=self.NOW + 610, started=self.NOW + 611)
+        self.assertEqual(self.cooling(self.NOW + 620), {})
+
+    def test_a_launch_still_parked_after_30_minutes_cools_its_model_again(self):
+        self.store.run(self.FABLE, "starting", requested=self.NOW - 200)
+        self.assertEqual(self.cooling(), {"fable": ("t3:stalled_launch", 1800)})
+        self.assertEqual(self.cooling(self.NOW + 1801), {"fable": ("t3:stalled_launch", 1800)})
+
+    def test_a_cleared_cooldown_returns_only_for_a_newer_hit(self):
+        self.store.limit(self.FABLE, failed=self.NOW - 60, reset=self.NOW + 9000)
+        self.store.limit(self.OPUS, failed=self.NOW - 60, reset=self.NOW + 9000)
+        self.store.run(self.FABLE, "starting", requested=self.NOW - 200)
+        self.assertEqual(set(self.cooling()), {"anthropic", "fable", "opus"})
+        self.assertIsNone(model_roles.set_cooldown("fable", "0", table=TABLE, now=self.NOW))
+        self.assertEqual(set(self.cooling(self.NOW + 1)), {"opus"})
+        model_roles.set_cooldown("anthropic", "0", table=TABLE, now=self.NOW + 2)
+        self.assertEqual(self.cooling(self.NOW + 3), {})
+        self.store.limit(self.FABLE, failed=self.NOW + 4, reset=self.NOW + 9000)
+        self.assertEqual(self.cooling(self.NOW + 5), {"fable": ("t3:usage_limit", 8995)})
+
+    def test_a_manual_cooldown_outlives_a_shorter_limit_and_yields_to_a_longer_one(self):
+        model_roles.set_cooldown("fable", "2h", table=TABLE, now=self.NOW)
+        model_roles.set_cooldown("opus", "1m", table=TABLE, now=self.NOW)
+        self.store.limit(self.FABLE, failed=self.NOW - 60, reset=self.NOW + 600)
+        self.store.limit(self.OPUS, failed=self.NOW - 60, reset=self.NOW + 900)
+        self.assertEqual(self.cooling(), {"fable": ("manual", 7200), "opus": ("t3:usage_limit", 900)})
+
+    def test_an_unchanged_store_is_not_read_again_and_a_broken_one_keeps_the_last_answer(self):
+        self.store.limit(self.FABLE, failed=self.NOW - 60, reset=self.NOW + 9000)
+        want = self.cooling()
+        with mock.patch("t3_store.quota_observations", side_effect=AssertionError("read again")):
+            self.assertEqual(self.cooling(), want)
+        log = self.tmp / "state" / "guard.log"
+        self.assertFalse(log.exists())
+        with self.store.db:
+            self.store.db.execute("DROP TABLE orchestration_v2_projection_turn_items")
+        self.assertEqual(self.cooling(), want)
+        self.assertIn("t3 health unreadable", log.read_text())
+
+    def test_tests_never_reach_the_real_store_unless_they_name_one(self):
+        real = self.tmp / ".t3" / "userdata"
+        real.mkdir(parents=True)
+        store = T3Store(real)
+        self.addCleanup(store.db.close)
+        store.limit(self.FABLE, failed=time.time() - 60, reset=time.time() + 9000)
+        now = time.time()
+        for name, value in (("unset", None), ("empty", ""), ("missing", str(self.tmp / "none.sqlite"))):
+            with self.subTest(name):
+                os.environ.pop("MASTACK_T3_STORE", None)
+                if value is not None:
+                    os.environ["MASTACK_T3_STORE"] = value
+                self.assertEqual(self.cooling(now), {})
+        os.environ.pop("MASTACK_T3_STORE", None)
+        del os.environ["MASTACK_HOOK_STATE"]
+        self.assertEqual(set(self.cooling(now)), {"fable"}, "without an override the machine's own store counts")
+        self.assertTrue((self.tmp / ".local" / "state" / "mastack" / "provider-health.json").is_file())
+
+    def test_bin_role_syncs_before_it_answers(self):
+        now = time.time()
+        self.store.limit(self.FABLE, failed=now - 60, reset=now + 9000)
+        proc = subprocess.run([sys.executable, str(ROLE), "review", "--json"], capture_output=True, text=True, timeout=60)
+        answer = json.loads(proc.stdout)
+        self.assertEqual((answer["model"], answer["quotas"]["models"]["fable"]["source"]), ("carbon", "t3:usage_limit"))
 
 
 class SkillTests(unittest.TestCase):

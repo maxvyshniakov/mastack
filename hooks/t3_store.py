@@ -1,13 +1,19 @@
-"""What T3 Code's own store says is running on this machine, for hooks/delegate_brief.py.
+"""What T3 Code's own store says is running on this machine, for hooks/delegate_brief.py, and which models it cannot
+reach, for hooks/model_roles.py.
 
 The store is `~/.t3/userdata/statev2.sqlite`, opened read-only. Its `running` runs are what T3 Code itself shows as
 working, across projects and coordinators; provider transcripts (what bin/friction reads) only say when a thread last
 wrote. A run ends when the agent's turn does, so an idle, failed, cancelled or finished thread has none, and a fix
 round sent to a lane is a new run of its thread. `queued` and `waiting` runs do no work.
+
+A provider's usage limit is a failed `error` item with the time the limit resets. A launch on a model T3 Code holds back
+stays `preparing` or `starting` and never fails: its run has no `startedAt`, the time the provider took it.
 """
 from __future__ import annotations
 
+import os
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
@@ -34,6 +40,33 @@ WHERE state.working OR state.created >= ?
 ORDER BY thread.title
 """
 
+STALL_SECONDS = 120  # a launch the provider has not taken by then is stalled
+# INDEXED BY: a store without T3 Code's partial index gives an error, never a scan of its gigabytes.
+LIMITS = """
+SELECT run.provider, json_extract(run.payload_json, '$.modelSelection.model'), item.updated_at,
+    json_extract(item.payload_json, '$.failure.resetAt')
+FROM orchestration_v2_projection_turn_items AS item INDEXED BY orchestration_v2_projection_turn_items_usage_limit_idx
+JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
+WHERE item.type = 'error' AND item.status = 'failed' AND CASE WHEN json_valid(item.payload_json)
+    THEN json_extract(item.payload_json, '$.failure.class') = 'usage_limit' ELSE 0 END
+"""
+UNSTARTED = """
+SELECT run.provider, json_extract(run.payload_json, '$.modelSelection.model'), run.requested_at, run.thread_id,
+    json_extract(thread.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+FROM orchestration_v2_projection_runs AS run INDEXED BY orchestration_v2_projection_runs_turn_start_idx
+JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
+WHERE run.status <> 'completed' AND run.status IN ('preparing', 'starting')
+    AND json_extract(run.payload_json, '$.startedAt') IS NULL
+    AND thread.archived_at IS NULL AND thread.deleted_at IS NULL
+    AND json_extract(thread.payload_json, '$.settledAt') IS NULL
+ORDER BY run.requested_at
+"""
+PROGRESS = """
+SELECT provider, json_extract(payload_json, '$.modelSelection.model'),
+    MAX(json_extract(payload_json, '$.startedAt')), MAX(CASE WHEN status = 'completed' THEN completed_at END)
+FROM orchestration_v2_projection_runs WHERE completed_at IS NULL OR completed_at > ? GROUP BY 1, 2
+"""
+
 
 class Thread(NamedTuple):
     title: str
@@ -42,6 +75,31 @@ class Thread(NamedTuple):
     created: int  # milliseconds since the epoch
     working: bool  # a run is in progress
     begun: bool  # a run got past the queue, whatever became of it
+
+
+class Limit(NamedTuple):
+    """A usage limit that has not reset, with no completed run since on its model (on its driver, when it names no
+    model). Times are seconds since the epoch."""
+    driver: str
+    model: str  # "" when the run names none
+    failed: float
+    reset: float
+
+
+class Launch(NamedTuple):
+    """A launch the provider has not taken, with no run on its model started since it was asked for."""
+    driver: str
+    model: str
+    requested: float
+    thread: str
+    child: bool  # a delegated thread, which task_cancel can stop
+
+
+class Quota(NamedTuple):
+    limits: list[Limit]
+    stalled: list[Launch]
+    stalls_at: float | None  # when the next launch that is still young counts as stalled
+    started: dict[tuple[str, str], float]  # {(driver, model): its last start}, as far back as the caller asked
 
 
 def userdata() -> Path:
@@ -62,6 +120,69 @@ def threads(since: int) -> list[Thread]:
                 for title, project, launch, created, working, begun in store.execute(THREADS, (since,))]
     finally:
         store.close()
+
+
+def quota_store() -> Path | None:
+    """The store quota_observations reads: `$MASTACK_T3_STORE` (empty: none), else this machine's own, unless
+    `$MASTACK_HOOK_STATE` moves the hooks' state, as tests do."""
+    configured = os.environ.get("MASTACK_T3_STORE")
+    if configured is not None:
+        return Path(configured).expanduser() if configured else None
+    return None if os.environ.get("MASTACK_HOOK_STATE") else userdata() / "statev2.sqlite"
+
+
+def write_stamp(store: Path) -> list[int] | None:
+    """What changes with every write to `store`: its write-ahead log's time and size, or its own when the log is gone.
+    None without a store."""
+    for path in (f"{store}-wal", store):
+        try:
+            stat = os.stat(path)
+        except OSError:
+            continue
+        return [stat.st_mtime_ns, stat.st_size]
+    return None
+
+
+def _seconds(value) -> float | None:
+    try:
+        moment = datetime.fromisoformat(value)
+        return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).timestamp()
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def quota_observations(now: float, since: float | None = None) -> Quota:
+    """Which models the store in quota_store() shows out of reach at `now`; `since` is how far back `started` must
+    reach. Raises sqlite3.Error when the store is missing or not as expected."""
+    path = quota_store()
+    if path is None:
+        return Quota([], [], None, {})
+    store = sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True, timeout=BUSY_TIMEOUT)
+    try:
+        store.execute("BEGIN")  # one snapshot for the three reads
+        limits = [Limit(text(driver), text(model), failed, reset) for driver, model, at, until in store.execute(LIMITS)
+                  if (failed := _seconds(at)) is not None and (reset := _seconds(until)) is not None and reset > now]
+        waiting = [Launch(text(driver), text(model), requested, thread, bool(child))
+                   for driver, model, at, thread, child in store.execute(UNSTARTED)
+                   if (requested := _seconds(at)) is not None]
+        oldest = min([limit.failed for limit in limits] + [launch.requested for launch in waiting]
+                     + ([since] if since is not None else []), default=None)
+        started: dict[tuple[str, str], float] = {}
+        completed: dict[tuple[str, str], float] = {}
+        if oldest is not None:
+            bound = datetime.fromtimestamp(oldest, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+            for driver, model, start, end in store.execute(PROGRESS, (bound,)):
+                started[text(driver), text(model)] = _seconds(start) or 0.0
+                completed[text(driver), text(model)] = _seconds(end) or 0.0
+    finally:
+        store.close()
+    for (driver, _), end in list(completed.items()):  # any model's run answers a limit that names none
+        completed[driver, ""] = max(end, completed.get((driver, ""), 0.0))
+    limits = [limit for limit in limits if completed.get((limit.driver, limit.model), 0.0) <= limit.failed]
+    waiting = [launch for launch in waiting if started.get((launch.driver, launch.model), 0.0) <= launch.requested]
+    young = [launch.requested + STALL_SECONDS for launch in waiting if now - launch.requested < STALL_SECONDS]
+    return Quota(limits, [launch for launch in waiting if now - launch.requested >= STALL_SECONDS],
+                 min(young, default=None), started)
 
 
 def environment_id() -> str | None:

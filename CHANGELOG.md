@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **A single model can be in cooldown.** `bin/role --cooldown` takes a model's
+  short name or id as well as a family, so Fable at its weekly limit leaves Opus
+  in use. `provider-health.json` is now v2; a v1 file is still read. JSON
+  answers, `--panel` included, list active cooldowns under `quotas`.
+- **Usage limits and parked launches are found in T3 Code's store.** `bin/role`
+  and the Agent and delegate hooks read it (read-only, only after it changed)
+  and cool a model until its limit resets, or for 30 minutes when a launch on it
+  waited 2 minutes without reaching the provider; two models of a family with
+  the same reset cool the family. A later run on the model ends the cooldown,
+  and `--cooldown <model> 0` ignores what was seen before it.
+- **A launch on a model in cooldown is denied.** T3 Code parks such a launch
+  without an error; `hooks/delegate_brief.py` now says until when, which child
+  threads are already parked, and what `bin/role` gives instead. The owner
+  passes one with `COOLDOWN_OK="<reason>"`.
 - **A fifth implement lane on the machine is denied.** `hooks/delegate_brief.py`
   counts the implementers T3 Code is running right now, across projects and
   coordinators, and names them; `orchestrate` said "at most 4" and up to 10 ran.

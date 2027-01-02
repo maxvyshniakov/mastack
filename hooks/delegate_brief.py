@@ -8,11 +8,11 @@ implementer's rules, on whatever model T3 Code defaults to, into the checkout it
 each `delegate_task` call from the call alone, in Claude Code and in Antigravity.
 
 The role is the one the brief's header states, else the typed `role`: implementation -> implement, review -> review,
-design -> architect, research -> research. A call with neither has no role and passes as it is. The header is the
-task's first 5 lines, blank ones and this hook's own `Read <file>, then:` lines aside, up to a code fence or a diff;
-in it a line `Role: <role>` or a line that starts with `[role: <role>]` states the role, with the aliases of
-hooks/agent_role.py. Further down, or inside a sentence, the same words are what the task is about (a review of how
-`[role: implementer]` is parsed stays a review).
+design -> architect, research -> research. A call with neither has no role and passes as it is, unless its model is in
+cooldown. The header is the task's first 5 lines, blank ones and this hook's own `Read <file>, then:` lines aside, up
+to a code fence or a diff; in it a line `Role: <role>` or a line that starts with `[role: <role>]` states the role,
+with the aliases of hooks/agent_role.py. Further down, or inside a sentence, the same words are what the task is about
+(a review of how `[role: implementer]` is parsed stays a review).
 
   main-checkout  An implementer (typed `implementation`, or `Role: implement`) is denied unless `isolation` is
                  "worktree", the task names a path under a `worktrees/` or `.worktrees/` directory, or the session
@@ -40,6 +40,13 @@ hooks/agent_role.py. Further down, or inside a sentence, the same words are what
                  count each other and a failed one frees its place; the same brief again takes no second place. A
                  header line `LANE_CAP_OK="<reason>"` passes the launch and is logged to guard.log; the override is
                  the owner's, and the deny message does not offer it.
+  cooldown       A `target` whose `model` is in cooldown, alone or with its family (provider-health.json, brought up
+                 to date from T3 Code's store first), is denied, with or without a role: T3 Code would park the launch
+                 and never fail it. The message gives the end of the cooldown, the delegated threads already parked on
+                 the model, and what `bin/role` gives instead. A launch bound for another machine passes, and so does
+                 the model through another provider or a provider instance other than the default. A header line
+                 `COOLDOWN_OK="<reason>"` passes the launch and is logged to guard.log; as for the lane cap, it is the
+                 owner's and the message does not offer it.
   target         A `target` without a model gets the one `bin/role <role>` gives (pins and cooldowns count), among
                  the models of `driverKind` when that is set, with its driver and reasoning option. A model without a
                  reasoning option (`effort`, `thought_level`, `reasoningEffort`) gets the effort the role gives that
@@ -91,7 +98,7 @@ HEADER_LINES = 5
 LANE_CAP = 4  # implement lanes at once on the machine, as skills/orchestrate/SKILL.md says
 RESERVATIONS = "lane-reservations.json"  # in hook_io.state_dir()
 RESERVATION_MS = 60_000  # how long a launch that is not in T3 Code's store yet, or never gets there, holds its place
-LANE_CAP_OK_RE = re.compile(r"""\s*LANE_CAP_OK=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'][^"]*))\s*$""")
+OVERRIDE_RE = re.compile(r"""\s*([A-Z_]+_OK)=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'][^"]*))\s*$""")
 TYPED_ROLE_RE = re.compile(r"Act as the ([a-z]+) sub-agent for this task\.\s*")  # T3 Code's line for a typed role
 SKILL_HOMES = ("~/.claude/skills", "~/.agents/skills", "~/.gemini/config/skills")
 PROJECT_SKILLS = (".claude/skills", ".agents/skills")
@@ -119,6 +126,10 @@ LANE_CAP_REACHED = (
     "delegate-brief denied [lane-cap]: {count} implement lanes already work or start on this machine, other coordinators' "
     "included, and at most {cap} may: {lanes}. Finish one first: review, fix and merge what is done. Launch this one "
     "when a lane ends; a fix round sent to an existing lane is not limited.")
+
+COOLED_DOWN = (
+    "delegate-brief denied [cooldown]: {label} is in cooldown until {until} ({source}: {why}), and T3 Code parks a "
+    "launch on it without an error.{parked} {instead}")
 
 
 def filled(value) -> bool:
@@ -218,12 +229,12 @@ def other_machine(args: dict) -> bool:
     return filled(environment) and environment.strip() != t3_store.environment_id()
 
 
-def override_reason(task: str) -> str | None:
-    """The reason the header's `LANE_CAP_OK=` line gives, bare or in one pair of quotes; None without one. A reason
+def override_reason(task: str, name: str) -> str | None:
+    """The reason the header's `<name>=` line gives (LANE_CAP_OK, COOLDOWN_OK), bare or in one pair of quotes; None without one. A reason
     that starts or ends with a quote is an unmatched or nested one."""
     for line in header_lines(task):
-        if match := LANE_CAP_OK_RE.match(line):
-            reason = "".join(group or "" for group in match.groups()).strip()
+        if (match := OVERRIDE_RE.match(line)) and match.group(1) == name:
+            reason = "".join(group or "" for group in match.groups()[1:]).strip()
             if reason and reason[0] not in "\"'" and reason[-1] not in "\"'":
                 return reason
     return None
@@ -249,7 +260,7 @@ def over_lane_cap(args: dict, task: str, sent: str, cwd, known: set[str]) -> str
     import t3_store
     if other_machine(args):
         return None
-    if reason := override_reason(task):
+    if reason := override_reason(task, "LANE_CAP_OK"):
         hook_io.log("guard.log", f"delegate-brief lane-cap override reason={reason!r}")
     key, lanes = brief_key(sent), []
 
@@ -277,6 +288,41 @@ def over_lane_cap(args: dict, task: str, sent: str, cwd, known: set[str]) -> str
     if len(lanes) < LANE_CAP or reason:
         return None
     return LANE_CAP_REACHED.format(count=len(lanes), cap=LANE_CAP, lanes="; ".join(lanes))
+
+
+def cooled_down(table: dict, role: str | None, args: dict, task: str) -> str | None:
+    """Why the model the target names cannot take a launch now; None when it can, or the owner's line passes it."""
+    target = args.get("target")
+    if not isinstance(target, dict) or not filled(target.get("model")):
+        return None
+    try:
+        name, model = model_roles.resolve_model_ref(table, target["model"])
+    except model_roles.TableError:
+        return None
+    if target_cli(target, own_quota=True) not in (None, model["cli"]):
+        return None  # the model through another provider or account, whose quota is its own
+    found = model_roles.cooldown_of(model_roles.load_cooldowns(), name, model["family"])
+    if found is None:
+        return None
+    if reason := override_reason(task, "COOLDOWN_OK"):
+        hook_io.log("guard.log", f"delegate-brief cooldown override model={name} reason={reason!r}")
+        return None
+    label, cooldown = found
+    siblings = {other for other, info in table["models"].items()
+                if isinstance(info, dict) and info.get("family") == model["family"]}
+    threads = model_roles.stalled_threads({name} if label.startswith("model") else siblings)
+    parked = f" Already parked; task_cancel those that are yours: {', '.join(threads)}." if threads else ""
+    instead = "Pick another model."
+    if role in table["roles"]:
+        choice, _, _ = model_roles.resolve(table, role, harness="t3")
+        if choice is None and not model_roles.is_open(table, role):
+            instead = f"`bin/role {role}` has no other model now: wait, or ask the owner."
+        elif choice is not None:
+            instead = f"`bin/role {role}` now gives {choice.model} ({choice.id}, effort {choice.effort})"
+            instead += "; run it with `--against <author model>`, so that no model reviews its own work." \
+                if role == "review" else "."
+    return COOLED_DOWN.format(label=label, until=time.strftime("%Y-%m-%d %H:%M", time.localtime(cooldown["until"])),
+                              source=cooldown["source"], why=cooldown["reason"], parked=parked, instead=instead)
 
 
 def edits_main_checkout(args: dict, task: str, cwd) -> bool:
@@ -326,6 +372,15 @@ def effort_for(table: dict, role: str, name: str, cli: str) -> str | None:
     return None
 
 
+def target_cli(target: dict, own_quota: bool = False) -> str | None:
+    """The CLI of the provider `target` names: None when it names none, "" for one this cannot tell. T3 Code's default
+    instance of a provider has the driver's name; with `own_quota` any other instance is "" too, as another account."""
+    named = [value.strip() if isinstance(value, str) else "?"
+             for value in (target.get("driverKind"), target.get("providerInstanceId")) if value]
+    clis = {DRIVER_CLI.get(name, "") for name in (named if own_quota else named[:1])}
+    return clis.pop() if len(clis) == 1 else "" if clis else None
+
+
 def filled_target(table: dict, role: str, target) -> dict | None:
     """`target` with the model and reasoning option `role` gives where they are missing; None to leave it."""
     if target is None:
@@ -344,10 +399,10 @@ def filled_target(table: dict, role: str, target) -> dict | None:
             return None
         option = model_roles.T3_OPTION.get(model["cli"]) or model_roles.effort_option(table, model)
         return {**target, "options": {**options, option: effort}}
-    driver = target.get("driverKind") or target.get("providerInstanceId") or None
-    if driver is not None and DRIVER_CLI.get(driver if isinstance(driver, str) else "") is None:
+    cli = target_cli(target)
+    if cli == "":
         return None  # a provider instance of a kind this cannot tell: the caller's
-    choice, _, _ = model_roles.resolve(table, role, harness="t3", cli=DRIVER_CLI.get(driver) if driver else None)
+    choice, _, _ = model_roles.resolve(table, role, harness="t3", cli=cli)
     if choice is None:
         return None
     wanted = model_roles.launch_payload(choice, "t3")["target"]
@@ -370,6 +425,10 @@ def judge(args: dict, cwd) -> tuple[str | None, dict]:
     role = stated or ROLES.get(typed if isinstance(typed, str) else "")
     if (typed == "implementation" or role == "implement") and edits_main_checkout(args, task, cwd):
         return MAIN_CHECKOUT, {}
+    if table and not other_machine(args):
+        model_roles.sync_t3_health(table)
+        if denied := cooled_down(table, role, args, task):
+            return denied, {}
     if not role:
         return None, {}
     skills, unknown = named_skills(task, cwd)

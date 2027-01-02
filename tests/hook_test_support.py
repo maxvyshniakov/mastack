@@ -8,10 +8,12 @@ import json
 import os
 import pathlib
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -26,6 +28,79 @@ if str(ROOT / "tests") not in sys.path:
 PROJECT_STEPS = ["tools/lane land", "tools/lane promote", "tools/lane start", "tools/lane adopt", "tools/lane done",
                  "tools/lane review --mark", "tools/lane review --fix-lane", "app-link/deploy.sh",
                  "app-link/build-package.sh", "install-control-app.sh"]
+
+# The tables, columns and partial indexes of T3 Code's statev2.sqlite that hooks/t3_store.py reads.
+T3_SCHEMA = """\
+CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, title TEXT NOT NULL);
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
+  title TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
+CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL,
+  ordinal INTEGER NOT NULL, provider TEXT NOT NULL DEFAULT 'claudeAgent', status TEXT NOT NULL,
+  requested_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), completed_at TEXT,
+  payload_json TEXT NOT NULL);
+CREATE INDEX orchestration_v2_projection_runs_turn_start_idx ON orchestration_v2_projection_runs(thread_id, ordinal)
+  WHERE status <> 'completed' OR (json_valid(payload_json) AND (
+    json_extract(payload_json, '$.freshContext') = 1
+    OR json_extract(payload_json, '$.restartCancelledBackgroundWork') IS NOT NULL
+    OR json_extract(payload_json, '$.delegatedCompletion.disposition') = 'stopped'
+    OR json_extract(payload_json, '$.delegatedCompletion.reopenedAfterStop') = 1));
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL,
+  run_id TEXT, type TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL);
+CREATE INDEX orchestration_v2_projection_turn_items_usage_limit_idx ON orchestration_v2_projection_turn_items(thread_id)
+  WHERE type = 'error' AND status = 'failed' AND CASE WHEN json_valid(payload_json)
+    THEN json_extract(payload_json, '$.failure.class') = 'usage_limit' ELSE 0 END;
+CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL);
+INSERT INTO projection_projects VALUES ('p1', 'shop'), ('p2', 'site');
+"""
+
+
+def t3_time(seconds: float) -> str:
+    """`seconds` since the epoch as T3 Code writes a time."""
+    return datetime.fromtimestamp(seconds, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+class T3Store:
+    """A scratch statev2.sqlite in WAL mode, kept open as T3 Code keeps its own."""
+
+    def __init__(self, directory: pathlib.Path):
+        self.path = directory / "statev2.sqlite"
+        self.db = sqlite3.connect(self.path)
+        self.db.execute("PRAGMA journal_mode = WAL")
+        self.db.executescript(T3_SCHEMA)
+        self.runs = 0
+
+    def run(self, model: str | None, status: str, *, requested: float, started: float | None = None,
+            completed: float | None = None, provider: str = "claudeAgent", child: bool = True,
+            settled: bool = False) -> str:
+        """One run in a thread of its own; the id of the thread, which is also the run's."""
+        self.runs += 1
+        key = f"thread-{self.runs}"
+        selection = {"modelSelection": {"model": model}} if model else {}
+        thread = {"settledAt": t3_time(requested) if settled else None,
+                  "lineage": {"relationshipToParent": "subagent" if child else None}}
+        with self.db:
+            self.db.execute("INSERT INTO orchestration_v2_projection_threads (thread_id, project_id, payload_json) "
+                            "VALUES (?, 'p1', ?)", (key, json.dumps(thread)))
+            self.db.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, 1, ?, ?, ?, ?, ?)",
+                            (key, key, provider, status, t3_time(requested), completed and t3_time(completed),
+                             json.dumps({**selection, "startedAt": started and t3_time(started)})))
+        return key
+
+    def limit(self, model: str | None, *, failed: float, reset: float | str | None, provider: str = "claudeAgent",
+              kind: str = "usage_limit") -> None:
+        """A run that failed with a provider error."""
+        key = self.run(model, "failed", requested=failed - 9, started=failed - 8, completed=failed, provider=provider)
+        reset = t3_time(reset) if isinstance(reset, (int, float)) else reset
+        with self.db:
+            self.db.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES (?, ?, ?, 'error', 'failed', ?, ?)",
+                            (key, key, key, t3_time(failed),
+                             json.dumps({"failure": {"class": kind, "resetAt": reset}})))
+
+    def cancel(self, thread: str) -> None:
+        with self.db:
+            self.db.execute("UPDATE orchestration_v2_projection_runs SET status = 'cancelled' WHERE thread_id = ?",
+                            (thread,))
 
 
 def hook_io_reset():

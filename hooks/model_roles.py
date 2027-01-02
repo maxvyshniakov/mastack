@@ -3,13 +3,14 @@
 `bin/role` prints it and `hooks/agent_role.py` reads role defaults from it.
 
 A role lists choices in order; the first available choice wins (honoring local role pins,
-`forbid_models`, provider cooldowns, harness compatibility, and `--family`/`--exclude-family`).
+`forbid_models`, family and model cooldowns, harness compatibility, and `--family`/`--exclude-family`).
 A role with an empty `choices` list is open: no model is set and the caller picks one for the task
 (a local pin on it still wins).
 """
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shlex
@@ -190,6 +191,8 @@ def provider_metadata(table: dict, family: str) -> dict:
 HEALTH_FILE = "provider-health.json"
 PINS_FILE = "role-pins.json"
 PIN_STALE_DAYS = 30
+STALL_COOLDOWN = 1800  # seconds a model rests after a launch the provider never took
+SHARED_RESET = 60  # seconds between two models' resets that still make them one limit of the family
 DURATION_RE = re.compile(r"^(\d+)([smhd]?)$")
 
 
@@ -370,34 +373,190 @@ def parse_duration(spec: str) -> int:
     return value * {"s": 1, "m": 60, "h": 3600, "d": 86400}[unit]
 
 
-def load_cooldowns(now: float | None = None) -> dict[str, float]:
-    now = time.time() if now is None else now
-    data = hook_io.read_json(str(hook_io.state_dir() / HEALTH_FILE))
-    cooldowns = data.get("cooldowns") if isinstance(data.get("cooldowns"), dict) else {}
-    return {fam: float(until) for fam, until in cooldowns.items()
-            if isinstance(until, (int, float)) and float(until) > now}
+def _number(value) -> float | None:
+    """`value` as a finite number of seconds, at most the year 9999 so that it can be shown as a date."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(min(value, 253370764800))
 
 
-def set_cooldown(family: str, duration: str, now: float | None = None, table: dict | None = None) -> float | None:
+def _manual(until: float) -> dict:
+    return {"until": until, "source": "manual", "reason": "set with bin/role --cooldown"}
+
+
+def _health_in(data: dict, now: float) -> dict:
+    """provider-health.json as v2, without expired cooldowns. A v1 file holds only `cooldowns`, {family: until}."""
+    def section(name: str) -> dict:
+        return data[name] if isinstance(data.get(name), dict) else {}
+
+    def active(name: str) -> dict[str, dict]:
+        return {key: {**entry, "until": until} for key, entry in section(name).items() if isinstance(entry, dict)
+                and isinstance(entry.get("source"), str) and isinstance(entry.get("reason"), str)
+                and (until := _number(entry.get("until"))) is not None and until > now}
+
+    old = {family: _manual(until) for family, value in section("cooldowns").items()
+           if (until := _number(value)) is not None and until > now}
+    return {"v": 2, "families": {**old, **active("families")}, "models": active("models"),
+            "cleared_at": {name: at for name, value in section("cleared_at").items()
+                           if (at := _number(value)) is not None}}
+
+
+def load_cooldowns(now: float | None = None) -> dict[str, dict[str, dict]]:
+    """The active cooldowns, {"families": {name: {until, source, reason}}, "models": {...}}; a kind with none is left
+    out."""
+    health = _health_in(hook_io.read_json(str(hook_io.state_dir() / HEALTH_FILE)), time.time() if now is None else now)
+    return {kind: {name: {key: entry[key] for key in ("until", "source", "reason")}
+                   for name, entry in health[kind].items()}
+            for kind in ("families", "models") if health[kind]}
+
+
+def stalled_threads(names: set[str]) -> list[str]:
+    """The delegated threads the last sync found parked on a model in `names`, before the provider took them."""
+    found = hook_io.read_json(str(hook_io.state_dir() / HEALTH_FILE)).get("t3_stalled")
+    return [thread for name, threads in found.items() if name in names
+            for thread in hook_io.strings(threads)] if isinstance(found, dict) else []
+
+
+def cooldown_of(cooldowns: dict, name: str, family: str) -> tuple[str, dict] | None:
+    """What keeps the model `name` out, as ("model fable" or "family anthropic", its cooldown): the last to end."""
+    found = [(label, entry) for label, entry in (
+        (f"family {family}", cooldowns.get("families", {}).get(family)),
+        (f"model {name}", cooldowns.get("models", {}).get(name))) if entry]
+    return max(found, key=lambda item: item[1]["until"], default=None)
+
+
+def _cooldown_reason(cooldowns: dict, name: str, family: str) -> str | None:
+    found = cooldown_of(cooldowns, name, family)
+    if found is None:
+        return None
+    label, entry = found
+    return f"{label} in cooldown (~{max(1, int((entry['until'] - time.time()) / 60))}m left, {entry['source']})"
+
+
+def _cooldown_target(table: dict, ref: str) -> tuple[str, str]:
+    """("families" or "models", the name) `ref` stands for: a family, or a model's short name or id."""
+    active = active_families(table)
+    families = active if active is not None else sorted(
+        {info["family"] for info in table["models"].values() if isinstance(info, dict) and "family" in info})
+    if ref in families:
+        return "families", ref
+    try:
+        return "models", resolve_model_ref(table, ref)[0]
+    except TableError:
+        raise ValueError(f"unknown family or model {ref!r} (families: {', '.join(families)}; "
+                         f"models: {', '.join(sorted(table['models']))})") from None
+
+
+def set_cooldown(ref: str, duration: str, *, table: dict, now: float | None = None) -> float | None:
+    """Cool down a family or a model for `duration`; "0" ends its cooldown and returns None."""
     now = time.time() if now is None else now
-    if table is not None:
-        active = active_families(table)
-        known = (set(active) if active is not None
-                 else {m.get("family") for m in table.get("models", {}).values() if isinstance(m, dict)})
-        if family not in known:
-            raise ValueError(f"unknown family {family!r} (known: {', '.join(sorted(k for k in known if k))})")
+    kind, name = _cooldown_target(table, ref)
     seconds = parse_duration(duration)
-    until = now + seconds if seconds > 0 else None
+    until = _number(now + seconds) if seconds > 0 else None
 
     def change(data: dict) -> dict:
-        cooldowns = dict(data.get("cooldowns") if isinstance(data.get("cooldowns"), dict) else {})
-        cooldowns.pop(family, None)
-        if until is not None:
-            cooldowns[family] = until
-        return {"cooldowns": cooldowns}
+        health = _health_in(data, now)
+        if until is None:
+            health[kind].pop(name, None)
+            health["cleared_at"][name] = now
+        else:
+            health[kind][name] = _manual(until)
+        return health
 
     hook_io.update_json(hook_io.state_dir() / HEALTH_FILE, change)
     return until
+
+
+def _t3_cooldowns(table: dict, health: dict, now: float) -> tuple[dict, dict, dict, float | None]:
+    """(families, models, {model: its stalled child threads}, when to look again without a change in the store), all as
+    T3 Code's store shows them at `now`."""
+    import t3_store
+    names = {(T3_DRIVER.get(info["cli"]), info["id"]): (name, info["family"]) for name, info in table["models"].items()
+             if isinstance(info, dict) and {"id", "family", "cli"} <= info.keys()}
+    cleared_at = health["cleared_at"]
+    families: dict[str, dict] = {}
+    models: dict[str, dict] = {}
+    stalled: dict[str, list[str]] = {}
+
+    def cleared(at: float, *refs: str) -> bool:
+        return any(at <= cleared_at.get(ref, 0.0) for ref in refs)
+
+    def cool(kind: dict, name: str, until: float, source: str, reason: str, **extra) -> None:
+        if name not in kind or kind[name]["until"] < until:
+            kind[name] = {"until": until, "source": source, "reason": reason, **extra}
+
+    # A stall found earlier holds until a run on its model starts: cancelling the launch proves nothing.
+    held = {name: entry for name, entry in health["models"].items()
+            if entry["source"] == "t3:stalled_launch" and _number(entry.get("requested")) is not None}
+    seen = t3_store.quota_observations(now, min((entry["requested"] for entry in held.values()), default=None))
+    for key, (name, family) in names.items():
+        entry = held.get(name)
+        if entry and seen.started.get(key, 0.0) <= entry["requested"] and not cleared(entry["requested"], name, family):
+            models[name] = entry
+    for launch in seen.stalled:
+        name, family = names.get((launch.driver, launch.model), (None, None))
+        if name is None:
+            continue
+        if launch.child:
+            stalled.setdefault(name, []).append(launch.thread)
+        if name not in models and not cleared(launch.requested, name, family):
+            cool(models, name, now + STALL_COOLDOWN, "t3:stalled_launch",
+                 f"a launch on {name} waited {t3_store.STALL_SECONDS}s or more without reaching the provider",
+                 requested=launch.requested)
+    rests = [entry["until"] for entry in models.values()]
+    resets: dict[str, list[tuple[str, float]]] = {}
+    for limit in seen.limits:
+        name, family = names.get((limit.driver, limit.model), (None, None))
+        if name is not None and not cleared(limit.failed, name, family):
+            cool(models, name, limit.reset, "t3:usage_limit", f"usage limit reached on {name}")
+            resets.setdefault(family, []).append((name, limit.reset))
+        elif not limit.model:
+            for family in {family for (driver, _), (_, family) in names.items() if driver == limit.driver}:
+                if not cleared(limit.failed, family):
+                    cool(families, family, limit.reset, "t3:usage_limit", "usage limit reached, with no model named")
+    for family, hits in resets.items():
+        for name, reset in hits:
+            sharing = {other for other, at in hits if abs(at - reset) <= SHARED_RESET}
+            if len(sharing) > 1:
+                cool(families, family, reset, "t3:usage_limit", f"usage limit shared by {', '.join(sorted(sharing))}")
+    again = min([*rests, *([seen.stalls_at] if seen.stalls_at is not None else [])], default=None)
+    return families, models, stalled, again
+
+
+def sync_t3_health(table: dict, now: float | None = None) -> None:
+    """Bring the `t3:*` cooldowns of provider-health.json up to date with T3 Code's store; a store unchanged since the
+    last call is not read. Fails open: a store or a file that cannot be used is logged and leaves the file as it is."""
+    import sqlite3
+    import t3_store
+    store = t3_store.quota_store()
+    if store is None or (stamp := t3_store.write_stamp(store)) is None:
+        return
+    now = time.time() if now is None else now
+    path = hook_io.state_dir() / HEALTH_FILE
+
+    def current(data: dict) -> bool:
+        again = data.get("t3_recheck_at")
+        return data.get("t3_wal_stamp") == stamp and (again is None or _number(again) is not None and now < again)
+
+    def change(data: dict) -> dict | None:
+        if current(data):
+            return None
+        health = _health_in(data, now)
+        families, models, stalled, again = _t3_cooldowns(table, health, now)
+        for kind, found in (("families", families), ("models", models)):
+            health[kind] = {name: entry for name, entry in health[kind].items()
+                            if not entry["source"].startswith("t3:")}
+            for name, entry in found.items():
+                if name not in health[kind] or health[kind][name]["until"] < entry["until"]:
+                    health[kind][name] = entry
+        return {**health, "t3_stalled": stalled, "t3_wal_stamp": stamp, "t3_recheck_at": again}
+
+    if current(hook_io.read_json(str(path))):
+        return
+    try:
+        hook_io.update_json(path, change)
+    except (sqlite3.Error, OSError) as error:
+        hook_io.log("guard.log", f"t3 health unreadable, kept as it was: {error!r}")
 
 
 def resolve_model_ref(table: dict, ref: str) -> tuple[str, dict]:
@@ -426,7 +585,7 @@ def resolve(table: dict, role: str,
             harness: str = "auto", *, ignore_pins: bool = False,
             exclude_models: set[str] | list[str] | tuple[str, ...] | None = None,
             against: str | None = None, cli: str | None = None):
-    """(the winning Choice or None, [{model, reason}] for each choice skipped before it, {}).
+    """(the winning Choice or None, [{model, reason}] for each choice skipped before it, the active cooldowns).
 
     `cli` limits the choice to models that run in that CLI (hooks/agent_role.py: an Agent launch takes only Claude).
 
@@ -464,9 +623,8 @@ def resolve(table: dict, role: str,
                     pin_reason = f"family is {raw_model['family']}, requested {family}"
                 elif raw_model["family"] in excluded:
                     pin_reason = f"family {raw_model['family']} excluded"
-                elif raw_model["family"] in cooldowns:
-                    mins = max(1, int((cooldowns[raw_model["family"]] - time.time()) / 60))
-                    pin_reason = f"family {raw_model['family']} in cooldown (~{mins}m left)"
+                elif cooling := _cooldown_reason(cooldowns, pin_model, raw_model["family"]):
+                    pin_reason = cooling
                 elif cli is not None and raw_model["cli"] != cli:
                     pin_reason = f"runs in {raw_model['cli']}, requested {cli}"
                 elif harness in ("claude", "codex") and raw_model["cli"] == "antigravity":
@@ -488,7 +646,7 @@ def resolve(table: dict, role: str,
                             pin_set_at=set_at or None,
                         ),
                         skipped,
-                        {},
+                        cooldowns,
                     )
     for choice in entry["choices"]:
         if not isinstance(choice, dict):
@@ -505,9 +663,8 @@ def resolve(table: dict, role: str,
             reason = f"family is {model['family']}, requested {family}"
         elif model["family"] in excluded:
             reason = f"family {model['family']} excluded"
-        elif model["family"] in cooldowns:
-            mins = max(1, int((cooldowns[model["family"]] - time.time()) / 60))
-            reason = f"family {model['family']} in cooldown (~{mins}m left)"
+        elif cooling := _cooldown_reason(cooldowns, name, model["family"]):
+            reason = cooling
         elif cli is not None and model["cli"] != cli:
             reason = f"runs in {model['cli']}, requested {cli}"
         elif harness in ("claude", "codex") and model["cli"] == "antigravity":
@@ -516,8 +673,8 @@ def resolve(table: dict, role: str,
             skipped.append({"model": name, "reason": f"{name}: {reason}"})
             continue
         return (Choice(name, model["id"], model["family"], model["cli"], effort, commands(table, model, effort),
-                       choice.get("note"), effort_option(table, model)), skipped, {})
-    return None, skipped, {}
+                       choice.get("note"), effort_option(table, model)), skipped, cooldowns)
+    return None, skipped, cooldowns
 
 
 def resolve_pair(table: dict, role: str,
@@ -525,20 +682,20 @@ def resolve_pair(table: dict, role: str,
                  harness: str = "auto", *, ignore_pins: bool = False,
                  exclude_models: set[str] | list[str] | tuple[str, ...] | None = None,
                  against: str | None = None):
-    """Resolve (primary, partner, skipped, {}) from two distinct models, preferring different families.
+    """Resolve (primary, partner, skipped, cooldowns) from two distinct models, preferring different families.
 
     `partner` first looks outside `primary.family` for cross-family diversity, then falls back to
     another distinct model in `primary.family` when no other family qualifies. `partner` is None
     when cooldowns, exclusions, or table choices leave fewer than two qualifying models."""
     caller_excluded = set(exclude_families or ())
     caller_excluded_models = {resolve_model_ref(table, ref)[0] for ref in exclude_models or ()}
-    primary, primary_skipped, _ = resolve(
+    primary, primary_skipped, cooldowns = resolve(
         table, role,
         family=family, exclude_families=caller_excluded, harness=harness,
         ignore_pins=ignore_pins, exclude_models=caller_excluded_models, against=against,
     )
     if primary is None:
-        return None, None, primary_skipped, {}
+        return None, None, primary_skipped, cooldowns
     partner_excluded_models = caller_excluded_models | {primary.model}
     if against is not None:
         against_name, _ = resolve_model_ref(table, against)
@@ -568,7 +725,7 @@ def resolve_pair(table: dict, role: str,
         if key not in seen:
             seen.add(key)
             skipped.append(item)
-    return primary, partner, skipped, {}
+    return primary, partner, skipped, cooldowns
 
 
 def _tier_multiplier(table: dict, name: str) -> float:
@@ -581,16 +738,16 @@ def resolve_panel(table: dict, role: str, size: int,
                   exclude_families: set[str] | list[str] | tuple[str, ...] | None = None,
                   harness: str = "auto", *, ignore_pins: bool = False,
                   exclude_models: set[str] | list[str] | tuple[str, ...] | None = None,
-                  against: str | None = None) -> tuple[list[Choice], list[dict]]:
-    """(up to `size` distinct models, [{model, reason}] for each model no seat could take).
+                  against: str | None = None) -> tuple[list[Choice], list[dict], dict]:
+    """(up to `size` distinct models, [{model, reason}] for each model no seat could take, the active cooldowns).
 
     Seat 1 is what `resolve` answers; `family` and a local pin decide only that seat. Each further seat goes to
     the family with the fewest seats so far. Families that tie offer their first qualifying choice each, and the lower
     `tier_multiplier` wins, then the order of the role's choices."""
-    first, skipped, _ = resolve(table, role, family=family, exclude_families=exclude_families, harness=harness,
+    first, skipped, cooldowns = resolve(table, role, family=family, exclude_families=exclude_families, harness=harness,
                                 ignore_pins=ignore_pins, exclude_models=exclude_models, against=against)
     if first is None:
-        return [], skipped
+        return [], skipped, cooldowns
     seats = [first]
     order = [choice["model"] for choice in role_of(table, role)["choices"]]
     families = {info["family"] for info in table["models"].values()}
@@ -622,7 +779,7 @@ def resolve_panel(table: dict, role: str, size: int,
     pin = [entry for entry in skipped
            if entry["reason"].startswith(f"{entry['model']} (pin") and entry["model"] not in able]
     named = {*able, *(entry["model"] for entry in pin)}
-    return seats, pin + [entry for entry in ruled_out if entry["model"] not in named]
+    return seats, pin + [entry for entry in ruled_out if entry["model"] not in named], cooldowns
 
 
 T3_DRIVER = {"claude": "claudeAgent", "codex": "codex", "antigravity": "antigravity"}
@@ -748,7 +905,7 @@ def _choice_json(choice: Choice | None, harness: str = "auto") -> dict | None:
     return data
 
 
-def as_json(role: str, choice: Choice | None, skipped: list, quotas: dict | None = None,
+def as_json(role: str, choice: Choice | None, skipped: list, quotas: dict,
             harness: str = "auto", open_role: bool = False) -> dict:
     if choice:
         answer = {"open": False, **asdict(choice)}
@@ -757,11 +914,11 @@ def as_json(role: str, choice: Choice | None, skipped: list, quotas: dict | None
     else:
         answer = {"open": False, "error": "no choice qualifies"}
     extra = {"launch": launch_payload(choice, harness)} if choice and harness != "auto" else {}
-    return {"role": role, **answer, **extra, "skipped": skipped, "quotas": {}}
+    return {"role": role, **answer, **extra, "skipped": skipped, "quotas": quotas}
 
 
 def as_pair_json(role: str, primary: Choice | None, partner: Choice | None, skipped: list,
-                 quotas: dict | None = None, harness: str = "auto", open_role: bool = False) -> dict:
+                 quotas: dict, harness: str = "auto", open_role: bool = False) -> dict:
     result: dict = {
         "role": role,
         "open": bool(open_role and not (primary and partner)),
@@ -775,12 +932,12 @@ def as_pair_json(role: str, primary: Choice | None, partner: Choice | None, skip
     elif partner is None:
         result["error"] = _missing_partner_error(primary)
     result["skipped"] = skipped
-    result["quotas"] = {}
+    result["quotas"] = quotas
     return result
 
 
-def as_panel_json(role: str, seats: list[Choice], size: int, skipped: list, harness: str = "auto",
-                  open_role: bool = False) -> dict:
+def as_panel_json(role: str, seats: list[Choice], size: int, skipped: list, quotas: dict,
+                  harness: str = "auto", open_role: bool = False) -> dict:
     result: dict = {
         "role": role,
         "open": open_role and len(seats) < size,
@@ -793,4 +950,5 @@ def as_panel_json(role: str, seats: list[Choice], size: int, skipped: list, harn
     elif len(seats) < 2:
         result["error"] = _missing_partner_error(seats[0]) if seats else "no choice qualifies"
     result["skipped"] = skipped
+    result["quotas"] = quotas
     return result

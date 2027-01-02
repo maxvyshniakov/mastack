@@ -10,8 +10,8 @@ description (`[role: <role>]`, `role: <role>`, `[<role>]`, or a leading `<role>`
 defined in `models.toml` and has a Claude choice, any missing `model` or `effort` in `tool_input` is filled in
 via `updatedInput`. Explicit `model` and `effort` values already passed on the launch are kept; a launch without
 a known role passes through unchanged, and so does one for an open role (empty `choices`, no local Claude pin),
-whose model the caller picks. The choice is `model_roles.resolve`'s, as for `bin/role`: pins and provider cooldowns
-count, and when every Claude choice is cooling down the launch stays as it was.
+whose model the caller picks. The choice is `model_roles.resolve`'s, as for `bin/role`: pins and cooldowns, those T3
+Code's store shows included, count, and when every Claude choice is cooling down the launch stays as it was.
 
 Fails open on malformed input or an unreadable table.
 """
@@ -96,6 +96,7 @@ def check(data: dict) -> hook_io.Answer | None:
     role = extract_role(tool_input, known_roles)
     if not role:
         return None
+    model_roles.sync_t3_health(table)
     picked = claude_choice(table, role)
     if not picked:
         return None
