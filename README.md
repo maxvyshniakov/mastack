@@ -340,7 +340,8 @@ no local publish tokens) rather than shell parsing.
   option as `bin/role <role>` would (an explicit model with its option stays),
   and denies an implementer that would edit a main checkout: no
   `isolation: "worktree"`, no worktree path in the task, and a session that is
-  not in a worktree itself.
+  not in a worktree itself. It also denies a fifth implement lane while four
+  work on the machine, counted in T3 Code's own store.
 - **Lifecycle hooks**: commands that other tools want to run when a subagent
   or session stops, or before a Bash call that names them, go under `lifecycle`
   in the machine settings, by Claude Code event (`SubagentStart`,

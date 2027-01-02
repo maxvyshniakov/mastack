@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Tests for hooks/delegate_brief.py: the header, the model and the main-checkout rule of a delegate_task call, as
-Claude Code and Antigravity each send and take it."""
+"""Tests for hooks/delegate_brief.py: the header, the model, the main-checkout rule and the lane cap of a delegate_task
+call, as Claude Code and Antigravity each send and take it."""
 from __future__ import annotations
 
 import io
 import json
 import os
 import pathlib
+import sqlite3
 import sys
 import unittest
 from unittest import mock
@@ -67,7 +68,9 @@ def shapes(args: dict, cwd: str) -> dict:
     }
 
 
-class DelegateBriefTests(HookCase):
+class DelegateBriefCase(HookCase):
+    """A delegate_task call in every harness's shape, and the hook's answers to it."""
+
     def setUp(self):
         super().setUp()
         table = self.tmp / "models.toml"
@@ -123,6 +126,17 @@ class DelegateBriefTests(HookCase):
         self.assertEqual({"claude": None, "claude-router": None, "antigravity": {}, "antigravity-router": {},
                           "antigravity-lazy": {}, "antigravity-lazy-router": {}}, self.answers(args, cwd))
 
+    def assertDeniedEverywhere(self, args: dict, *words: str):
+        answers = self.answers(args)
+        reason = self.denied(answers["claude"])
+        for word in words:
+            self.assertIn(word, reason)
+        self.assertEqual(reason, self.denied(answers["claude-router"]))
+        for harness in ("antigravity", "antigravity-router", "antigravity-lazy", "antigravity-lazy-router"):
+            self.assertEqual({"decision": "deny", "reason": reason}, answers[harness])
+
+
+class DelegateBriefTests(DelegateBriefCase):
     def test_a_brief_missing_its_header_or_model_is_completed_once(self):
         for case in fixture("delegate-brief.json")["rewrite"]:
             with self.subTest(case["name"]):
@@ -166,7 +180,7 @@ class DelegateBriefTests(HookCase):
     def test_a_pin_and_a_cooldown_pick_the_model_as_bin_role_does(self):
         want = {"model": "claude-test-1", "options": {"effort": "medium"}, "driverKind": "claudeAgent"}
         self.assertEqual(want, self.rewritten({**COMPLETE, "target": None})["target"])
-        (self.tmp / "state").mkdir()
+        (self.tmp / "state").mkdir(exist_ok=True)  # guard.log may be there: the scratch home has no T3 store
         (self.tmp / "state" / "provider-health.json").write_text(json.dumps({"cooldowns": {"anthropic": 9e12}}))
         cooled = {"model": "gemini-test-1", "options": {"thought_level": "low"}, "driverKind": "antigravity"}
         self.assertEqual(cooled, self.rewritten({key: value for key, value in COMPLETE.items() if key != "target"})["target"])
@@ -199,15 +213,6 @@ class DelegateBriefTests(HookCase):
         path.parent.mkdir(parents=True)
         path.write_text("---\nname: x\n---\n")
         return str(path)
-
-    def assertDeniedEverywhere(self, args: dict, *words: str):
-        answers = self.answers(args)
-        reason = self.denied(answers["claude"])
-        for word in words:
-            self.assertIn(word, reason)
-        self.assertEqual(reason, self.denied(answers["claude-router"]))
-        for harness in ("antigravity", "antigravity-router", "antigravity-lazy", "antigravity-lazy-router"):
-            self.assertEqual({"decision": "deny", "reason": reason}, answers[harness])
 
     def test_named_skills_become_absolute_read_lines_for_every_role_and_only_once(self):
         debug, benchmark = (ROOT / "skills" / name / "SKILL.md" for name in ("debug", "benchmark"))
@@ -392,6 +397,120 @@ class DelegateBriefTests(HookCase):
             with self.subTest(doc=name):
                 self.assertIn(delegate_brief.CLAUDE_MATCHER, text, f"{name} missing CLAUDE_MATCHER")
                 self.assertIn(delegate_brief.ANTIGRAVITY_MATCHER, text, f"{name} missing ANTIGRAVITY_MATCHER")
+
+
+STORE = """\
+CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, title TEXT NOT NULL);
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
+  title TEXT NOT NULL, archived_at TEXT, deleted_at TEXT, payload_json TEXT NOT NULL);
+CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL,
+  ordinal INTEGER NOT NULL, status TEXT NOT NULL, payload_json TEXT NOT NULL);
+CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL);
+INSERT INTO projection_projects VALUES ('p1', 'shop'), ('p2', 'site');
+"""
+
+
+class LaneCapTests(DelegateBriefCase):
+    """The fifth implement lane on the machine, against a store with the tables and columns T3 Code keeps."""
+
+    def setUp(self):
+        super().setUp()
+        self.userdata = self.home / ".t3" / "userdata"
+        self.userdata.mkdir(parents=True)
+        (self.userdata / "environment-id").write_text("here\n")
+        self.store = sqlite3.connect(self.userdata / "statev2.sqlite")
+        self.addCleanup(self.store.close)
+        self.store.executescript(STORE)
+
+    def lane(self, title: str, *runs: str, project: str = "p1", task: str = "Role: implement\nSECRET-BRIEF",
+             settled: str | None = None, archived: str | None = None, deleted: str | None = None):
+        """A thread launched with `task`, with a run per status in `runs`; each later run was started by a message."""
+        with self.store:
+            self.store.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, ?, ?, ?)",
+                               (title, project, title, archived, deleted, json.dumps({"settledAt": settled})))
+            for ordinal, status in enumerate(runs, 1):
+                key = f"{title}-{ordinal}"
+                self.store.execute("INSERT INTO orchestration_v2_projection_messages VALUES (?, ?)",
+                                   (key, json.dumps({"text": task if ordinal == 1 else "Fix the findings."})))
+                self.store.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?, ?, ?)",
+                                   (key, title, ordinal, status, json.dumps({"userMessageId": key})))
+
+    def three_lanes(self):
+        for number in range(3):
+            self.lane(f"lane {number}", "running")
+
+    def test_a_fifth_lane_is_denied_and_names_the_four_of_every_coordinator(self):
+        self.lane("first", "running")
+        self.lane("second", "starting")
+        self.lane("third", "completed", "preparing", project="p2")  # a fix round
+        self.assertPasses(COMPLETE)
+        self.lane("fourth\nlane", "running", project="p2",
+                  task="Act as the implementation sub-agent for this task.\n\nSECRET-BRIEF")
+        self.assertDeniedEverywhere(COMPLETE, "[lane-cap]", "first (shop)", "second (shop)", "third (site)",
+                                    "fourth lane (site)", "Finish one")
+        reason = self.denied(self.answers(COMPLETE)["claude"])
+        self.assertNotIn("SECRET-BRIEF", reason)
+        self.assertNotIn("LANE_CAP_OK", reason, "the override is the owner's")
+        self.assertDeniedEverywhere({**COMPLETE, "role": "general"}, "[lane-cap]")
+        self.assertPasses({**COMPLETE, "role": "review", "task": "Role: review\nreviewer-brief.md"})
+
+    def test_a_lane_that_is_not_working_does_not_count(self):
+        self.three_lanes()
+        for status in ("completed", "failed", "cancelled", "interrupted", "rolled_back", "queued", "waiting"):
+            self.lane(status, "completed", status)
+        self.lane("settled", "running", settled="2027-01-01")
+        self.lane("archived", "running", archived="2027-01-01")
+        self.lane("deleted", "running", deleted="2027-01-01")
+        self.assertPasses(COMPLETE)
+
+    def test_only_an_implementer_counts(self):
+        self.three_lanes()
+        act = "Act as the {} sub-agent for this task.\n\n"
+        for task in ("Plan the week.", "Role: review\nx", act.format("review") + "Look.",
+                     act.format("implementation") + "Role: review-ui\nLook."):
+            self.lane(task, "running", task=task)
+        self.assertPasses(COMPLETE)
+        self.lane("late header", "running", task=act.format("general") + "a\nb\nc\nd\nRole: implement")
+        self.assertDeniedEverywhere(COMPLETE, "late header (shop)")
+
+    def test_a_lane_bound_for_another_machine_passes(self):
+        self.three_lanes()
+        self.lane("fourth", "running")
+        for environment, denied in (("vps", False), ("here", True)):
+            args = {**COMPLETE, "target": {**COMPLETE["target"], "environmentId": environment}}
+            with self.subTest(environment=environment):
+                if denied:
+                    self.assertDeniedEverywhere(args, "[lane-cap]")
+                else:
+                    self.assertPasses(args)
+
+    def test_the_owners_override_passes_one_launch_and_is_logged(self):
+        self.three_lanes()
+        self.lane("fourth", "running")
+        for line in ('LANE_CAP_OK="owner: hotfix"', "LANE_CAP_OK=owner: hotfix"):
+            with self.subTest(line=line):
+                self.assertPasses({**COMPLETE, "task": f"{line}\n{COMPLETE['task']}"})
+        self.assertIn("delegate-brief lane-cap override reason='owner: hotfix'",
+                      (self.tmp / "state" / "guard.log").read_text())
+        for task in (f'LANE_CAP_OK=""\n{COMPLETE["task"]}', COMPLETE["task"] + "\n```\nLANE_CAP_OK=why\n```"):
+            with self.subTest(task=task):
+                self.assertDeniedEverywhere({**COMPLETE, "task": task}, "[lane-cap]")
+
+    def test_an_unreadable_or_unknown_store_lets_the_launch_through_and_says_so(self):
+        store, log = self.userdata / "statev2.sqlite", self.tmp / "state" / "guard.log"
+        self.store.execute("DROP TABLE orchestration_v2_projection_runs")
+        self.store.commit()
+        self.store.close()
+        for case in ("unknown", "garbage", "missing"):
+            with self.subTest(case):
+                log.unlink(missing_ok=True)
+                if case == "garbage":
+                    store.write_bytes(b"not a database, long enough to hold a header" * 9)
+                elif case == "missing":
+                    store.unlink()
+                self.assertPasses(COMPLETE)
+                self.assertIn("lane-cap unreadable, passed", log.read_text())
+        self.assertFalse(store.exists(), "the hook never creates the store")
 
 
 if __name__ == "__main__":

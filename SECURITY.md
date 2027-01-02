@@ -36,7 +36,8 @@ Read these before installing; they are short.
   `PreToolUse[Agent]`, `hooks/delegate_brief.py` on
   `PreToolUse[mcp__t3-code__delegate_task|mcp__t3-code__tool_call]` (it
   rewrites the call's `task` and `target`, or denies it; it reads
-  `models.toml` and runs nothing), and configured `lifecycle` handlers
+  `models.toml` and, read-only, T3 Code's store under `~/.t3/userdata`, and
+  runs nothing), and configured `lifecycle` handlers
   (`hooks/lifecycle.py`),
   while cleanly removing any legacy mastack `hooks/friction_hook.py` entry from
   `PostToolUse[Bash]`. `--dry-run` shows link, shim-cleanup, and hook changes

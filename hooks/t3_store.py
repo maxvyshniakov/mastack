@@ -1,0 +1,56 @@
+"""What T3 Code's own store says is running on this machine, for hooks/delegate_brief.py.
+
+The store is `~/.t3/userdata/statev2.sqlite`, opened read-only. Its `running` runs are what T3 Code itself shows as
+working, across projects and coordinators; provider transcripts (what bin/friction reads) only say when a thread last
+wrote. A run ends when the agent's turn does, so an idle, failed, cancelled or finished thread has none, and a fix
+round sent to a lane is a new run of its thread. `queued` and `waiting` runs do no work.
+"""
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+from typing import NamedTuple
+
+BUSY_TIMEOUT = 0.5  # seconds to wait for a locked store
+WORKING = """
+SELECT thread.title, project.title, (
+    SELECT json_extract(message.payload_json, '$.text')
+    FROM orchestration_v2_projection_runs AS first
+    JOIN orchestration_v2_projection_messages AS message
+      ON message.message_id = json_extract(first.payload_json, '$.userMessageId')
+    WHERE first.thread_id = thread.thread_id ORDER BY first.ordinal LIMIT 1)
+FROM orchestration_v2_projection_threads AS thread
+LEFT JOIN projection_projects AS project ON project.project_id = thread.project_id
+WHERE thread.thread_id IN (SELECT thread_id FROM orchestration_v2_projection_runs
+                           WHERE status IN ('preparing', 'starting', 'running'))
+  AND thread.archived_at IS NULL AND thread.deleted_at IS NULL
+  AND json_extract(thread.payload_json, '$.settledAt') IS NULL
+ORDER BY thread.title
+"""
+
+
+class Thread(NamedTuple):
+    title: str
+    project: str
+    launch: str  # the message that started it
+
+
+def userdata() -> Path:
+    return Path.home() / ".t3" / "userdata"
+
+
+def working_threads() -> list[Thread]:
+    """The threads with a run in progress. Raises sqlite3.Error when the store is missing or not as expected."""
+    store = sqlite3.connect(f"{(userdata() / 'statev2.sqlite').as_uri()}?mode=ro", uri=True, timeout=BUSY_TIMEOUT)
+    try:
+        return [Thread(title, project or "no project", launch or "") for title, project, launch in store.execute(WORKING)]
+    finally:
+        store.close()
+
+
+def environment_id() -> str | None:
+    """The id T3 Code gives this machine; None when it has none."""
+    try:
+        return (userdata() / "environment-id").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
