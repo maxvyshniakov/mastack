@@ -61,8 +61,8 @@ class ResolveTests(RoleCase):
         expected = [
             ("implement", [], ("opus", "anthropic", "medium", "effort")),
             ("implement", ["--exclude-family", "anthropic"], ("neon", "google", "medium", "thought_level")),
-            ("review", [], ("opus", "anthropic", "high", "effort")),
-            ("review", ["--exclude-family", "anthropic"], ("neon", "google", "high", "thought_level")),
+            ("review", [], ("fable", "anthropic", "high", "effort")),
+            ("review", ["--exclude-family", "anthropic"], ("carbon", "google", "medium", "thought_level")),
             ("ui-review", [], ("opus", "anthropic", "high", "effort")),
             ("specify", [], ("fable", "anthropic", "high", "effort")),
             ("specify", ["--exclude-family", "anthropic"], ("carbon", "google", "medium", "thought_level")),
@@ -87,19 +87,19 @@ class ResolveTests(RoleCase):
         ans_default = self.answer("review")
         self.assertEqual((ans_default["model"], ans_default["id"], ans_default["family"], ans_default["effort"],
                           ans_default["note"]),
-                         ("opus", model_id("opus"), "anthropic", "high", None))
+                         ("fable", model_id("fable"), "anthropic", "high", None))
         self.assertEqual(ans_default["argv"]["review"],
-                         ["claude", "-p", "--model", model_id("opus"), "--effort", "high"])
+                         ["claude", "-p", "--model", model_id("fable"), "--effort", "high"])
 
         ans_google = self.answer("review", "--exclude-family", "anthropic")
         self.assertEqual((ans_google["model"], ans_google["id"], ans_google["family"], ans_google["effort"],
                           ans_google["note"]),
-                         ("neon", model_id("neon"), "google", "high", None))
+                         ("carbon", model_id("carbon"), "google", "medium", None))
         self.assertIn("family anthropic excluded", ans_google["skipped"][0]["reason"])
 
         proc = self.role("review", "--exclude-family", "anthropic")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn(f'delegate_task: target.model="{model_id("neon")}", target.options.thought_level="high"',
+        self.assertIn(f'delegate_task: target.model="{model_id("carbon")}", target.options.thought_level="medium"',
                       proc.stdout)
 
     def test_pair_resolves_two_distinct_models_and_exits_1_when_only_one_remains(self):
@@ -155,21 +155,22 @@ class ResolveTests(RoleCase):
         self.assertIn("no second model qualifies", proc_missing_text.stdout)
 
         rev_pair = self.answer("review", "--pair")
-        self.assertEqual((rev_pair["primary"]["model"], rev_pair["primary"]["family"]), ("opus", "anthropic"))
-        self.assertEqual((rev_pair["partner"]["model"], rev_pair["partner"]["family"]), ("neon", "google"))
+        self.assertEqual((rev_pair["primary"]["model"], rev_pair["primary"]["family"]), ("fable", "anthropic"))
+        self.assertEqual((rev_pair["partner"]["model"], rev_pair["partner"]["family"]), ("carbon", "google"))
 
     def test_against_and_exclude_model_exclude_named_models_only(self):
-        # Single-pass blind review against opus excludes opus only and picks next table choice fable (short name or id).
+        # Single-pass blind review against opus excludes opus only and keeps the first choice fable (short name or id).
         for ref in ("opus", model_id("opus")):
             with self.subTest(against=ref):
                 ans = self.answer("review", "--against", ref)
                 self.assertEqual((ans["model"], ans["family"], ans["effort"]), ("fable", "anthropic", "high"))
 
-        # Against neon, fable, or sonnet picks first qualifying table choice opus.
-        for ref in ("neon", "fable", "sonnet"):
+        # Against fable picks the next table choice carbon; against any other model fable stays.
+        for ref, want in (("fable", ("carbon", "google", "medium")), ("neon", ("fable", "anthropic", "high")),
+                          ("sonnet", ("fable", "anthropic", "high"))):
             with self.subTest(against=ref):
                 ans = self.answer("review", "--against", ref)
-                self.assertEqual((ans["model"], ans["family"], ans["effort"]), ("opus", "anthropic", "high"))
+                self.assertEqual((ans["model"], ans["family"], ans["effort"]), want)
 
         # Against opus when google is excluded still picks fable.
         vs_opus_no_google = self.answer("review", "--against", "opus", "--exclude-family", "google")
@@ -179,10 +180,10 @@ class ResolveTests(RoleCase):
         ui_vs_opus = self.answer("ui-review", "--against", "opus")
         self.assertEqual((ui_vs_opus["model"], ui_vs_opus["family"]), ("fable", "anthropic"))
 
-        # Two-model review against opus excludes opus (primary fable) and pairs cross-family (partner neon).
+        # Two-model review against opus excludes opus (primary fable) and pairs cross-family (partner carbon).
         pair_vs_opus = self.answer("review", "--against", "opus", "--pair")
         self.assertEqual((pair_vs_opus["primary"]["model"], pair_vs_opus["primary"]["family"]), ("fable", "anthropic"))
-        self.assertEqual((pair_vs_opus["partner"]["model"], pair_vs_opus["partner"]["family"]), ("neon", "google"))
+        self.assertEqual((pair_vs_opus["partner"]["model"], pair_vs_opus["partner"]["family"]), ("carbon", "google"))
 
         # When --family and --against eliminate all choices, exit 1.
         no_impl = self.role("implement", "--family", "anthropic", "--against", "opus")
@@ -197,10 +198,10 @@ class ResolveTests(RoleCase):
         self.assertEqual((pin_pair_vs_opus["primary"]["model"], pin_pair_vs_opus["primary"]["source"]),
                          ("fable", "pin"))
         self.assertEqual((pin_pair_vs_opus["partner"]["model"], pin_pair_vs_opus["partner"]["family"]),
-                         ("neon", "google"))
+                         ("carbon", "google"))
 
         pin_vs_self = self.answer("review", "--against", "fable")
-        self.assertEqual((pin_vs_self["model"], pin_vs_self["source"]), ("opus", "table"))
+        self.assertEqual((pin_vs_self["model"], pin_vs_self["source"]), ("carbon", "table"))
         self.assertTrue(any("fable (pin" in s["reason"] and "model fable excluded" in s["reason"]
                             for s in pin_vs_self["skipped"]))
 
@@ -213,7 +214,7 @@ class ResolveTests(RoleCase):
         excl = self.answer("review", "--exclude-model", "opus")
         self.assertEqual(excl["model"], "fable")
         excl_both = self.answer("review", "--exclude-model", "opus", "--exclude-model", "fable")
-        self.assertEqual(excl_both["model"], "neon")
+        self.assertEqual(excl_both["model"], "carbon")
 
         self.assertEqual(self.answer("review", "--exclude-model", model_id("opus"))["model"], "fable")
 
@@ -432,8 +433,8 @@ class ResolveTests(RoleCase):
         self.assertTrue(any("requires delegate_task" in s["reason"] for s in claude_scout["skipped"]))
 
         claude_rev = self.answer("review", "--harness", "claude")
-        self.assertEqual(claude_rev["model"], "opus")
-        self.assertEqual(claude_rev["launch"]["model"], "opus")
+        self.assertEqual(claude_rev["model"], "fable")
+        self.assertEqual(claude_rev["launch"]["model"], "fable")
 
         bad = self.role("--cooldown", "openai", "2h")
         self.assertEqual(bad.returncode, 2)
@@ -455,7 +456,7 @@ class ResolveTests(RoleCase):
     def test_antigravity_models_resolve_with_thought_level_and_delegate_task(self):
         for role, expected_model, expected_effort in (
             ("implement", "neon", "medium"),
-            ("review", "neon", "high"),
+            ("review", "carbon", "medium"),
             ("specify", "carbon", "medium"),
         ):
             with self.subTest(role=role):
@@ -619,7 +620,7 @@ class RolePinTests(RoleCase):
         # --pair uses pinned primary and pairs with a second distinct model cleanly.
         pair = self.answer("review", "--pair")
         self.assertEqual((pair["primary"]["model"], pair["primary"]["source"]), ("carbon", "pin"))
-        self.assertEqual((pair["partner"]["model"], pair["partner"]["family"]), ("opus", "anthropic"))
+        self.assertEqual((pair["partner"]["model"], pair["partner"]["family"]), ("fable", "anthropic"))
 
         # Cooldown on pinned family gracefully falls back to table choice with skip reason.
         self.assertEqual(self.role("--cooldown", "anthropic", "2h").returncode, 0)

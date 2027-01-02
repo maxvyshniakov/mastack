@@ -102,8 +102,9 @@ choices = [
 [roles.review]
 purpose = "independent blind review of finished work"
 choices = [
-  { model = "opus", effort = "high" },
   { model = "fable", effort = "high" },
+  { model = "carbon", effort = "medium" },
+  { model = "opus", effort = "high" },
   { model = "neon", effort = "high" },
 ]
 
