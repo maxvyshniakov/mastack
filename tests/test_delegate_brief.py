@@ -15,7 +15,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from hook_test_support import HOOKS, ROOT, HookCase, fixture, hook_io_reset  # noqa: E402
+from hook_test_support import HOOKS, ROOT, T3_SCHEMA, HookCase, T3Store, fixture, hook_io_reset  # noqa: E402
 
 TABLE = """\
 schema = 1
@@ -401,16 +401,70 @@ class DelegateBriefTests(DelegateBriefCase):
                 self.assertIn(delegate_brief.ANTIGRAVITY_MATCHER, text, f"{name} missing ANTIGRAVITY_MATCHER")
 
 
-STORE = """\
-CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, title TEXT NOT NULL);
-CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
-  title TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
-CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL,
-  ordinal INTEGER NOT NULL, status TEXT NOT NULL, payload_json TEXT NOT NULL);
-CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL);
-INSERT INTO projection_projects VALUES ('p1', 'shop'), ('p2', 'site');
-"""
+class CooldownDenyTests(DelegateBriefCase):
+    """A launch that names a model in cooldown, which T3 Code would park without an error."""
+
+    def cool(self, **health):
+        (self.tmp / "state").mkdir(exist_ok=True)
+        (self.tmp / "state" / "provider-health.json").write_text(json.dumps({"v": 2, **health}))
+
+    def entry(self, source: str = "manual") -> dict:
+        return {"until": time.mktime((2100, 1, 2, 3, 4, 0, 0, 0, -1)), "source": source, "reason": "because"}
+
+    def test_a_model_or_family_in_cooldown_is_denied_with_the_next_choice(self):
+        review = {"role": "review", "task": "Role: review\nRead reviewer-brief.md, then: look."}
+        neon = {"model": "gemini-test-1", "options": {"thought_level": "high"}}
+        opus = {"model": "claude-test-1", "options": {"effort": "high"}}
+        self.cool(models={"neon": self.entry("t3:usage_limit")})
+        self.assertDeniedEverywhere({**review, "target": neon}, "[cooldown]", "model neon", "2100-01-02 03:04",
+                                    "t3:usage_limit", "bin/role review", "claude-test-1", "--against <author model>")
+        self.assertDeniedEverywhere({**review, "target": {"model": "neon"}}, "[cooldown]")
+        self.assertDeniedEverywhere({"task": "Look around.", "target": neon}, "[cooldown]", "model neon")
+        self.assertPasses({**review, "target": opus})
+        self.assertPasses({**review, "target": {**neon, "model": "gemini-unknown"}})
+        self.cool(families={"anthropic": self.entry()})
+        self.assertDeniedEverywhere(COMPLETE, "[cooldown]", "family anthropic", "manual", "bin/role implement", "gemini-test-1")
+        self.assertNotIn("--against", self.denied(self.answers(COMPLETE)["claude"]))
+        self.assertPasses({**COMPLETE, "target": {**COMPLETE["target"], "driverKind": "antigravity"}})
+        self.assertPasses({**COMPLETE, "target": {**COMPLETE["target"], "environmentId": "elsewhere"}})
+        self.assertDeniedEverywhere({"role": "design", "task": "Role: architect\nThink.", "target": opus},
+                                    "[cooldown]", "no other model")
+        self.cool(models={"neon": {**self.entry(), "until": time.time() - 1}})
+        self.assertPasses({**review, "target": neon})
+
+    def test_only_the_owners_reason_in_whole_quotes_passes_and_is_logged(self):
+        self.cool(models={"opus": self.entry()})
+        log = self.tmp / "state" / "guard.log"
+        self.assertNotIn("COOLDOWN_OK", self.denied(self.answers(COMPLETE)["claude"]), "the override is the owner's")
+        for line in ("COOLDOWN_OK=", 'COOLDOWN_OK=""', 'COOLDOWN_OK="why', "COOLDOWN_OK='\"why\"'", 'LANE_CAP_OK="why"',
+                     'COOLDOWN_OK="why" and more'):
+            with self.subTest(line=line):
+                self.assertDeniedEverywhere({**COMPLETE, "task": f"{line}\n{COMPLETE['task']}"}, "[cooldown]")
+        self.assertDeniedEverywhere({**COMPLETE, "task": COMPLETE["task"] + '\n```\nCOOLDOWN_OK="why"\n```'}, "[cooldown]")
+        self.assertPasses({**COMPLETE, "task": f'COOLDOWN_OK="quota was raised"\n{COMPLETE["task"]}'})
+        self.assertIn("delegate-brief cooldown override model=opus reason='quota was raised'\n", log.read_text())
+
+    def test_t3s_own_store_cools_a_model_and_names_the_parked_child_threads(self):
+        userdata = self.home / ".t3" / "userdata"
+        userdata.mkdir(parents=True)
+        (userdata / "environment-id").write_text("here\n")
+        store = T3Store(userdata)
+        self.addCleanup(store.db.close)
+        self.env["MASTACK_T3_STORE"] = str(store.path)
+        now = time.time()
+        child = store.run("claude-test-1", "starting", requested=now - 300)
+        own = store.run("claude-test-1", "starting", requested=now - 300, child=False)
+        elsewhere = {**COMPLETE, "target": {**COMPLETE["target"], "environmentId": "elsewhere"}}
+        self.assertPasses(elsewhere)
+        self.assertFalse((self.tmp / "state" / "provider-health.json").exists(), "another machine's launch reads nothing here")
+        self.assertDeniedEverywhere(COMPLETE, "[cooldown]", "t3:stalled_launch", "task_cancel", child)
+        self.assertNotIn(own, self.denied(self.answers(COMPLETE)["claude"]))
+        self.assertEqual("gemini-test-1", self.rewritten(BARE)["target"]["model"], "a launch without a model avoids it")
+
+    def test_a_denied_launch_takes_no_lane(self):
+        self.cool(models={"opus": self.entry()})
+        self.denied(self.answers(COMPLETE)["claude"])
+        self.assertFalse((self.tmp / "state" / "lane-reservations.json").exists())
 
 
 class LaneCapTests(DelegateBriefCase):
@@ -423,7 +477,7 @@ class LaneCapTests(DelegateBriefCase):
         (self.userdata / "environment-id").write_text("here\n")
         self.store = sqlite3.connect(self.userdata / "statev2.sqlite")
         self.addCleanup(self.store.close)
-        self.store.executescript(STORE)
+        self.store.executescript(T3_SCHEMA)
 
     def lane(self, title: str, *runs: str, project: str = "p1", task="Role: implement\nSECRET-BRIEF",
              settled: str | None = None, archived: str | None = None, deleted: str | None = None):
@@ -437,7 +491,8 @@ class LaneCapTests(DelegateBriefCase):
                 key = f"{title}-{ordinal}"
                 self.store.execute("INSERT INTO orchestration_v2_projection_messages VALUES (?, ?)",
                                    (key, json.dumps({"text": task if ordinal == 1 else "Fix the findings."})))
-                self.store.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?, ?, ?)",
+                self.store.execute("INSERT INTO orchestration_v2_projection_runs "
+                                   "(run_id, thread_id, ordinal, status, payload_json) VALUES (?, ?, ?, ?, ?)",
                                    (key, title, ordinal, status, json.dumps({"userMessageId": key})))
 
     def assertCompleted(self, after: dict):

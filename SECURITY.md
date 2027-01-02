@@ -37,7 +37,10 @@ Read these before installing; they are short.
   `PreToolUse[mcp__t3-code__delegate_task|mcp__t3-code__tool_call]` (it
   rewrites the call's `task` and `target`, or denies it; it reads
   `models.toml` and, read-only, T3 Code's store under `~/.t3/userdata`, and
-  runs nothing), and configured `lifecycle` handlers
+  runs nothing; in the hooks' state directory it writes `guard.log`,
+  `lane-reservations.json` (a digest of each recent implementer brief, the time
+  and the name of the directory it came from) and `provider-health.json` (see
+  `bin/role` below)), and configured `lifecycle` handlers
   (`hooks/lifecycle.py`),
   while cleanly removing any legacy mastack `hooks/friction_hook.py` entry from
   `PostToolUse[Bash]`. `--dry-run` shows link, shim-cleanup, and hook changes
@@ -53,6 +56,14 @@ Read these before installing; they are short.
   protection belongs in infrastructure (GitHub Branch Protection, npm Trusted
   Publishing / OIDC with GitHub Environment approval, and no local publish
   tokens in the agent shell) rather than shell-string parsing.
+- **`bin/role`, `hooks/agent_role.py` and `hooks/delegate_brief.py`** keep
+  `provider-health.json` in the same state directory: which model or family is
+  in cooldown, until when and why, when a cooldown was cleared, the ids of
+  delegated T3 Code threads parked on a model, and the time and size of the
+  store's write-ahead log. They read usage-limit errors and the times and models
+  of runs from T3 Code's store, opened read-only, and no message text for it.
+  `MASTACK_T3_STORE=""` turns the reading off. An unreadable store changes
+  nothing and is logged to `guard.log`.
 - **Harness scope boundary:** Claude Code hooks (`PreToolUse` and `lifecycle`)
   run in **Claude-backed sessions** (standalone Claude Code and Claude-backed T3
   Code threads). Non-Claude harnesses (Antigravity `agy` and Antigravity-backed

@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import unittest
 
@@ -23,6 +24,9 @@ sys.path.insert(0, str(HOOKS))
 
 import agent_role  # noqa: E402
 import register  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "tests"))
+from hook_test_support import T3Store  # noqa: E402
 
 
 def model_id(name: str) -> str:
@@ -227,6 +231,13 @@ class AgentRoleTests(unittest.TestCase):
         self.assertEqual(picked(), ("claude-second", "low"), "a pin does not override a cooldown")
         cooldown("bedrock")
         self.assertIsNone(picked(), "no model qualifies: the launch stays as it was")
+
+    def test_a_usage_limit_in_t3s_store_is_read_before_the_model_is_filled(self):
+        store = T3Store(self.tmp)
+        self.addCleanup(store.db.close)
+        store.limit(model_id("fable"), failed=time.time() - 60, reset=time.time() + 9000)
+        out = self.launch({"description": "x", "prompt": "Role: review"}, MASTACK_T3_STORE=str(store.path))
+        self.assertEqual(out["hookSpecificOutput"]["updatedInput"]["model"], model_id("opus"))
 
     def test_register_adds_updates_and_uninstalls_agent_hook_idempotently(self):
         ours = {register.command(), register.agent_role_command(), register.delegate_brief_command()}

@@ -4,6 +4,7 @@
     bin/role <role> [--family F] [--exclude-family F] [--exclude-model M] [--against M] [--pair | --panel [N]]
                     [--no-pins] [--json]
     bin/role --pin <role> <model> [effort] [--force]
+    bin/role --cooldown <family|model> <duration>
     bin/role --unpin <role> | --unpin-all | --pins [--json]
 
 Takes a machine-local role pin (from ~/.config/mastack/role-pins.json, preserved across mastack updates) when
@@ -17,6 +18,10 @@ to table order; with fewer than N but at least two it answers with those, marked
 `--against M` excludes model M (short name or id) for independent blind review. `--family` restricts selection to one provider family
 (e.g. `google`, `anthropic`); `--exclude-family` and `--exclude-model` (repeatable) skip unavailable choices. With
 `--pair` or `--panel`, `--family` applies to the first model only.
+
+`--cooldown` skips a family, or one model by short name or id, for a while (`2h`, `30m`; `0` ends it), in choices,
+pins, pairs and panels. Usage limits and parked launches in T3 Code's store (read-only; MASTACK_T3_STORE names another,
+empty turns it off) cool models down too. JSON answers list what is cooling down under `quotas`.
 
 MASTACK_MODELS names another table; MASTACK_ROLE_PINS names another local pins file.
 
@@ -50,8 +55,8 @@ def main() -> int:
                         help="exclude author model M (short name or id)")
     parser.add_argument("--harness", choices=("auto", "claude", "codex", "t3"), default="auto",
                         help="target harness for launch output (filters incompatible choices)")
-    parser.add_argument("--cooldown", nargs=2, metavar=("FAMILY", "DURATION"),
-                        help="mark FAMILY unavailable for DURATION (e.g. 2h, 30m, 0 to clear)")
+    parser.add_argument("--cooldown", nargs=2, metavar=("FAMILY_OR_MODEL", "DURATION"),
+                        help="skip a family, or one model by short name or id, for DURATION (e.g. 2h, 30m, 0 to clear)")
     parser.add_argument("--pin", nargs="+", action="append", metavar="ARG",
                         help="persist a local role pin: --pin ROLE MODEL [EFFORT] (repeatable)")
     parser.add_argument("--force", action="store_true",
@@ -77,17 +82,17 @@ def main() -> int:
         parser.error("--panel takes 2 seats or more")
     mutated = False
     if args.cooldown:
-        fam, dur = args.cooldown
+        ref, dur = args.cooldown
         try:
             table = model_roles.load()
-            until = model_roles.set_cooldown(fam, dur, table=table)
+            until = model_roles.set_cooldown(ref, dur, table=table)
         except (ValueError, model_roles.TableError) as error:
             print(f"role: {error}", file=sys.stderr)
             return 2
         if until is None:
-            print(f"cooldown cleared: {fam}")
+            print(f"cooldown cleared: {ref}")
         else:
-            print(f"cooldown set: {fam} until {int(until)}")
+            print(f"cooldown set: {ref} until {int(until)}")
         mutated = True
     if args.unpin_all:
         removed = model_roles.clear_pin(None)
@@ -137,9 +142,10 @@ def main() -> int:
         parser.error("the following arguments are required: role")
     try:
         table = model_roles.load()
+        model_roles.sync_t3_health(table)
         open_role = model_roles.is_open(table, args.role)
         if args.panel:
-            seats, skipped = model_roles.resolve_panel(
+            seats, skipped, quotas = model_roles.resolve_panel(
                 table, args.role, args.panel,
                 family=args.family, exclude_families=args.exclude_family,
                 harness=args.harness, ignore_pins=args.no_pins,
@@ -164,7 +170,7 @@ def main() -> int:
         return 2
     if args.panel:
         if args.json:
-            print(json.dumps(model_roles.as_panel_json(args.role, seats, args.panel, skipped,
+            print(json.dumps(model_roles.as_panel_json(args.role, seats, args.panel, skipped, quotas,
                                                        harness=args.harness, open_role=open_role), indent=2))
         else:
             print(model_roles.describe_panel(args.role, seats, args.panel, skipped,

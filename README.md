@@ -291,7 +291,8 @@ guards; the current order is in that file. `research` is for analytical
 primary-source and code investigations, `scout` for mechanical pointer-only
 search.
 `bin/role <role>` evaluates local role pins, `active_families`, and temporary
-cooldowns (`--cooldown`) and prints the model, effort,
+cooldowns of a model or a family (`--cooldown`, and usage limits read from T3
+Code's store) and prints the model, effort,
 and headless command (from `[cli.*]` or T3 Code `delegate_task`); skills that
 start another model run it via their own `scripts/role` symlink. [models.md](models.md) explains the rationale. The model IDs
 are the author's; edit the table, not the skills, to use yours.
@@ -344,7 +345,10 @@ no local publish tokens) rather than shell parsing.
   work on the machine, counted in T3 Code's own store; a launch that is not in
   the store yet holds a place for up to a minute. To launch one more anyway,
   the owner puts `LANE_CAP_OK="<reason>"` in the first lines of the task; the
-  reason goes to `guard.log`.
+  reason goes to `guard.log`. And it denies a launch whose explicit model is in
+  cooldown, which T3 Code would park without an error, naming the end of the
+  cooldown, the child threads already parked and what `bin/role` gives instead;
+  the owner passes it with `COOLDOWN_OK="<reason>"`, logged the same way.
 - **Lifecycle hooks**: commands that other tools want to run when a subagent
   or session stops, or before a Bash call that names them, go under `lifecycle`
   in the machine settings, by Claude Code event (`SubagentStart`,
@@ -376,7 +380,7 @@ no local publish tokens) rather than shell parsing.
   moves the directory), outside the repository: `checkouts` (configured primary
   checkouts protected for the owner while agents work in their own worktrees,
   where `push-by-name` and `shared-checkout` apply), `state_dir` (for
-  `guard.log`, `owner-turns.jsonl` and `evals.jsonl`), `lane_records` (the lane tool's records, for `lease_guard`),
+  `guard.log`, `owner-turns.jsonl`, `evals.jsonl`, `lane-reservations.json` and `provider-health.json`), `lane_records` (the lane tool's records, for `lease_guard`),
   and `slotfather` (its path when not on `PATH`). Start from
   `hooks/hooks.example.json`; `bin/install` refuses to register the hook while
   the file is missing. `{}` is a valid start: `push-by-name` and
@@ -405,9 +409,10 @@ no local publish tokens) rather than shell parsing.
   `lease_guard` (only on commands with `kill`) runs `slotfather status`, `ps`,
   and the read-only producer the command names (`pgrep`, `lsof -t`, or reading
   the pid file of `cat FILE`). Every check makes no network requests and fails
-  open; a command the parser cannot read passes and is logged. Only `guard.log`
-  is written in the state directory (default
-  `$XDG_STATE_HOME/mastack`). Hooks catch agent mistakes; they are not a
+  open; a command the parser cannot read passes and is logged. The Bash
+  checks write only `guard.log` in the state directory (default
+  `$XDG_STATE_HOME/mastack`); the delegate and Agent hooks also keep
+  `provider-health.json` there, and the delegate hook `lane-reservations.json`. Hooks catch agent mistakes; they are not a
   sandbox, and a script file can bypass them.
 - **Harness scope boundary.** Claude Code hooks (`PreToolUse` and `lifecycle`)
   run in **Claude-backed sessions** (standalone Claude Code and
@@ -487,8 +492,14 @@ another language. See [evals/README.md](evals/README.md).
 - `bin/role <role> --panel [N]` seats N models across families (default 3; two
   are enough, marked degraded), `--pair` two; an unknown family or model exits 2.
 - `bin/role <role> --harness <auto|claude|codex|t3>` prints ready-to-use launch
-  targets; `bin/role --cooldown <family> <duration>` temporarily skips an
-  exhausted family via `provider-health.json`.
+  targets; `bin/role --cooldown <family|model> <duration>` temporarily skips an
+  exhausted family, or one model by short name or id, via
+  `provider-health.json`; `0` ends it. Cooldowns are also found in T3 Code's
+  store (read-only, and only after it changed): a usage limit cools its model
+  until the reset, or the family when two of its models share a reset, and a
+  launch the provider has not taken for 2 minutes cools its model for 30. A
+  later run on the model ends them. JSON answers list them under `quotas`.
+  `MASTACK_T3_STORE` names another store; empty, it turns this off.
 - `bin/quiet-cap -- <cmd>` caps >8K command output to a temp log file.
 - `bin/ci <repo> <sha>` prints the CI runs of a commit after making a short
   SHA full, and exits 0 only when runs exist, are completed and none failed
