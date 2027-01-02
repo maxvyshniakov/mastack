@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A fifth implement lane on the machine is denied.** `hooks/delegate_brief.py`
+  counts the implementers T3 Code is running right now, across projects and
+  coordinators, and names them; `orchestrate` said "at most 4" and up to 10 ran.
 - **Reviewed lanes no longer wait for a batch.** When no gate of the repository
   runs or queues, `orchestrate` promotes whatever is ready, be it one lane,
   instead of collecting 3–5 tickets. Lanes run focused checks only, never

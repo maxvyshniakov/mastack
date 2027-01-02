@@ -31,6 +31,12 @@ hooks/agent_role.py. Further down, or inside a sentence, the same words are what
                  where bin/install links skills (~/.claude/skills, ~/.agents/skills, ~/.gemini/config/skills). A name
                  found nowhere denies the call. Without the line no skill is added: the hook never guesses one from
                  the task's words.
+  lane-cap       An implementer is denied while LANE_CAP others work on this machine, whoever launched them. Which
+                 threads work, and the message that launched each, come from T3 Code's store (hooks/t3_store.py); a
+                 lane's role is read from that message as for a launch. A launch bound for another machine
+                 (`target.environmentId`) passes, and so does any launch when the store cannot be read, which
+                 guard.log then says. A header line `LANE_CAP_OK="<reason>"` passes the launch and is logged to
+                 guard.log; the override is the owner's, and the deny message does not offer it.
   target         A `target` without a model gets the one `bin/role <role>` gives (pins and cooldowns count), among
                  the models of `driverKind` when that is set, with its driver and reasoning option. A model without a
                  reasoning option (`effort`, `thought_level`, `reasoningEffort`) gets the effort the role gives that
@@ -47,7 +53,7 @@ router, and `{"name": "call_mcp_tool", "args": {"ServerName": "t3-code", "ToolNa
 "Arguments": {...}}}` when loaded lazily; it matches `matcher` against that name as a whole and takes `overwrite` (a
 shallow merge into `args`, so a changed `target`, `arguments`, or `Arguments` is sent whole). hooks/register.py and
 hooks/register_antigravity.py register it. Fails open: unreadable input, another tool, an unreadable models.toml (the
-header is still added).
+header is still added), an unreadable T3 Code store.
 """
 from __future__ import annotations
 
@@ -77,6 +83,9 @@ ROLES = {"implementation": "implement", "review": "review", "design": "architect
 REFERENCES = {"implement": ROOT / "skills" / "orchestrate" / "references" / "implementer.md",
               "review": ROOT / "skills" / "blind-review" / "references" / "reviewer-brief.md"}
 HEADER_LINES = 5
+LANE_CAP = 4  # implement lanes at once on the machine, as skills/orchestrate/SKILL.md says
+LANE_CAP_OK_RE = re.compile(r"""\s*LANE_CAP_OK=(["']?)(.*?)\1\s*$""")
+TYPED_ROLE_RE = re.compile(r"Act as the ([a-z]+) sub-agent for this task\.\s*")  # T3 Code's line for a typed role
 SKILL_HOMES = ("~/.claude/skills", "~/.agents/skills", "~/.gemini/config/skills")
 PROJECT_SKILLS = (".claude/skills", ".agents/skills")
 SKILLS_RE = re.compile(r"(?i)^\s*(?:[-*]\s*)?(?:\*\*)?skills(?:\*\*)?\s*:\s*(?:\*\*)?(.*)$")
@@ -98,6 +107,11 @@ UNKNOWN_SKILL = (
     "delegate-brief denied [unknown-skill]: the brief's `Skills:` line names {names}, and no such skill is in this "
     "mastack checkout, in " + ", ".join(SKILL_HOMES) + " or in the project. Write skill names separated by commas "
     "(`Skills: debug, benchmark`), or omit the line when the work needs none.")
+
+LANE_CAP_REACHED = (
+    "delegate-brief denied [lane-cap]: {count} implement lanes already work on this machine, other coordinators' "
+    "included, and at most {cap} may: {lanes}. Finish one first: review, fix and merge what is done. Launch this one "
+    "when a lane ends; a fix round sent to an existing lane is not limited.")
 
 
 def filled(value) -> bool:
@@ -175,6 +189,37 @@ def in_worktree(cwd) -> bool:
         return True
     root = hook_io.worktree_root(cwd)
     return root is not None and os.path.isfile(os.path.join(root, ".git"))
+
+
+def launched_implementer(launch: str, known: set[str]) -> bool:
+    """Whether `launch`, the first message of a thread, made it an implementer."""
+    typed = TYPED_ROLE_RE.match(launch)
+    task = launch[typed.end():] if typed else launch
+    return (stated_role(task, known) or ROLES.get(typed.group(1) if typed else "")) == "implement"
+
+
+def over_lane_cap(args: dict, task: str, known: set[str]) -> str | None:
+    """Why one more implement lane is too many on this machine, or None."""
+    import sqlite3  # only an implementer's launch pays for it
+    import t3_store
+    target = args.get("target")
+    environment = target.get("environmentId") if isinstance(target, dict) else None
+    if environment and environment != t3_store.environment_id():
+        return None
+    for line in header_lines(task):
+        if (match := LANE_CAP_OK_RE.match(line)) and match.group(2).strip():
+            hook_io.log("guard.log", f"delegate-brief lane-cap override reason={match.group(2).strip()!r}")
+            return None
+    try:
+        threads = t3_store.working_threads()
+    except sqlite3.Error as error:
+        hook_io.log("guard.log", f"delegate-brief lane-cap unreadable, passed: {error!r}")
+        return None
+    lanes = [f"{' '.join(thread.title.split())} ({thread.project})" for thread in threads
+             if launched_implementer(thread.launch, known)]
+    if len(lanes) < LANE_CAP:
+        return None
+    return LANE_CAP_REACHED.format(count=len(lanes), cap=LANE_CAP, lanes="; ".join(lanes))
 
 
 def edits_main_checkout(args: dict, task: str, cwd) -> bool:
@@ -273,6 +318,8 @@ def judge(args: dict, cwd) -> tuple[str | None, dict]:
     skills, unknown = named_skills(task, cwd)
     if unknown:
         return UNKNOWN_SKILL.format(names=", ".join(f"`{name}`" for name in unknown)), {}
+    if role == "implement" and (denied := over_lane_cap(args, task, known)):
+        return denied, {}
     changed: dict = {}
     lines = header(task, role, bool(stated), skills)
     if lines:
