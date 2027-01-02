@@ -127,8 +127,8 @@ choices = [
 [roles.research]
 purpose = "analytical read-only investigation: primary-source research, root-cause tracing, hypothesis verification against source code, and classification"
 choices = [
-  { model = "opus", effort = "medium" },
-  { model = "carbon", effort = "medium" },
+  { model = "opus", effort = "high" },
+  { model = "neon", effort = "high" },
 ]
 
 [roles.scout]

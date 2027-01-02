@@ -66,8 +66,8 @@ class ResolveTests(RoleCase):
             ("ui-review", [], ("opus", "anthropic", "high", "effort")),
             ("specify", [], ("fable", "anthropic", "high", "effort")),
             ("specify", ["--exclude-family", "anthropic"], ("carbon", "google", "medium", "thought_level")),
-            ("research", [], ("opus", "anthropic", "medium", "effort")),
-            ("research", ["--exclude-family", "anthropic"], ("carbon", "google", "medium", "thought_level")),
+            ("research", [], ("opus", "anthropic", "high", "effort")),
+            ("research", ["--exclude-family", "anthropic"], ("neon", "google", "high", "thought_level")),
             ("scout", [], ("hydrogen", "google", "medium", "thought_level")),
             ("scout", ["--exclude-family", "google"], ("sonnet", "anthropic", "medium", "effort")),
         ]

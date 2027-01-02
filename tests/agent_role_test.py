@@ -68,8 +68,8 @@ class AgentRoleTests(unittest.TestCase):
             ("ui-critic: verify round 2", "Check fixes", model_id("opus"), "high"),
             ("implementer: fix-lane alpha", "Fix findings", model_id("opus"), "medium"),
             ("scout: find callers of parse()", "List call sites", model_id("sonnet"), "medium"),
-            ("Investigate root cause", "Role: research\nVerify against source", model_id("opus"), "medium"),
-            ("Investigate root cause", "[role: researcher] Verify against source", model_id("opus"), "medium"),
+            ("Investigate root cause", "Role: research\nVerify against source", model_id("opus"), "high"),
+            ("Investigate root cause", "[role: researcher] Verify against source", model_id("opus"), "high"),
         ]
         for description, prompt, expected_model, expected_effort in cases:
             with self.subTest(description=description):
@@ -152,7 +152,7 @@ class AgentRoleTests(unittest.TestCase):
         explicit = self.launch({"description": "Research where parse() is called", "prompt": "Role: research\nCheck"})
         self.assertIsNotNone(explicit)
         updated = explicit["hookSpecificOutput"]["updatedInput"]
-        self.assertEqual((updated["model"], updated["effort"]), (model_id("opus"), "medium"))
+        self.assertEqual((updated["model"], updated["effort"]), (model_id("opus"), "high"))
 
     def test_leaves_an_open_role_launch_unchanged(self):
         custom = self.tmp / "open.toml"

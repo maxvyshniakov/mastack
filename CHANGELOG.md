@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`research` runs at `high`.** It takes `opus`, then `neon`, both at `high`;
+  it was `opus` and `carbon` at `medium`.
 - **`specify` and `review` start with Fable.** Both now take `fable` (`high`),
   `carbon` (`medium`), `opus` (`high`), `neon` (`high`), so `--pair` is `fable` +
   `carbon` and `--panel` is `fable` + `carbon` + `neon`.

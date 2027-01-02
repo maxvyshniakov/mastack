@@ -18,7 +18,7 @@ process.
 | review | Fable, high | Carbon, medium; Opus, high; Neon, high | Independent blind review of finished work. |
 | ui-review | Opus, high | Fable, high | Visual, product, and design-system UI critique of assembled screens across themes, widths, and interactive states before promotion. |
 | specify | Fable, high | Carbon, medium; Opus, high; Neon, high | Specs, interface design, critiques, audits, and mid-flight Advisor calls. |
-| research | Opus, medium | Carbon, medium | Analytical read-only investigation: primary-source research, root-cause tracing, hypothesis verification against source code, and classification. |
+| research | Opus, high | Neon, high | Analytical read-only investigation: primary-source research, root-cause tracing, hypothesis verification against source code, and classification. |
 | scout | Hydrogen, medium | Sonnet, medium | Mechanical read-only search: repository mapping, call-site discovery, log/issue counts, doc verification, and pointer-only manifests. |
 
 ## Rules behind the table
@@ -62,7 +62,7 @@ process.
   exist but are all skipped still exits `1`.
 - **Two read-only search tiers: `scout` vs `research`.** `scout` (`hydrogen`
   `medium`, then `sonnet` `medium`) is strictly for mechanical, pointer-only fact
-  collection. `research` (`opus` `medium`, then `carbon` `medium`) is for
+  collection. `research` (`opus` `high`, then `neon` `high`) is for
   analytical investigation (external primary sources via `skills/research`,
   root-cause tracing, and code-verified classification). In `hooks/agent_role.py`,
   `research` matches only explicit `Role: research` / `[role: research]` markers
@@ -73,7 +73,7 @@ process.
   Give every delegated task the role's model explicitly.
 - **Effort is part of the choice.** Each provider names its reasoning option
   differently (`effort` for Claude, `thought_level` for Antigravity / Google).
-  Judgment roles (`review`, `specify`, `ui-review`) run at `high`, except `carbon`,
+  `review`, `specify`, `ui-review` and `research` run at `high`, except `carbon`,
   which runs at `medium`.
 - **Cache windows and context budgets live in `[providers.<family>]`.** Skills
   and coordinators read `cache_ttl_minutes`, `subagent_cache_ttl_minutes`,
@@ -120,7 +120,7 @@ Judgment models follow a three-tier boundary for spawning read-only subagents
   - **Mandatory first-hand verification:** the judgment model must batch-read
     every load-bearing `file:line` seam first-hand before writing a spec
     contract, architectural decision, or audit finding.
-  - **Standalone `research`:** use `bin/role research` (`opus`/`carbon` `medium`)
+  - **Standalone `research`:** use `bin/role research` (`opus`/`neon` `high`)
     for standalone primary-source research (`skills/research`) or deep
     root-cause/classification investigations outside `review`/`critique`.
 
@@ -142,7 +142,7 @@ review: fable (claude-fable-5-2, anthropic), effort high
 
 With `--against fable` or `--exclude-family anthropic`, it picks `carbon` (`medium`).
 `bin/role scout` picks `hydrogen` (`medium`) with `sonnet` (`medium`) as fallback;
-`bin/role research` picks `opus` (`medium`) with `carbon` (`medium`) as fallback.
+`bin/role research` picks `opus` (`high`) with `neon` (`high`) as fallback.
 Any role configured with `choices = []` is open and answers that the caller picks
 the model.
 
