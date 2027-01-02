@@ -44,7 +44,7 @@ with the aliases of hooks/agent_role.py. Further down, or inside a sentence, the
                  date from T3 Code's store first), is denied, with or without a role: T3 Code would park the launch and
                  never fail it. The message gives the end of the cooldown, the delegated threads already parked on the
                  model, and what `bin/role` gives instead. A launch bound for another machine passes, and so does the
-                 model through another provider. A header line `COOLDOWN_OK="<reason>"` passes the launch and is logged
+                 model through another provider or a provider instance other than the default. A header line `COOLDOWN_OK="<reason>"` passes the launch and is logged
                  to guard.log; as for the lane cap, it is the owner's and the message does not offer it.
   target         A `target` without a model gets the one `bin/role <role>` gives (pins and cooldowns count), among
                  the models of `driverKind` when that is set, with its driver and reasoning option. A model without a
@@ -298,9 +298,8 @@ def cooled_down(table: dict, role: str | None, args: dict, task: str) -> str | N
         name, model = model_roles.resolve_model_ref(table, target["model"])
     except model_roles.TableError:
         return None
-    driver = target.get("driverKind") or target.get("providerInstanceId")
-    if isinstance(driver, str) and DRIVER_CLI.get(driver, model["cli"]) != model["cli"]:
-        return None  # the model through another provider, whose quota is its own
+    if target_cli(target, own_quota=True) not in (None, model["cli"]):
+        return None  # the model through another provider or account, whose quota is its own
     found = model_roles.cooldown_of(model_roles.load_cooldowns(), name, model["family"])
     if found is None:
         return None
@@ -372,6 +371,15 @@ def effort_for(table: dict, role: str, name: str, cli: str) -> str | None:
     return None
 
 
+def target_cli(target: dict, own_quota: bool = False) -> str | None:
+    """The CLI of the provider `target` names: None when it names none, "" for one this cannot tell. T3 Code's default
+    instance of a provider has the driver's name; with `own_quota` any other instance is "" too, as another account."""
+    named = [value.strip() if isinstance(value, str) else "?"
+             for value in (target.get("driverKind"), target.get("providerInstanceId")) if value]
+    clis = {DRIVER_CLI.get(name, "") for name in (named if own_quota else named[:1])}
+    return clis.pop() if len(clis) == 1 else "" if clis else None
+
+
 def filled_target(table: dict, role: str, target) -> dict | None:
     """`target` with the model and reasoning option `role` gives where they are missing; None to leave it."""
     if target is None:
@@ -390,10 +398,10 @@ def filled_target(table: dict, role: str, target) -> dict | None:
             return None
         option = model_roles.T3_OPTION.get(model["cli"]) or model_roles.effort_option(table, model)
         return {**target, "options": {**options, option: effort}}
-    driver = target.get("driverKind") or target.get("providerInstanceId") or None
-    if driver is not None and DRIVER_CLI.get(driver if isinstance(driver, str) else "") is None:
+    cli = target_cli(target)
+    if cli == "":
         return None  # a provider instance of a kind this cannot tell: the caller's
-    choice, _, _ = model_roles.resolve(table, role, harness="t3", cli=DRIVER_CLI.get(driver) if driver else None)
+    choice, _, _ = model_roles.resolve(table, role, harness="t3", cli=cli)
     if choice is None:
         return None
     wanted = model_roles.launch_payload(choice, "t3")["target"]

@@ -425,7 +425,15 @@ class CooldownDenyTests(DelegateBriefCase):
         self.cool(families={"anthropic": self.entry()})
         self.assertDeniedEverywhere(COMPLETE, "[cooldown]", "family anthropic", "manual", "bin/role implement", "gemini-test-1")
         self.assertNotIn("--against", self.denied(self.answers(COMPLETE)["claude"]))
-        self.assertPasses({**COMPLETE, "target": {**COMPLETE["target"], "driverKind": "antigravity"}})
+        for provider in ({"driverKind": "antigravity"}, {"driverKind": " antigravity "}, {"driverKind": "bedrock"},
+                         {"providerInstanceId": "claude-2"}, {"driverKind": ["x"]},
+                         {"driverKind": "claudeAgent", "providerInstanceId": "claude-2"}):
+            with self.subTest(provider=provider):
+                self.assertPasses({**COMPLETE, "target": {**COMPLETE["target"], **provider}})
+        for provider in ({"driverKind": " claudeAgent "}, {"providerInstanceId": "claudeAgent"},
+                         {"driverKind": "claudeAgent", "providerInstanceId": "claudeAgent"}):
+            with self.subTest(provider=provider):
+                self.assertDeniedEverywhere({**COMPLETE, "target": {**COMPLETE["target"], **provider}}, "[cooldown]")
         self.assertPasses({**COMPLETE, "target": {**COMPLETE["target"], "environmentId": "elsewhere"}})
         self.assertDeniedEverywhere({"role": "design", "task": "Role: architect\nThink.", "target": opus},
                                     "[cooldown]", "no other model")
