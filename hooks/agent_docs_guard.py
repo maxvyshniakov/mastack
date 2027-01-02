@@ -48,25 +48,27 @@ REMINDER = (
     "then send the edit again, changed where the skill asks for it. This is said once per session.")
 
 
-def reminder(path, session: str) -> str | None:
-    """Why the edit of `path` has to wait, or None when it may go ahead."""
-    if not isinstance(path, str) or not GUARDED_RE.search(os.path.normpath(path)) or not session:
+def reminder(path, cwd: str, session: str) -> str | None:
+    """Why the edit of `path`, relative to `cwd`, has to wait, or None when it may go ahead."""
+    if not isinstance(path, str) or not session:
+        return None
+    if not GUARDED_RE.search(os.path.normpath(os.path.join(cwd, os.path.expanduser(path)))):
         return None
     import hashlib  # only an edit of a guarded file pays for it
-    key, now = hashlib.sha256(session.encode("utf-8", "surrogatepass")).hexdigest(), time.time()
-    reminded_at: list[float] = []
+    key = hashlib.sha256(session.encode("utf-8", "surrogatepass")).hexdigest()
+    already_read = False
 
     def remember(data: dict) -> dict | None:
+        nonlocal already_read
+        now = time.time()  # read under the lock: no reminder in `data` is younger
         kept = {other: at for other, at in data.items() if isinstance(at, (int, float)) and now - at < KEEP}
         if key in kept:
-            reminded_at.append(kept[key])
+            already_read = not 0 <= now - kept[key] < TOGETHER
             return None
         return {**kept, key: now}
 
     hook_io.update_json(hook_io.state_dir() / STATE, remember)
-    if reminded_at and not 0 <= now - reminded_at[0] < TOGETHER:
-        return None
-    return REMINDER.format(path=path, skill=SKILL)
+    return None if already_read else REMINDER.format(path=path, skill=SKILL)
 
 
 def text(value) -> str:
@@ -79,7 +81,8 @@ def check(data: dict) -> tuple[str, str] | None:
     if data.get("tool_name") not in CLAUDE_TOOLS or not isinstance(args, dict):
         return None
     session = text(data.get("session_id"))
-    reason = reminder(args.get("file_path"), session and f"{session} {text(data.get('agent_id'))}")
+    reason = reminder(args.get("file_path"), text(data.get("cwd")),
+                      session and f"{session} {text(data.get('agent_id'))}")
     return hook_io.deny(reason) if reason else None
 
 
@@ -87,13 +90,15 @@ def answer(data: dict) -> dict:
     """Antigravity's answer; {} leaves the call to its own permissions."""
     call = data.get("toolCall")
     args = call.get("args") if isinstance(call, dict) and call.get("name") in ANTIGRAVITY_TOOLS else None
-    reason = reminder(args.get("Path"), text(data.get("conversationId"))) if isinstance(args, dict) else None
+    if not isinstance(args, dict):
+        return {}
+    reason = reminder(args.get("Path"), text(data.get("cwd")), text(data.get("conversationId")))
     return {"decision": "deny", "reason": reason} if reason else {}
 
 
 def main() -> int:
     data = hook_io.read_input()
-    native = "toolCall" not in data
+    native = "tool_name" in data  # as in delegate_brief.py: anything else is answered as Antigravity
     try:
         result = check(data) if native else answer(data)
     except Exception as error:  # noqa: BLE001 - fail open

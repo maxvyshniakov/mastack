@@ -371,6 +371,20 @@ check "uninstall suggests nothing" quiet --uninstall
 cp "$root/docs/global-agents.md" "$g/.claude/CLAUDE.md"
 check "sections in ~/.claude/CLAUDE.md count" quiet
 check "nothing is recorded while nothing is suggested" test ! -e "$MASTACK_CONFIG/global-agents-suggested"
+# A pinned install suggests what the pinned ref holds, not the checkout it was started from.
+fresh
+rm "$g/.agents/AGENTS.md" "$g/.claude/CLAUDE.md"
+pinned() { HOME=$g "$pin_repo/bin/install" --target "$t" --pin "$(git -C "$pin_repo" rev-parse HEAD)" --pin-dir "$pin_dir" --only rate > "$scratch/out" 2>&1; }
+printf '\n## Live Only\n' >> "$pin_repo/docs/global-agents.md"
+check "--pin installs beside a changed checkout" pinned
+check "--pin points at the pinned global sections" said "$pin_dir/docs/global-agents.md"
+check "--pin leaves out a section only the checkout has" sh -c "! grep -q 'Live Only' '$scratch/out'"
+forget
+git -C "$pin_repo" rm -qf docs/global-agents.md
+git -C "$pin_repo" -c user.name=t -c user.email=t@example.com commit -qm "no global sections"
+check "--pin to a ref without global sections installs" pinned
+check "it mentions no global sections" sh -c "! grep -q 'global-agents' '$scratch/out'"
+fresh
 
 # Legacy PATH shims cleanup: bin/install removes mastack-owned shims (# mastack-shim)
 # under ${XDG_DATA_HOME:-$HOME/.local/share}/mastack/shims and rmdir's the dir if empty,
