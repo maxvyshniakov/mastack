@@ -232,6 +232,7 @@ rm -f "$sf" "$scratch"/settings.json.mastack-backup-*
 install --only hooks
 check "a missing settings file is created" py "len($commands) == 4 and len($ours) == 1 and any(c.endswith('$root/hooks/agent_role.py') for c in $commands) and 'PostToolUse' not in s['hooks']"
 check "the delegate_task brief hook is registered for T3 Code's tool and deferred router" py "[g['hooks'][0]['command'].endswith('$root/hooks/delegate_brief.py') for g in s['hooks']['PreToolUse'] if g['matcher'] == 'mcp__t3-code__delegate_task|mcp__t3-code__t3_thread_send|mcp__t3-code__t3_thread_send_attachments|mcp__t3-code__tool_call'] == [True]"
+check "the stalled-stop hook is registered for Stop" py "[h['command'].endswith('$root/hooks/stalled_stop.py') for g in s['hooks']['Stop'] for h in g['hooks']] == [True]"
 check "the agent-docs hook is registered for Edit and Write" py "[g['hooks'][0]['command'].endswith('$root/hooks/agent_docs_guard.py') for g in s['hooks']['PreToolUse'] if g['matcher'] == 'Edit|Write'] == [True]"
 docs_command=$(python3 -c "import json, sys; s = json.load(open(sys.argv[1])); print(next(c for c in $commands if c.endswith('agent_docs_guard.py')))" "$sf")
 docs_call='{"session_id": "s1", "tool_name": "Edit", "tool_input": {"file_path": "/r/AGENTS.md"}}'
@@ -333,6 +334,9 @@ ag_brief=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["mast
 ag_rewrite=$(echo '{"toolCall": {"name": "mcp_t3-code_delegate_task", "args": {"role": "research", "task": "Find why the queue stalls."}}}' | sh -c "$ag_brief")
 check "the registered brief command overwrites the task" grep -q '"overwrite": {"task": "Role: research' <<< "$ag_rewrite"
 check "a missing brief file leaves the call alone" test "$(sh -c "${ag_brief/delegate_brief.py/gone.py}" < /dev/null)" = '{}'
+check "the Antigravity stop hook is a flat handler, as Stop takes it" ag_is '[set(h) for h in d["mastack"]["Stop"]] == [{"type", "command", "timeout"}]'
+ag_stop=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["mastack"]["Stop"][0]["command"])' "$ag/hooks.json")
+check "a missing stop hook file lets the agent stop" test "$(sh -c "${ag_stop/stalled_stop.py/gone.py}" < /dev/null)" = '{}'
 check "the Antigravity agent-docs hook matches its edit tools" ag_is 'd["mastack"]["PreToolUse"][2]["matcher"] == "edit_file|write_file"'
 ag_docs=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["mastack"]["PreToolUse"][2]["hooks"][0]["command"])' "$ag/hooks.json")
 ag_reminder=$(echo '{"conversationId": "c1", "toolCall": {"name": "write_file", "args": {"Path": "/r/AGENTS.md"}}}' | sh -c "$ag_docs")

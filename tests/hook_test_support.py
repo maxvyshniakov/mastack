@@ -45,6 +45,12 @@ CREATE INDEX orchestration_v2_projection_runs_turn_start_idx ON orchestration_v2
     OR json_extract(payload_json, '$.restartCancelledBackgroundWork') IS NOT NULL
     OR json_extract(payload_json, '$.delegatedCompletion.disposition') = 'stopped'
     OR json_extract(payload_json, '$.delegatedCompletion.reopenedAfterStop') = 1));
+CREATE INDEX orchestration_v2_projection_runs_recovery_idx ON orchestration_v2_projection_runs(status, thread_id)
+  WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting');
+CREATE TABLE orchestration_v2_projection_subagents (subagent_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL,
+  child_thread_id TEXT, origin TEXT NOT NULL, status TEXT NOT NULL, started_at TEXT, completed_at TEXT);
+CREATE INDEX orchestration_v2_projection_subagents_child_thread_idx
+  ON orchestration_v2_projection_subagents(child_thread_id);
 CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL,
   run_id TEXT, type TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL);
 CREATE INDEX orchestration_v2_projection_turn_items_usage_limit_idx ON orchestration_v2_projection_turn_items(thread_id)

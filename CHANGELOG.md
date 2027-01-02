@@ -11,6 +11,11 @@
   `hooks/delegate_brief.py` now also checks `t3_thread_send` and
   `t3_thread_send_attachments`; sends to threads that are not delegated pass.
   Run `bin/install --only hooks` to register the wider matcher.
+- **A coordinator hears about a parked run before it stops.**
+  `hooks/stalled_stop.py` holds the stop once, in Claude Code and Antigravity,
+  when a run it delegated has waited 2 minutes or more for its provider, and
+  names the task, model, wait and known reset. `bin/install --only hooks`
+  registers it.
 - **The first edit of an agent instruction file waits for the `agent-docs`
   skill.** `hooks/agent_docs_guard.py` denies a session's first edit of an
   `AGENTS.md`, `CLAUDE.md`, `SKILL.md`, `skills/*/references/*.md` or

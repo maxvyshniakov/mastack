@@ -311,7 +311,8 @@ are the author's; edit the table, not the skills, to use yours.
 `hooks/bash_guard.py` on `PreToolUse[Bash]`, `hooks/agent_role.py` on
 `PreToolUse[Agent]`, `hooks/delegate_brief.py` on
 `PreToolUse[mcp__t3-code__delegate_task|mcp__t3-code__t3_thread_send|mcp__t3-code__t3_thread_send_attachments|mcp__t3-code__tool_call]`,
-`hooks/agent_docs_guard.py` on `PreToolUse[Edit|Write]`, and
+`hooks/agent_docs_guard.py` on `PreToolUse[Edit|Write]`,
+`hooks/stalled_stop.py` on `Stop`, and
 `hooks/lifecycle.py` for configured `lifecycle` events (and cleanly removes
 any legacy `hooks/friction_hook.py` entry).
 `bash_guard.py` runs every check below in one process and imports a check only
@@ -339,6 +340,10 @@ no local publish tokens) rather than shell parsing.
 - **Agent role hook**: `bin/install` also registers `hooks/agent_role.py` as a
   `PreToolUse` hook for the `Agent` tool so a subagent launch naming `Role: <role>`
   fills in the role's model and effort from `models.toml` when omitted.
+- **Stalled stop hook**: `hooks/stalled_stop.py` holds a T3 Code coordinator's
+  stop once, in Claude Code and in Antigravity, when a run it delegated has
+  waited 2 minutes or more for its provider, and names the task, the model, the
+  wait and a known reset. It keeps no state and does nothing outside T3 Code.
 - **Delegate brief hook**: `hooks/delegate_brief.py` also denies a message to a
   delegated thread whose model is in cooldown. It runs before T3 Code's
   `delegate_task`, in Claude Code and in Antigravity, so an orchestrator that
@@ -438,7 +443,7 @@ no local publish tokens) rather than shell parsing.
   Antigravity-backed T3 Code threads) do not run Claude Code hooks and instead
   rely on one named hook of their own (below), isolated worktrees and repository Git hooks (such as `lanefather` /
   `package-kit` `reference-transaction`).
-- **Antigravity** has `PreToolUse` hooks in its own format. `bin/install`
+- **Antigravity** has `PreToolUse` and `Stop` hooks in its own format. `bin/install`
   registers `hooks/antigravity_guard.py` as the hook `mastack` in
   `~/.gemini/config/hooks.json` and in the config directory T3 Code keeps per
   Antigravity account; it runs every `git_guard` rule with the same settings and
@@ -448,7 +453,8 @@ no local publish tokens) rather than shell parsing.
   `mcp_t3-code_delegate_task|mcp_t3-code_t3_thread_send|mcp_t3-code_t3_thread_send_attachments|mcp_t3-code_tool_call|call_mcp_tool`: the direct,
   deferred-router, and lazy names Antigravity gives an MCP tool (delegations
   sent through the terminal `acp-mcp-call` fallback bypass MCP hooks), and
-  `hooks/agent_docs_guard.py` before `edit_file` and `write_file`. Run
+  `hooks/agent_docs_guard.py` before `edit_file` and `write_file`, and
+  `hooks/stalled_stop.py` on `Stop`. Run
   `bin/install --only hooks` again after adding an account in T3 Code.
 - **Codex** (0.165) has `PreToolUse` hooks with the same JSON contract
   (`hooks` feature, `hooks.json` or `[hooks]` in `config.toml`), but each hook

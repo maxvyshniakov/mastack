@@ -100,7 +100,8 @@ class RegisterTests(HookCase):
         ours = {register.command(), register.agent_role_command(), register.delegate_brief_command(),
                 register.agent_docs_command()}
         report: list[str] = []
-        before = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [register.handler()]},
+        before = {"hooks": {"Stop": [{"hooks": [register.stalled_stop_handler()]}],
+                            "PreToolUse": [{"matcher": "Bash", "hooks": [register.handler()]},
                                            {"matcher": "Agent", "hooks": [register.agent_role_handler()]},
                                            {"matcher": "Edit|Write", "hooks": [register.agent_docs_handler()]}, theirs]}}
         installed = register.updated(before, False, ours, report)
@@ -155,6 +156,42 @@ class RegisterTests(HookCase):
         self.assertTrue(register.agent_docs_command().endswith("/hooks/agent_docs_guard.py"))
         removed = register.updated({"hooks": {"PreToolUse": groups}}, True, ours, [])
         self.assertEqual([theirs], removed["hooks"]["PreToolUse"])
+
+    def test_the_stalled_stop_hook_lives_beside_the_lifecycle_dispatcher_on_stop(self):
+        import register
+        theirs = {"hooks": [{"type": "command", "command": "python3 /opt/other/stop.py"}]}
+        stalled, dispatcher = {"hooks": [register.stalled_stop_handler()]}, {"hooks": [register.lifecycle_handler("Stop")]}
+        moved = {"hooks": [{"type": "command", "command": register.run_if_present(
+            pathlib.Path("/old/checkout/hooks/stalled_stop.py"))}]}
+        ours = {register.command(), register.agent_role_command(), register.delegate_brief_command(),
+                register.agent_docs_command(), register.stalled_stop_command(), register.lifecycle_command("Stop"),
+                moved["hooks"][0]["command"]}
+        for name, before, events, want in (
+                ("a first install", [theirs], ["Stop"], [theirs, dispatcher, stalled]),
+                ("no lifecycle command", [theirs], [], [theirs, stalled]),
+                ("the last lifecycle command goes", [dispatcher, stalled], [], [stalled]),
+                ("a moved checkout", [moved, theirs], [], [theirs, stalled]),
+                ("a duplicate", [stalled, theirs, stalled], [], [stalled, theirs])):
+            with self.subTest(name):
+                installed = register.updated({"hooks": {"Stop": before}}, False, ours, [], events)
+                self.assertEqual(want, installed["hooks"]["Stop"])
+                report: list[str] = []
+                self.assertEqual(installed, register.updated(installed, False, ours, report, events))
+                self.assertEqual([], report, "a second install changes nothing")
+                removed = register.updated(installed, True, ours, [], events)
+                self.assertEqual([theirs] if theirs in before else None, removed.get("hooks", {}).get("Stop"))
+
+    def test_install_records_the_stalled_stop_hook_and_uninstall_removes_it(self):
+        import register
+        settings = self.tmp / "settings.json"
+        argv = ["register.py", "--settings", str(settings), "--config", str(self.config), "--from-worktree"]
+        with mock.patch.object(sys, "argv", argv), mock.patch("sys.stdout"):
+            self.assertEqual(register.main(), 0)
+        self.assertIn(register.stalled_stop_command(), register.recorded(self.config))
+        self.assertEqual([{"hooks": [register.stalled_stop_handler()]}], json.loads(settings.read_text())["hooks"]["Stop"])
+        with mock.patch.object(sys, "argv", argv + ["--uninstall"]), mock.patch("sys.stdout"):
+            self.assertEqual(register.main(), 0)
+        self.assertEqual({}, json.loads(settings.read_text()))
 
     def test_install_removes_legacy_friction_hook_and_keeps_foreign_post_tool_use(self):
         import register

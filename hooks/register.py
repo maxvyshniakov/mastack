@@ -6,7 +6,8 @@
 Install adds four PreToolUse groups that run hooks of this checkout: matcher Bash for hooks/bash_guard.py, matcher
 Agent for hooks/agent_role.py, T3 Code's delegate_task, thread sends and tool_call (delegate_brief.CLAUDE_MATCHER) for
 hooks/delegate_brief.py and matcher Edit|Write for hooks/agent_docs_guard.py, each through `sh`
-so a missing file lets every call through instead of blocking it. In Bash groups only, it removes the handlers that
+so a missing file lets every call through instead of blocking it. It adds one Stop group for hooks/stalled_stop.py.
+In Bash groups only, it removes the handlers that
 one replaces: the separate checks of an earlier
 agent-hooks directory (git-guard.py, zsh-word-split.py, unguarded-sequence.py, lease-guard.py),
 ~/.claude/hooks/macos-shell-pitfalls.sh, and the mastack commands an earlier install recorded in
@@ -53,18 +54,21 @@ import bash_guard
 import delegate_brief
 import hook_io
 import lifecycle
+import stalled_stop
 
 GUARD = ROOT / "hooks" / "bash_guard.py"
 AGENT_ROLE = ROOT / "hooks" / "agent_role.py"
 DELEGATE_BRIEF = ROOT / "hooks" / "delegate_brief.py"
 AGENT_DOCS = ROOT / "hooks" / "agent_docs_guard.py"
 LIFECYCLE = ROOT / "hooks" / "lifecycle.py"
+STALLED_STOP = ROOT / "hooks" / "stalled_stop.py"
 FRICTION = ROOT / "hooks" / "friction_hook.py"
 REPLACED_FRICTION = re.compile(
     r"^sh -c '\[ -f \"\$0\" \] \|\| exit 0; exec python3 \"\$0\"' .*hooks/friction_hook\.py['\"]?\s*$"
 )
 REPLACED = re.compile(r"agent-hooks/(git-guard|zsh-word-split|unguarded-sequence|lease-guard)\.py[\"']?\s*$"
                       r"|\.claude/hooks/macos-shell-pitfalls\.sh[\"']?\s*$")
+STALLED_RE = re.compile(r"/hooks/stalled_stop\.py['\"]?\s*$")
 # What earlier installs registered hooks/delegate_brief.py for.
 REPLACED_BRIEF_MATCHERS = ("mcp__t3-code__delegate_task", "mcp__t3-code__delegate_task|mcp__t3-code__tool_call")
 RECORD = "hooks-installed.json"
@@ -172,6 +176,15 @@ def lifecycle_handler(event: str) -> dict:
     return {"type": "command", "command": lifecycle_command(event), "timeout": lifecycle.HOOK_TIMEOUT}
 
 
+def stalled_stop_command() -> str:
+    """Runs the stalled-stop hook when its file exists and lets the agent stop when it does not."""
+    return run_if_present(STALLED_STOP)
+
+
+def stalled_stop_handler() -> dict:
+    return {"type": "command", "command": stalled_stop_command(), "timeout": stalled_stop.HOOK_TIMEOUT}
+
+
 def lifecycle_events(config: Path) -> list[str]:
     """The lifecycle events the machine settings list commands for."""
     data = hook_io.read_json(str(config / "hooks.json"))
@@ -181,12 +194,12 @@ def lifecycle_events(config: Path) -> list[str]:
     return [event for event in lifecycle.EVENTS if isinstance(configured.get(event), list) and configured[event]]
 
 
-def lifecycle_groups(hooks: dict, event: str, want: bool, ours: set[str], report: list[str]) -> None:
-    """Keep exactly one group running the dispatcher for `event` when wanted, none otherwise; others stay."""
+def event_group(hooks: dict, event: str, mine: dict, want: bool, ours: set[str], report: list[str]) -> None:
+    """Keep exactly one group running `mine` on `event` when wanted, and no other handler of `ours`; the rest stay."""
     groups = hooks.get(event, [])
     if not isinstance(groups, list):
         raise Refused(f"`hooks.{event}` is not a list")
-    mine, kept, present = lifecycle_handler(event), [], False
+    kept, present = [], False
     for group in groups:
         entries = group.get("hooks") if isinstance(group, dict) else None
         if not isinstance(entries, list):
@@ -206,7 +219,7 @@ def lifecycle_groups(hooks: dict, event: str, want: bool, ours: set[str], report
             kept.append(group if len(remaining) == len(entries) else {**group, "hooks": remaining})
     if want and not present:
         kept.append({"hooks": [mine]})
-        report.append(f"add    {event}: {tilde(lifecycle_command(event))}")
+        report.append(f"add    {event}: {tilde(mine['command'])}")
     if kept:
         hooks[event] = kept
     else:
@@ -359,9 +372,12 @@ def updated(settings: dict, uninstall: bool, ours: set[str], report: list[str], 
                 report.append(f"add    PreToolUse {matcher}: {tilde(group['hooks'][0]['command'])}")
         for at, group in reversed(sorted(adding, key=lambda item: item[0])):
             kept.insert(at, group)
+    # Both may run on Stop, so neither may count the other's handlers, recorded ones included, as its own to remove.
+    stalled = {text for text in ours if STALLED_RE.search(text)} | {stalled_stop_command()}
     for event in lifecycle.EVENTS:
         if event in hooks or event in events:
-            lifecycle_groups(hooks, event, not uninstall and event in events, ours, report)
+            event_group(hooks, event, lifecycle_handler(event), not uninstall and event in events, ours - stalled, report)
+    event_group(hooks, "Stop", stalled_stop_handler(), not uninstall, stalled, report)
     if "PostToolUse" in hooks:
         remove_legacy_friction_groups(hooks, uninstall, ours | {friction_command()}, report)
     rules = permission_rules(result, [] if uninstall else list(allow or []), set(ours_allow or ()), report)
@@ -417,7 +433,7 @@ def main() -> int:
     target = path.resolve()  # a symlinked settings file stays a symlink
     events = lifecycle_events(args.config)
     ours = (set(recorded(args.config)) | {command(), agent_role_command(), delegate_brief_command(), agent_docs_command(),
-             friction_command()}
+             stalled_stop_command(), friction_command()}
             | {lifecycle_command(event) for event in lifecycle.EVENTS})
     allow, ours_allow, claimed = lifecycle_allow(args.config), set(recorded_allow(args.config)), []
     backup = None
@@ -466,7 +482,7 @@ def main() -> int:
         return 1
     if not args.dry_run:
         record(args.config, [] if args.uninstall else [command(), agent_role_command(), delegate_brief_command(),
-                                                          agent_docs_command()]
+                                                          agent_docs_command(), stalled_stop_command()]
                + [lifecycle_command(e) for e in events], [] if args.uninstall else claimed)
     return 0
 

@@ -1,5 +1,5 @@
-"""What T3 Code's own store says is running on this machine, for hooks/delegate_brief.py, and which models it cannot
-reach, for hooks/model_roles.py.
+"""What T3 Code's own store says is running on this machine, for hooks/delegate_brief.py, which models it cannot
+reach, for hooks/model_roles.py, and which delegated runs wait for a provider, for hooks/stalled_stop.py.
 
 The store is `~/.t3/userdata/statev2.sqlite`, opened read-only. Its `running` runs are what T3 Code itself shows as
 working, across projects and coordinators; provider transcripts (what bin/friction reads) only say when a thread last
@@ -76,6 +76,28 @@ SELECT json_extract(payload_json, '$.modelSelection.model'),
 FROM orchestration_v2_projection_threads
 WHERE thread_id = ? AND json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
 """
+# The first status list repeats the partial index's own, without which SQLite will not use it. The joins keep their order
+# (CROSS), from the few unfinished runs outward. One run has one row, however many tasks its thread had: the task it
+# names itself, else the last one.
+STALLED_CHILDREN = """
+SELECT task, model, instance, requested_at, ordinal FROM (
+    SELECT json_extract(run.payload_json, '$.modelSelection.model') AS model,
+        json_extract(run.payload_json, '$.modelSelection.instanceId') AS instance, run.requested_at, run.ordinal, (
+            SELECT subagent.subagent_id
+            FROM orchestration_v2_projection_subagents AS subagent
+                INDEXED BY orchestration_v2_projection_subagents_child_thread_idx
+            WHERE subagent.child_thread_id = run.thread_id AND subagent.thread_id = ? AND subagent.origin = 'app_owned'
+                AND subagent.completed_at IS NULL AND subagent.status IN ('pending', 'starting', 'running')
+            ORDER BY subagent.subagent_id = json_extract(run.payload_json, '$.delegatedTaskId') DESC,
+                subagent.started_at DESC LIMIT 1) AS task
+    FROM orchestration_v2_projection_runs AS run INDEXED BY orchestration_v2_projection_runs_recovery_idx
+    CROSS JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
+    WHERE run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+        AND run.status IN ('preparing', 'starting') AND json_extract(run.payload_json, '$.startedAt') IS NULL
+        AND thread.archived_at IS NULL AND thread.deleted_at IS NULL
+        AND json_extract(thread.payload_json, '$.settledAt') IS NULL)
+WHERE task IS NOT NULL ORDER BY requested_at
+"""
 USAGE_TIMEOUT = 2.5  # seconds `t3 usage limits` may take; it answers in about 0.6
 
 
@@ -108,6 +130,15 @@ class Launch(NamedTuple):
     requested: float
     thread: str
     child: bool  # a delegated thread, which task_cancel can stop
+
+
+class StalledRun(NamedTuple):
+    """A run of a delegated thread that the provider has not taken."""
+    task: str  # the id task_cancel takes
+    model: str
+    instance: str
+    requested: float
+    ordinal: int  # 1 for the launch, more for a follow-up
 
 
 class Quota(NamedTuple):
@@ -213,6 +244,21 @@ def delegated_thread(thread: str) -> tuple[str, str] | None:
     finally:
         store.close()
     return (text(found[0]), text(found[1])) if found else None
+
+
+def stalled_children(parent: str, now: float) -> list[StalledRun]:
+    """The runs delegated by the thread `parent` that have waited STALL_SECONDS or more at `now`, in quota_store().
+    Raises sqlite3.Error when the store is missing or not as expected."""
+    path = quota_store()
+    if path is None:
+        return []
+    store = sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True, timeout=BUSY_TIMEOUT)
+    try:
+        return [StalledRun(task, text(model), text(instance), requested, ordinal)
+                for task, model, instance, at, ordinal in store.execute(STALLED_CHILDREN, (parent,))
+                if (requested := _seconds(at)) is not None and now - requested >= STALL_SECONDS]
+    finally:
+        store.close()
 
 
 def full_windows(now: float) -> list[dict]:

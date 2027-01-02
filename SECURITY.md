@@ -44,7 +44,9 @@ Read these before installing; they are short.
   (it reads the path of each file edit, denies a session's first edit of an agent
   instruction file, runs nothing, and keeps `agent-docs-reminded.json`, a digest
   of each reminded session's id and the time, in the hooks' state directory),
-  and configured `lifecycle` handlers
+  `hooks/stalled_stop.py` on `Stop` (in a T3 Code thread it reads T3 Code's
+  store, read-only, and `provider-health.json`, may hold the stop once per turn,
+  runs nothing, and writes only `guard.log`), and configured `lifecycle` handlers
   (`hooks/lifecycle.py`),
   while cleanly removing any legacy mastack `hooks/friction_hook.py` entry from
   `PostToolUse[Bash]`. `--dry-run` shows link, shim-cleanup, and hook changes
@@ -75,12 +77,13 @@ Read these before installing; they are short.
   account's email address in that answer is neither stored nor logged.
   `MASTACK_T3_STORE=""` turns the reading off. An unreadable store changes
   nothing and is logged to `guard.log`, and so is a failed command.
-- **Harness scope boundary:** Claude Code hooks (`PreToolUse` and `lifecycle`)
+- **Harness scope boundary:** Claude Code hooks (`PreToolUse`, `Stop` and `lifecycle`)
   run in **Claude-backed sessions** (standalone Claude Code and Claude-backed T3
   Code threads). Non-Claude harnesses (Antigravity `agy` and Antigravity-backed
   T3 Code threads) do not run Claude Code hooks and instead rely on
   `hooks/antigravity_guard.py` (the `git_guard` and `docker_data` rules),
-  `hooks/agent_docs_guard.py` (matched on `edit_file|write_file`) and
+  `hooks/agent_docs_guard.py` (matched on `edit_file|write_file`),
+  `hooks/stalled_stop.py` (on `Stop`) and
   `hooks/delegate_brief.py` (matched on
   `mcp_t3-code_delegate_task|mcp_t3-code_t3_thread_send|mcp_t3-code_t3_thread_send_attachments|mcp_t3-code_tool_call|call_mcp_tool`), all of
   which `bin/install` registers in Antigravity's own `hooks.json` files,

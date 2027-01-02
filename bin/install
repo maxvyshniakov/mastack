@@ -13,14 +13,14 @@
 # --only and --skip pick skills; --uninstall removes only the picked ones.
 # The name `hooks` picks the hooks (hooks/bash_guard.py for Bash, agent_role.py
 # for Agent, delegate_brief.py for T3 Code's delegate_task, agent_docs_guard.py
-# for Edit and Write) in the Claude Code
+# for Edit and Write, stalled_stop.py for Stop) in the Claude Code
 # settings, ~/.claude/settings.json or --settings FILE ($MASTACK_CLAUDE_SETTINGS):
 # install replaces the hooks it supersedes and backs the file up first,
 # --dry-run prints the diff, --uninstall removes only mastack's entries. It
 # needs ~/.config/mastack/hooks.json (hooks/hooks.example.json) and the main
 # checkout, not a worktree (MASTACK_HOOKS_FROM_WORKTREE=1 for tests). It also
-# registers antigravity_guard.py, delegate_brief.py and agent_docs_guard.py in
-# Antigravity's hooks.json files (hooks/register_antigravity.py;
+# registers antigravity_guard.py, delegate_brief.py, agent_docs_guard.py and
+# stalled_stop.py in Antigravity's hooks.json files (hooks/register_antigravity.py;
 # MASTACK_ANTIGRAVITY_CONFIGS replaces the list).
 # A user-level skill wins over a project skill of the same name, so a picked
 # skill that a project also has (.claude/skills or .agents/skills) is reported
