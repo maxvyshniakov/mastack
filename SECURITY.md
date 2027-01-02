@@ -40,12 +40,19 @@ Read these before installing; they are short.
   runs nothing; in the hooks' state directory it writes `guard.log`,
   `lane-reservations.json` (a digest of each recent implementer brief, the time
   and the name of the directory it came from) and `provider-health.json` (see
-  `bin/role` below)), and configured `lifecycle` handlers
+  `bin/role` below)), `hooks/agent_docs_guard.py` on `PreToolUse[Edit|Write]`
+  (it reads the path of each file edit, denies a session's first edit of an agent
+  instruction file, runs nothing, and keeps `agent-docs-reminded.json`, a digest
+  of each reminded session's id and the time, in the hooks' state directory),
+  and configured `lifecycle` handlers
   (`hooks/lifecycle.py`),
   while cleanly removing any legacy mastack `hooks/friction_hook.py` entry from
   `PostToolUse[Bash]`. `--dry-run` shows link, shim-cleanup, and hook changes
   without writing anything. On a live install without `friction.json`, it also
   runs `bin/friction init --if-found --quiet` (skipped under `--dry-run`).
+  It reads the headings of `~/.agents/AGENTS.md` and `~/.claude/CLAUDE.md` to
+  suggest the missing sections of `docs/global-agents.md`, never edits those
+  files, and records the suggestion in `~/.config/mastack/global-agents-suggested`.
 - **The Bash hook** (`hooks/bash_guard.py`) receives every Bash command your
   Claude Code agent is about to run. It parses the text and never executes it.
   To decide, it may run `git rev-parse` in a directory the command names,
@@ -68,9 +75,10 @@ Read these before installing; they are short.
   run in **Claude-backed sessions** (standalone Claude Code and Claude-backed T3
   Code threads). Non-Claude harnesses (Antigravity `agy` and Antigravity-backed
   T3 Code threads) do not run Claude Code hooks and instead rely on
-  `hooks/antigravity_guard.py` (the `git_guard` and `docker_data` rules) and
+  `hooks/antigravity_guard.py` (the `git_guard` and `docker_data` rules),
+  `hooks/agent_docs_guard.py` (matched on `edit_file|write_file`) and
   `hooks/delegate_brief.py` (matched on
-  `mcp_t3-code_delegate_task|mcp_t3-code_tool_call|call_mcp_tool`), both of
+  `mcp_t3-code_delegate_task|mcp_t3-code_tool_call|call_mcp_tool`), all of
   which `bin/install` registers in Antigravity's own `hooks.json` files,
   isolated worktrees and repository Git hooks (such as `lanefather` /
   `package-kit` `reference-transaction`). Delegations sent through the

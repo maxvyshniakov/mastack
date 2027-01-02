@@ -225,7 +225,8 @@ git clone https://github.com/maxvyshniakov/mastack ~/mastack
 Links point at the checkout, so `git pull` updates every agent at once. An
 existing entry with the same name in the user skill directories is left alone
 and reported. Without `--skip hooks`, install also registers the Claude Code hooks
-(`bash_guard`, `agent_role`, and configured `lifecycle` handlers) and removes
+(`bash_guard`, `agent_role`, `delegate_brief`, `agent_docs_guard`, and configured
+`lifecycle` handlers) and removes
 any legacy `friction_hook.py` entry, which need `~/.config/mastack/hooks.json`
 first (see [Hooks](#hooks)); `--skip hooks` installs skills only.
 
@@ -256,6 +257,13 @@ Before installing:
   Remove those yourself (for example `what-do-you-think` in the skill
   directories and the matching rule in your global agent instructions) so two
   instructions do not compete.
+
+[docs/global-agents.md](docs/global-agents.md) holds two sections for your global
+agent instructions: Model Routing (run `bin/role` before delegating) and Execution
+Floor (use the project's own check and publish commands). When neither
+`~/.agents/AGENTS.md` nor `~/.claude/CLAUDE.md` has them, install suggests adding
+them, once (`~/.config/mastack/global-agents-suggested` records that; delete it to
+be told again). It never edits those files.
 
 ### Adopting part of it
 
@@ -302,7 +310,8 @@ are the author's; edit the table, not the skills, to use yours.
 `bin/install` registers Claude Code hooks in `~/.claude/settings.json`:
 `hooks/bash_guard.py` on `PreToolUse[Bash]`, `hooks/agent_role.py` on
 `PreToolUse[Agent]`, `hooks/delegate_brief.py` on
-`PreToolUse[mcp__t3-code__delegate_task|mcp__t3-code__tool_call]`, and
+`PreToolUse[mcp__t3-code__delegate_task|mcp__t3-code__tool_call]`,
+`hooks/agent_docs_guard.py` on `PreToolUse[Edit|Write]`, and
 `hooks/lifecycle.py` for configured `lifecycle` events (and cleanly removes
 any legacy `hooks/friction_hook.py` entry).
 `bash_guard.py` runs every check below in one process and imports a check only
@@ -349,6 +358,13 @@ no local publish tokens) rather than shell parsing.
   cooldown, which T3 Code would park without an error, naming the end of the
   cooldown, the child threads already parked and what `bin/role` gives instead;
   the owner passes it with `COOLDOWN_OK="<reason>"`, logged the same way.
+- **Agent docs hook**: `hooks/agent_docs_guard.py` runs before `Edit` and `Write`
+  in Claude Code, and `edit_file` and `write_file` in Antigravity. The first edit
+  in a session of an `AGENTS.md`, `CLAUDE.md`, `SKILL.md`,
+  `skills/*/references/*.md` or `docs/agents/*.md` is denied once with a pointer
+  to the `agent-docs` skill, and passes when sent again; a subagent is reminded
+  on its own. Other edits get no output, so they cost no tokens. It denies
+  because added context would arrive only after the edit was written.
 - **Lifecycle hooks**: commands that other tools want to run when a subagent
   or session stops, or before a Bash call that names them, go under `lifecycle`
   in the machine settings, by Claude Code event (`SubagentStart`,
@@ -412,13 +428,14 @@ no local publish tokens) rather than shell parsing.
   open; a command the parser cannot read passes and is logged. The Bash
   checks write only `guard.log` in the state directory (default
   `$XDG_STATE_HOME/mastack`); the delegate and Agent hooks also keep
-  `provider-health.json` there, and the delegate hook `lane-reservations.json`. Hooks catch agent mistakes; they are not a
+  `provider-health.json` there, the delegate hook `lane-reservations.json`, and the
+  agent docs hook `agent-docs-reminded.json`. Hooks catch agent mistakes; they are not a
   sandbox, and a script file can bypass them.
 - **Harness scope boundary.** Claude Code hooks (`PreToolUse` and `lifecycle`)
   run in **Claude-backed sessions** (standalone Claude Code and
   Claude-backed T3 Code threads). Non-Claude harnesses (Antigravity `agy` and
   Antigravity-backed T3 Code threads) do not run Claude Code hooks and instead
-  rely on one hook of their own (below), isolated worktrees and repository Git hooks (such as `lanefather` /
+  rely on one named hook of their own (below), isolated worktrees and repository Git hooks (such as `lanefather` /
   `package-kit` `reference-transaction`).
 - **Antigravity** has `PreToolUse` hooks in its own format. `bin/install`
   registers `hooks/antigravity_guard.py` as the hook `mastack` in
@@ -429,7 +446,8 @@ no local publish tokens) rather than shell parsing.
   `delegate_task`, matched as
   `mcp_t3-code_delegate_task|mcp_t3-code_tool_call|call_mcp_tool`: the direct,
   deferred-router, and lazy names Antigravity gives an MCP tool (delegations
-  sent through the terminal `acp-mcp-call` fallback bypass MCP hooks). Run
+  sent through the terminal `acp-mcp-call` fallback bypass MCP hooks), and
+  `hooks/agent_docs_guard.py` before `edit_file` and `write_file`. Run
   `bin/install --only hooks` again after adding an account in T3 Code.
 - **Codex** (0.165) has `PreToolUse` hooks with the same JSON contract
   (`hooks` feature, `hooks.json` or `[hooks]` in `config.toml`), but each hook

@@ -90,6 +90,17 @@ def reference_problems(text: str) -> list[str]:
     return problems
 
 
+def snippet_problems(text: str, roles: set[str]) -> list[str]:
+    """What is wrong with the global AGENTS.md snippet: its sections, or the roles it lists against models.toml's."""
+    problems = []
+    if (headings := re.findall(r"(?m)^#+ (.*)$", text)) != ["Model Routing", "Execution Floor"]:
+        problems.append(f"sections {headings}")
+    listed = set(re.findall(r"`([\w-]+)` \(", text.partition("Roles:")[2].partition("\n")[0]))
+    if listed != roles:
+        problems.append(f"roles: extra={sorted(listed - roles)}, missing={sorted(roles - listed)}")
+    return problems
+
+
 def skill_doc_problems(skills_dir: pathlib.Path) -> list[str]:
     """Every Markdown file below `skills_dir` that is in the wrong place or over its budget."""
     problems = []
@@ -232,6 +243,14 @@ class SkillLintTests(unittest.TestCase):
             self.assertNotIn("only_families", entry, f"{role_name} should not use retired only_families")
             for choice in entry["choices"]:
                 self.assertNotIn("when", choice, f"{role_name} should not use retired when conditions")
+
+    def test_global_agents_snippet_lists_the_roles_of_models_toml(self):
+        roles = set(tomllib.loads((ROOT / "models.toml").read_text())["roles"])
+        text = (ROOT / "docs" / "global-agents.md").read_text()
+        self.assertEqual([], snippet_problems(text, roles))
+        self.assertEqual(["roles: extra=['scout'], missing=['judge']"],
+                         snippet_problems(text, roles - {"scout"} | {"judge"}))
+        self.assertEqual(["sections ['Model Routing']"], snippet_problems(text.partition("## Execution")[0], roles))
 
     def test_models_md_names_every_model_used_in_roles(self):
         table = tomllib.loads((ROOT / "models.toml").read_text())

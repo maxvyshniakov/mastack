@@ -3,9 +3,9 @@
 
     hooks/register.py --settings FILE [--config DIR] [--dry-run] [--uninstall] [--from-worktree]
 
-Install adds three PreToolUse groups that run hooks of this checkout: matcher Bash for hooks/bash_guard.py, matcher
-Agent for hooks/agent_role.py and matcher mcp__t3-code__delegate_task|mcp__t3-code__tool_call for
-hooks/delegate_brief.py, each through `sh`
+Install adds four PreToolUse groups that run hooks of this checkout: matcher Bash for hooks/bash_guard.py, matcher
+Agent for hooks/agent_role.py, matcher mcp__t3-code__delegate_task|mcp__t3-code__tool_call for
+hooks/delegate_brief.py and matcher Edit|Write for hooks/agent_docs_guard.py, each through `sh`
 so a missing file lets every call through instead of blocking it. In Bash groups only, it removes the handlers that
 one replaces: the separate checks of an earlier
 agent-hooks directory (git-guard.py, zsh-word-split.py, unguarded-sequence.py, lease-guard.py),
@@ -47,6 +47,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "hooks") if (ROOT / "hooks" / "hook_io.py").is_file() else str(Path(__file__).resolve().parent))
 
+import agent_docs_guard
 import agent_role
 import bash_guard
 import delegate_brief
@@ -56,6 +57,7 @@ import lifecycle
 GUARD = ROOT / "hooks" / "bash_guard.py"
 AGENT_ROLE = ROOT / "hooks" / "agent_role.py"
 DELEGATE_BRIEF = ROOT / "hooks" / "delegate_brief.py"
+AGENT_DOCS = ROOT / "hooks" / "agent_docs_guard.py"
 LIFECYCLE = ROOT / "hooks" / "lifecycle.py"
 FRICTION = ROOT / "hooks" / "friction_hook.py"
 REPLACED_FRICTION = re.compile(
@@ -76,9 +78,14 @@ def tilde(path) -> str:
     return "~" + path[len(home):] if path == home or path.startswith(home + "/") else path
 
 
+def run_if_present(script: Path) -> str:
+    """Runs a hook that takes no argument when its file exists and lets the call through when it does not."""
+    return f"sh -c '[ -f \"$0\" ] || exit 0; exec python3 \"$0\"' {shlex.quote(str(script))}"
+
+
 def command() -> str:
     """Runs the dispatcher when its file exists and passes the command when it does not (a removed checkout)."""
-    return f"sh -c '[ -f \"$0\" ] || exit 0; exec python3 \"$0\"' {shlex.quote(str(GUARD))}"
+    return run_if_present(GUARD)
 
 
 def handler() -> dict:
@@ -87,7 +94,7 @@ def handler() -> dict:
 
 def agent_role_command() -> str:
     """Runs the Agent role hook when its file exists and passes the launch when it does not."""
-    return f"sh -c '[ -f \"$0\" ] || exit 0; exec python3 \"$0\"' {shlex.quote(str(AGENT_ROLE))}"
+    return run_if_present(AGENT_ROLE)
 
 
 def agent_role_handler() -> dict:
@@ -96,22 +103,32 @@ def agent_role_handler() -> dict:
 
 def delegate_brief_command() -> str:
     """Runs the delegate_task brief hook when its file exists and passes the call when it does not."""
-    return f"sh -c '[ -f \"$0\" ] || exit 0; exec python3 \"$0\"' {shlex.quote(str(DELEGATE_BRIEF))}"
+    return run_if_present(DELEGATE_BRIEF)
 
 
 def delegate_brief_handler() -> dict:
     return {"type": "command", "command": delegate_brief_command(), "timeout": delegate_brief.HOOK_TIMEOUT}
 
 
+def agent_docs_command() -> str:
+    """Runs the agent-docs hook when its file exists and passes the edit when it does not."""
+    return run_if_present(AGENT_DOCS)
+
+
+def agent_docs_handler() -> dict:
+    return {"type": "command", "command": agent_docs_command(), "timeout": agent_docs_guard.HOOK_TIMEOUT}
+
+
 def single_groups() -> dict[str, dict]:
     """The group install keeps for each matcher that has one mastack hook of its own, in the order they are added."""
     return {matcher: {"matcher": matcher, "hooks": [handler]} for matcher, handler in (
-        ("Agent", agent_role_handler()), (delegate_brief.CLAUDE_MATCHER, delegate_brief_handler()))}
+        ("Agent", agent_role_handler()), (delegate_brief.CLAUDE_MATCHER, delegate_brief_handler()),
+        (agent_docs_guard.CLAUDE_MATCHER, agent_docs_handler()))}
 
 
 def friction_command() -> str:
     """Legacy command string for hooks/friction_hook.py, kept so install/uninstall cleanly removes old entries."""
-    return f"sh -c '[ -f \"$0\" ] || exit 0; exec python3 \"$0\"' {shlex.quote(str(FRICTION))}"
+    return run_if_present(FRICTION)
 
 
 def remove_legacy_friction_groups(hooks: dict, uninstall: bool, ours: set[str], report: list[str]) -> None:
@@ -397,7 +414,8 @@ def main() -> int:
     print(tilde(path))
     target = path.resolve()  # a symlinked settings file stays a symlink
     events = lifecycle_events(args.config)
-    ours = (set(recorded(args.config)) | {command(), agent_role_command(), delegate_brief_command(), friction_command()}
+    ours = (set(recorded(args.config)) | {command(), agent_role_command(), delegate_brief_command(), agent_docs_command(),
+             friction_command()}
             | {lifecycle_command(event) for event in lifecycle.EVENTS})
     allow, ours_allow, claimed = lifecycle_allow(args.config), set(recorded_allow(args.config)), []
     backup = None
@@ -445,7 +463,8 @@ def main() -> int:
         print(f"  refuse {error}", file=sys.stderr)
         return 1
     if not args.dry_run:
-        record(args.config, [] if args.uninstall else [command(), agent_role_command(), delegate_brief_command()]
+        record(args.config, [] if args.uninstall else [command(), agent_role_command(), delegate_brief_command(),
+                                                          agent_docs_command()]
                + [lifecycle_command(e) for e in events], [] if args.uninstall else claimed)
     return 0
 

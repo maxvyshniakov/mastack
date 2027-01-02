@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **The first edit of an agent instruction file waits for the `agent-docs`
+  skill.** `hooks/agent_docs_guard.py` denies a session's first edit of an
+  `AGENTS.md`, `CLAUDE.md`, `SKILL.md`, `skills/*/references/*.md` or
+  `docs/agents/*.md` once, with a pointer to the skill, in Claude Code and
+  Antigravity. Other edits cost no tokens. Run `bin/install --only hooks` to
+  register it.
+- **`bin/install` suggests two sections for your global `AGENTS.md`.**
+  `docs/global-agents.md` holds Model Routing and Execution Floor;
+  `test_skill_lint.py` keeps its role list equal to `models.toml`. Install names
+  the sections you lack, once, and never edits the file.
 - **A single model can be in cooldown.** `bin/role --cooldown` takes a model's
   short name or id as well as a family, so Fable at its weekly limit leaves Opus
   in use. `provider-health.json` is now v2; a v1 file is still read. JSON

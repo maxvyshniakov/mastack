@@ -240,7 +240,8 @@ class AgentRoleTests(unittest.TestCase):
         self.assertEqual(out["hookSpecificOutput"]["updatedInput"]["model"], model_id("opus"))
 
     def test_register_adds_updates_and_uninstalls_agent_hook_idempotently(self):
-        ours = {register.command(), register.agent_role_command(), register.delegate_brief_command()}
+        ours = {register.command(), register.agent_role_command(), register.delegate_brief_command(),
+                register.agent_docs_command()}
         report: list[str] = []
         added = register.updated({}, False, ours, report)
         agent_groups = [g for g in added["hooks"]["PreToolUse"] if g.get("matcher") == "Agent"]

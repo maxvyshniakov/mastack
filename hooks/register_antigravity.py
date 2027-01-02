@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Register hooks/antigravity_guard.py and hooks/delegate_brief.py in Antigravity's hooks.json files; bin/install
-runs it.
+"""Register hooks/antigravity_guard.py, hooks/delegate_brief.py and hooks/agent_docs_guard.py in Antigravity's
+hooks.json files; bin/install runs it.
 
     hooks/register_antigravity.py [--dry-run] [--uninstall] [--from-worktree]
 
-It writes one named hook, `mastack`, with a PreToolUse group for `run_command` (the guard) and one for T3 Code's
-`delegate_task` under each name Antigravity gives it (direct, deferred `tool_call` router, and lazy `call_mcp_tool`),
-into hooks.json of every Antigravity config
+It writes one named hook, `mastack`, with a PreToolUse group for `run_command` (the guard), one for T3 Code's
+`delegate_task` under each name Antigravity gives it (direct, deferred `tool_call` router, and lazy `call_mcp_tool`)
+and one for `edit_file` and `write_file` (the agent-docs reminder), into hooks.json of every Antigravity config
 directory: ~/.gemini/config and the
 one T3 Code keeps per provider account (~/.t3/userdata/providers/antigravity/*/config), or those listed in
 $MASTACK_ANTIGRAVITY_CONFIGS (colon-separated; empty for none). Directories that do not exist are skipped, so run
@@ -28,12 +28,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "hooks"))
 
+import agent_docs_guard
 import antigravity_guard
 import delegate_brief
 
 NAME = "mastack"
 GUARD = ROOT / "hooks" / "antigravity_guard.py"
 DELEGATE_BRIEF = ROOT / "hooks" / "delegate_brief.py"
+AGENT_DOCS = ROOT / "hooks" / "agent_docs_guard.py"
 
 
 def directories() -> list[Path]:
@@ -56,7 +58,9 @@ def hook() -> dict:
         {"matcher": "run_command", "hooks": [
             {"type": "command", "command": command(GUARD), "timeout": antigravity_guard.HOOK_TIMEOUT}]},
         {"matcher": delegate_brief.ANTIGRAVITY_MATCHER, "hooks": [
-            {"type": "command", "command": command(DELEGATE_BRIEF), "timeout": delegate_brief.HOOK_TIMEOUT}]}]}
+            {"type": "command", "command": command(DELEGATE_BRIEF), "timeout": delegate_brief.HOOK_TIMEOUT}]},
+        {"matcher": agent_docs_guard.ANTIGRAVITY_MATCHER, "hooks": [
+            {"type": "command", "command": command(AGENT_DOCS), "timeout": agent_docs_guard.HOOK_TIMEOUT}]}]}
 
 
 def register(path: Path, uninstall: bool, dry_run: bool) -> bool:
@@ -84,7 +88,8 @@ def write(target: Path, uninstall: bool, dry_run: bool) -> bool:
     settings.pop(NAME, None)
     if wanted:
         settings[NAME] = wanted
-    for matcher, script in (("run_command", GUARD), (delegate_brief.ANTIGRAVITY_MATCHER, DELEGATE_BRIEF)):
+    for matcher, script in (("run_command", GUARD), (delegate_brief.ANTIGRAVITY_MATCHER, DELEGATE_BRIEF),
+                            (agent_docs_guard.ANTIGRAVITY_MATCHER, AGENT_DOCS)):
         print(f"  {'remove' if uninstall else 'add   '} PreToolUse {matcher}: {script}")
     if dry_run:
         return True
