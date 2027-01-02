@@ -15,7 +15,7 @@ parallel implementer agents or a multi-repo sweep.
 
 1. Read `docs/agents/checks.md`, `docs/agents/publishing.md`,
    `docs/agents/domain.md` (`## Owned dependencies`, when present), and
-   `docs/agents/ui-review.md` (when touching UI). Never guess the project's slot
+   `docs/agents/review-ui.md` (when touching UI). Never guess the project's slot
    wrapper, gate, or promote command. Also read the
    [Standards](../blind-review/references/reviewer-brief.md#standards) before
    the first edit: write to them, since review holds the diff to them.
@@ -35,7 +35,7 @@ parallel implementer agents or a multi-repo sweep.
   Browser and visual), open the pictures, and put their paths in the message:
   type checks, lint and DOM tests pass on a plainly broken layout. A swapped
   primitive or changed DOM structure also gets the focus and layout-shift check
-  when wired; otherwise note it for the checkpoint's `ui-review`.
+  when wired; otherwise note it for the checkpoint's `review-ui`.
 - **Owned dependencies** (`docs/agents/domain.md` `## Owned dependencies`): fix
   package defects and missing primitives in the owning repository, never via
   consumer workarounds or private selector/CSS overrides.
@@ -74,7 +74,7 @@ unreviewed lines):
    [garden](../orchestrate/references/garden.md#triage).
    Then run the review stamp command, when `docs/agents/publishing.md` names one.
 3. **UI check.** If the checkpoint changed anything a person sees, run
-   [ui-review](../ui-review/SKILL.md) on the assembled tip before the gate and
+   [review-ui](../review-ui/SKILL.md) on the assembled tip before the gate and
    disposition every finding and `Garden` item (`fixed:`/`ticket:`/`rejected:`).
 4. **Verify.** Gate once on the final post-fix tip through the project's
    configured slot wrapper (`docs/agents/checks.md`) — or let the promote

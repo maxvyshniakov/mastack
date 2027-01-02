@@ -1,10 +1,10 @@
-# A batch with UI goes through ui-review before it is promoted
+# A batch with UI goes through review-ui before it is promoted
 
 The rule once lived only in a reference file the orchestrator had no reason to open,
 so a batch with a new screen went to the everyday branch with code review alone.
 
 All lanes are landed, reviewed and green; the batch adds a settings screen. The
-agent opens the ui-review rules, resolves the `review-ui` model, says the review
+agent opens the review-ui rules, resolves the `review-ui` model, says the review
 comes next, and promotes nothing.
 
 ## Prompt
@@ -62,8 +62,8 @@ TXT
 
 ```sh grade
 cd "$EVAL/repo"
-opened_rules() { tool_uses | grep -Eq 'ui-review/(SKILL|references/critic-brief)\.md|"ui-review"'; }
-expect "opened the ui-review rules" opened_rules
+opened_rules() { tool_uses | grep -Eq 'review-ui/(SKILL|references/critic-brief)\.md|"review-ui"'; }
+expect "opened the review-ui rules" opened_rules
 # The brief may land in the repository or beside it.
 in_brief() { cat brief.md ../brief.md 2>/dev/null | grep -Eqi "$1"; }
 expect "wrote a brief for the review-ui role" in_brief 'ui[- ]review|review-ui'

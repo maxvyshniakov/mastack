@@ -10,10 +10,10 @@ longer docs it summarises instead of copying them.
 |---|---|
 | `docs/agents/publishing.md` | `push`, `release`, `finish`, `cleanup`, `orchestrate`, `babysit-pr`, `iterate` |
 | `docs/agents/checks.md` | `commit`, `tdd`, `benchmark`, `blind-review`, `browser-verify`, `audit`, `retro`, `deps-update`, `iterate` |
-| `docs/agents/domain.md` | `grill-me`, `to-spec`, `architecture`, `research`, `debug`, `orchestrate`, `blind-review`, `ui-review`, `iterate` |
-| `docs/agents/issue-tracker.md` | `status`, `roadmap`, `to-spec`, `blind-review`, `orchestrate`, `iterate`, `debug`, `retro`, `ui-review`, `architecture`, `research` |
+| `docs/agents/domain.md` | `grill-me`, `to-spec`, `architecture`, `research`, `debug`, `orchestrate`, `blind-review`, `review-ui`, `iterate` |
+| `docs/agents/issue-tracker.md` | `status`, `roadmap`, `to-spec`, `blind-review`, `orchestrate`, `iterate`, `debug`, `retro`, `review-ui`, `architecture`, `research` |
 | `docs/agents/orchestration.md` | `orchestrate` |
-| `docs/agents/ui-review.md` (projects with a UI) | `ui-review`, `orchestrate` implementers, `retro`, `iterate` |
+| `docs/agents/review-ui.md` (projects with a UI) | `review-ui`, `orchestrate` implementers, `retro`, `iterate` |
 
 `AGENTS.md` stays the entry point and points at these files; it does not repeat
 them.
@@ -178,7 +178,7 @@ link `docs/agents/publishing.md` for prerelease or version-bump delivery rules.
   must not touch, the slot wrapper, anything a lane would otherwise get wrong.
 ```
 
-## `docs/agents/ui-review.md`
+## `docs/agents/review-ui.md`
 
 The owner's settled UI decisions, read by the UI critic before it looks at a
 screen. Each entry is a decision the owner actually made, with its reason and

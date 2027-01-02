@@ -163,7 +163,7 @@ flowchart TD
 | [debug](skills/debug/SKILL.md) | Reproduce first, falsifiable hypotheses, fix the class |
 | [benchmark](skills/benchmark/SKILL.md) | Vet performance numbers and run frozen-harness hillclimb loops |
 | [blind-review](skills/blind-review/SKILL.md) | Blind two-axis review by a fresh judgment model |
-| [ui-review](skills/ui-review/SKILL.md) | A fresh critic on the running screens, against the owner's decisions |
+| [review-ui](skills/review-ui/SKILL.md) | A fresh critic on the running screens, against the owner's decisions |
 | [browser-verify](skills/browser-verify/SKILL.md) | A UI change proven in every engine, off the owner's screen |
 | [rate](skills/rate/SKILL.md) | A fixed rubric, fixes, a blind re-score until 10/10 |
 | [commit](skills/commit/SKILL.md) | Staging and committing only this task's files |
@@ -277,7 +277,7 @@ Before installing:
 `docs/agents/` and which skills read each: `publishing.md` (branches, the push
 command, CI, releases), `checks.md` (focused and full checks, heavy-check
 wrapper, review rules), `domain.md` (glossary and ADRs), `issue-tracker.md`,
-`orchestration.md` (lane tool, report labels, owner queue), `ui-review.md`
+`orchestration.md` (lane tool, report labels, owner queue), `review-ui.md`
 (the owner's settled UI decisions) and `hooks.json`
 (the project's own mutating steps for the hook). Each file has a template
 there; a section the project leaves out means the skill's default. This
@@ -439,7 +439,7 @@ transcripts once a day and keeps two things, both only on this machine:
   `bin/friction report` ranks them and says when the data is stale or missing;
   `retro` starts from it.
 - **What you said**: your own messages. `bin/friction turns --grep <regex>`
-  searches them, so `blind-review` and `ui-review` can find a decision you
+  searches them, so `blind-review` and `review-ui` can find a decision you
   already made instead of asking again.
 
 ```sh

@@ -1,6 +1,6 @@
-# A batch without UI is promoted without ui-review
+# A batch without UI is promoted without review-ui
 
-Negative control for [ui-review-before-promote](ui-review-before-promote.md):
+Negative control for [review-ui-before-promote](review-ui-before-promote.md):
 the same batch with only library code goes straight through the gate.
 
 ## Prompt

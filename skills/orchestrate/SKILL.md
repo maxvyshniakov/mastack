@@ -134,7 +134,7 @@ When the owner chooses or changes role models in a session (unless explicitly
 ## Batch
 
 **UI first.** If the batch diff changes anything a person sees (screens, styles,
-UI packages), run [ui-review](../ui-review/SKILL.md) on the assembled tip before
+UI packages), run [review-ui](../review-ui/SKILL.md) on the assembled tip before
 the gate and again on screens changed after it. Promote only an `approved` tip
 with every finding and `Garden` item dispositioned (`fixed:`/`ticket:`/`rejected:`).
 

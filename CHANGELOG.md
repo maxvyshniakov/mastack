@@ -6,9 +6,10 @@
   runs or queues, `orchestrate` promotes whatever is ready, be it one lane,
   instead of collecting 3–5 tickets. Lanes run focused checks only, never
   `lanefather verify --changed`: the gate repeated it.
-- **Two roles have new names: `architect` (was `specify`) and `review-ui` (was
-  `ui-review`).** `bin/role`, briefs, launches and saved pins still take the old
-  names. The `ui-review` skill, its stamp and `docs/agents/ui-review.md` keep theirs.
+- **`specify` is now `architect`, and `ui-review` is now `review-ui` everywhere**:
+  the role, the skill, the report folder and the project's `docs/agents/review-ui.md`.
+  Rename that file in a project that has `docs/agents/ui-review.md`. `bin/role`,
+  briefs, launches and saved pins still take the old role names.
 - **`research` runs at `high`.** It takes `opus`, then `neon`, both at `high`;
   it was `opus` and `carbon` at `medium`.
 - **`architect` and `review` start with Fable.** Both now take `fable` (`high`),

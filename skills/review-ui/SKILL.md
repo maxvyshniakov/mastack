@@ -1,5 +1,5 @@
 ---
-name: ui-review
+name: review-ui
 description: Use when asked for a UI or design review of a screen, a UI change or a whole app, and before a batch with visible changes is promoted. A fresh critic judges the running screens against the owner's recorded decisions.
 ---
 
@@ -34,7 +34,7 @@ when the same model built the screens: never pass `--against` here, it drops the
 owner's default. Start a fresh critic for new scope and give it:
 
 1. [references/critic-brief.md](references/critic-brief.md) and the project's
-   `docs/agents/ui-review.md` (the owner's decisions). If that file is missing, say
+   `docs/agents/review-ui.md` (the owner's decisions). If that file is missing, say
    so in the report and offer to draft it from the owner's past remarks
    (`<this skill's directory>/scripts/friction turns --project <repo>`).
 2. The design system's docs for the components on these screens.
@@ -42,7 +42,7 @@ owner's default. Start a fresh critic for new scope and give it:
    project's capture command, both through the slot wrapper in `docs/agents/checks.md`.
 4. Starting screenshots of the version under review: `1280px` and `600px`, light and dark.
 5. The SHA, the screens, and the one or two tasks a user comes to them to do.
-6. The report path: `${XDG_STATE_HOME:-$HOME/.local/state}/mastack/ui-review/<repo>/<YYYY-MM-DD>-<scope>-r<round>.md`,
+6. The report path: `${XDG_STATE_HOME:-$HOME/.local/state}/mastack/review-ui/<repo>/<YYYY-MM-DD>-<scope>-r<round>.md`,
    with captures in a folder of the same name. `retro` reads these later;
    `/tmp` loses them.
 
@@ -63,7 +63,7 @@ Leave out what you expect it to find and which parts you think are fine.
   rounds never converge.
 - **Teach the next critic.** When the owner corrects a screen that passed review,
   or answers one of the critic's questions, add the decision with its date to the
-  project's `docs/agents/ui-review.md` in the same session: one bullet with the
+  project's `docs/agents/review-ui.md` in the same session: one bullet with the
   rule, its reason and the date. A decision that was already there and got broken again goes to
   [retro](../retro/SKILL.md): writing it down did not work, so
   the design system's lint, API or docs has to.

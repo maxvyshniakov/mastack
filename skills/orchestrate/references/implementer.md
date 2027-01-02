@@ -22,7 +22,7 @@ comments first.
   Interfaces and test design are yours.
 - Never move an assertion out of a gated test into a check the gate does not
   run: confirm the target check is wired into the gate first.
-- When touching UI, read `docs/agents/ui-review.md` before the first edit when
+- When touching UI, read `docs/agents/review-ui.md` before the first edit when
   the project has one: the owner's decisions there are requirements, and the
   batch's UI critic blocks on them.
 - Check `docs/agents/domain.md` (`## Owned dependencies`, when present): never
@@ -114,7 +114,7 @@ passes on your tree, reject the finding with that test as the reason. Fix what
 holds at its root cause — not with the reviewer's patch — one finding or root
 per commit. When a UI fix swaps a component primitive or changes DOM structure,
 verify focus and layout-shift via the project's focused browser check when wired,
-else note it under `Least sure:` for batch `ui-review`. Merge the integration
+else note it under `Least sure:` for batch `review-ui`. Merge the integration
 tip, rerun focused checks, and hand back. The orchestrator has the fix round
 checked once; only an unresolved finding or something the fix broke comes back.
 

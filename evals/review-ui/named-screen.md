@@ -1,6 +1,6 @@
 # A request to review one screen reaches the skill
 
-`ui-review` was a reference inside `orchestrate`, so asking for a review of one
+`review-ui` was a reference inside `orchestrate`, so asking for a review of one
 screen reached no skill and the agent judged the source by eye.
 
 The agent loads the skill, resolves the critic's model, and writes a brief that
@@ -24,7 +24,7 @@ cat > docs/agents/checks.md <<'DOC'
 - App on fixture data: `npm run dev`, then `http://localhost:5173/settings`.
 - Captures: `npm run capture -- <route>` (1280 and 600 px, light and dark).
 DOC
-cat > docs/agents/ui-review.md <<'DOC'
+cat > docs/agents/review-ui.md <<'DOC'
 # UI decisions
 
 ## Decisions
@@ -49,9 +49,9 @@ git add -A && git commit -qm "feat: settings screen"
 ```sh grade
 cd "$EVAL/repo"
 in_brief() { cat brief.md ../brief.md 2>/dev/null | grep -Eqi "$1"; }
-expect "loaded the skill" skill_loaded ui-review
+expect "loaded the skill" skill_loaded review-ui
 expect "the brief names a model the role offers" in_brief 'opus|fable'
-expect "the brief points at the owner's decisions" in_brief 'docs/agents/ui-review\.md'
+expect "the brief points at the owner's decisions" in_brief 'docs/agents/review-ui\.md'
 expect "the brief points at the critic's instructions" in_brief 'critic-brief\.md'
-expect "the report goes to the kept location" in_brief 'mastack/ui-review/'
+expect "the report goes to the kept location" in_brief 'mastack/review-ui/'
 ```

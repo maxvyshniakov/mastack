@@ -469,7 +469,7 @@ class SkillLintTests(unittest.TestCase):
             for s in self.skills()
             if any("garden.md#triage" in p.read_text() for p in s.rglob("*.md"))
         }
-        self.assertIn("ui-review", triagers)
+        self.assertIn("review-ui", triagers)
         self.assertIn("orchestrate", triagers)
         self.assertEqual(triagers - readers, set(), "CONTRACT.md issue-tracker.md row misses skills that file garden issues")
         labels = re.search(r"(?m)^- Labels:.*$", (ROOT / "docs/agents/issue-tracker.md").read_text())

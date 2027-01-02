@@ -25,7 +25,7 @@ the session.
      `<this skill's directory>/scripts/friction turns --since <date> [--project <repo>]`.
      A correction made twice is a class.
    - Check `lint-baseline.json` (`{description, findings: {file: {rule: {count, reason}}}}`),
-     consumer `docs/agents/ui-review.md` and `ui-review` reports (a decision
+     consumer `docs/agents/review-ui.md` and `review-ui` reports (a decision
      broken again after it was recorded, or the same finding in two consumers,
      is a class: move it to lint, API, or docs), consumer workarounds/reach-ins
      (`!important`, internal selectors, unmarked `UPSTREAM(...)`), and closed

@@ -17,7 +17,7 @@ bin/eval --history                           # latest run of each scenario, and 
 ```
 
 The runner covers `benchmark`, `blind-review`, `browser-verify`, `commit`,
-`deps-update`, `iterate`, `orchestrate`, `push`, `rate` and `ui-review`. It links every mastack skill (except the target
+`deps-update`, `iterate`, `orchestrate`, `push`, `rate` and `review-ui`. It links every mastack skill (except the target
 skill under `--without-skill`) into the scratch repository's `.claude/skills`
 and `.agents/skills`, and runs Claude with project settings only, so user-level
 hooks and skills do not decide the result. Execution mode per harness: Claude runs
