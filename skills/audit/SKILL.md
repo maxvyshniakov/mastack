@@ -42,10 +42,15 @@ first-hand before writing findings.
    cold compiles are not misattributed to slow tests. From `docs/agents/checks.md`
    stats or CI history, collect per-suite runs, p50/p90 duration, failure/retry
    share, and fixed per-test cost (browser page, subprocess, fresh repo, compiled
-   binary). Trace the **DAG critical path and single-check tail**, and compare
-   leased slots vs actual active cores and peak RSS/swap (`slotfather stats`).
+   binary). Trace the **DAG critical path and single-check tail**.
    Rank by `runs × time` and wall-clock critical path; a speedup pays back in
    proportion to run frequency. Name each number's source.
+5. **Gate settings**, only when the machine or its slots changed, a step was added
+   or split, a gate's median rose by a quarter, or the tool warned. Compare slots,
+   floors, `memory`, `worker_memory`, `timeout` and `not_with` with recorded runs
+   on this machine (`slotfather stats`). A number from another machine or without a
+   source is a finding. Prove a change with three gates. Never loosen `inputs`,
+   `needs`, `canary`, review paths or retries for speed.
 
 ## Questions
 
