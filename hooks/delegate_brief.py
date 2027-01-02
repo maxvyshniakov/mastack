@@ -35,8 +35,11 @@ hooks/agent_role.py. Further down, or inside a sentence, the same words are what
                  threads work, and the message that launched each, come from T3 Code's store (hooks/t3_store.py); a
                  lane's role is read from that message as for a launch. A launch bound for another machine
                  (`target.environmentId`) passes, and so does any launch when the store cannot be read, which
-                 guard.log then says. A header line `LANE_CAP_OK="<reason>"` passes the launch and is logged to
-                 guard.log; the override is the owner's, and the deny message does not offer it.
+                 guard.log then says. A launch that passes holds a place in lane-reservations.json (the hooks' state
+                 directory) until its thread has begun in the store, or for a minute, so launches at the same moment
+                 count each other and a failed one frees its place; the same brief again takes no second place. A
+                 header line `LANE_CAP_OK="<reason>"` passes the launch and is logged to guard.log; the override is
+                 the owner's, and the deny message does not offer it.
   target         A `target` without a model gets the one `bin/role <role>` gives (pins and cooldowns count), among
                  the models of `driverKind` when that is set, with its driver and reasoning option. A model without a
                  reasoning option (`effort`, `thought_level`, `reasoningEffort`) gets the effort the role gives that
@@ -57,10 +60,12 @@ header is still added), an unreadable T3 Code store.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 import agent_role
@@ -84,7 +89,9 @@ REFERENCES = {"implement": ROOT / "skills" / "orchestrate" / "references" / "imp
               "review": ROOT / "skills" / "blind-review" / "references" / "reviewer-brief.md"}
 HEADER_LINES = 5
 LANE_CAP = 4  # implement lanes at once on the machine, as skills/orchestrate/SKILL.md says
-LANE_CAP_OK_RE = re.compile(r"""\s*LANE_CAP_OK=(["']?)(.*?)\1\s*$""")
+RESERVATIONS = "lane-reservations.json"  # in hook_io.state_dir()
+RESERVATION_MS = 60_000  # how long a launch that is not in T3 Code's store yet, or never gets there, holds its place
+LANE_CAP_OK_RE = re.compile(r"""\s*LANE_CAP_OK=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'][^"]*))\s*$""")
 TYPED_ROLE_RE = re.compile(r"Act as the ([a-z]+) sub-agent for this task\.\s*")  # T3 Code's line for a typed role
 SKILL_HOMES = ("~/.claude/skills", "~/.agents/skills", "~/.gemini/config/skills")
 PROJECT_SKILLS = (".claude/skills", ".agents/skills")
@@ -109,7 +116,7 @@ UNKNOWN_SKILL = (
     "(`Skills: debug, benchmark`), or omit the line when the work needs none.")
 
 LANE_CAP_REACHED = (
-    "delegate-brief denied [lane-cap]: {count} implement lanes already work on this machine, other coordinators' "
+    "delegate-brief denied [lane-cap]: {count} implement lanes already work or start on this machine, other coordinators' "
     "included, and at most {cap} may: {lanes}. Finish one first: review, fix and merge what is done. Launch this one "
     "when a lane ends; a fix round sent to an existing lane is not limited.")
 
@@ -191,33 +198,83 @@ def in_worktree(cwd) -> bool:
     return root is not None and os.path.isfile(os.path.join(root, ".git"))
 
 
+def launched_task(launch: str) -> tuple[str, str]:
+    """The typed role ("" without one) and the brief in `launch`, the first message of a thread."""
+    typed = TYPED_ROLE_RE.match(launch)
+    return (typed.group(1), launch[typed.end():]) if typed else ("", launch)
+
+
 def launched_implementer(launch: str, known: set[str]) -> bool:
     """Whether `launch`, the first message of a thread, made it an implementer."""
-    typed = TYPED_ROLE_RE.match(launch)
-    task = launch[typed.end():] if typed else launch
-    return (stated_role(task, known) or ROLES.get(typed.group(1) if typed else "")) == "implement"
+    typed, task = launched_task(launch)
+    return (stated_role(task, known) or ROLES.get(typed)) == "implement"
 
 
-def over_lane_cap(args: dict, task: str, known: set[str]) -> str | None:
-    """Why one more implement lane is too many on this machine, or None."""
-    import sqlite3  # only an implementer's launch pays for it
-    import t3_store
+def other_machine(args: dict) -> bool:
+    """Whether the target names a machine that is not this one. A blank or non-string id names none."""
+    import t3_store  # only an implementer's launch pays for it
     target = args.get("target")
     environment = target.get("environmentId") if isinstance(target, dict) else None
-    if environment and environment != t3_store.environment_id():
-        return None
+    return filled(environment) and environment.strip() != t3_store.environment_id()
+
+
+def override_reason(task: str) -> str | None:
+    """The reason the header's `LANE_CAP_OK=` line gives, bare or in one pair of quotes; None without one. A reason
+    that starts or ends with a quote is an unmatched or nested one."""
     for line in header_lines(task):
-        if (match := LANE_CAP_OK_RE.match(line)) and match.group(2).strip():
-            hook_io.log("guard.log", f"delegate-brief lane-cap override reason={match.group(2).strip()!r}")
+        if match := LANE_CAP_OK_RE.match(line):
+            reason = "".join(group or "" for group in match.groups()).strip()
+            if reason and reason[0] not in "\"'" and reason[-1] not in "\"'":
+                return reason
+    return None
+
+
+def brief_key(task: str) -> str:
+    """What a launch and the thread made of it have in common: a digest of the brief, spacing aside."""
+    return hashlib.sha256(" ".join(task.split()).encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def held_places(data: dict, threads: list, now: int) -> dict:
+    """The reservations in `data` whose launch is recent and not begun in the store."""
+    begun = [(brief_key(launched_task(thread.launch)[1]), thread.created) for thread in threads if thread.begun]
+    return {key: place for key, place in data.items()
+            if isinstance(place, dict) and isinstance(at := place.get("at"), int) and 0 <= now - at < RESERVATION_MS
+            and not any(brief == key and created >= at for brief, created in begun)}
+
+
+def over_lane_cap(args: dict, task: str, sent: str, cwd, known: set[str]) -> str | None:
+    """Why one more implement lane is too many on this machine, or None, which reserves a place for it. `sent` is the
+    brief T3 Code will get for `task`."""
+    import sqlite3  # only an implementer's launch pays for it
+    import t3_store
+    if other_machine(args):
+        return None
+    if reason := override_reason(task):
+        hook_io.log("guard.log", f"delegate-brief lane-cap override reason={reason!r}")
+    key, lanes = brief_key(sent), []
+
+    def reserve(data: dict) -> dict | None:
+        now = time.time_ns() // 1_000_000  # read under the lock: no reservation in `data` is younger
+        threads = t3_store.threads(now - RESERVATION_MS)
+        held = held_places(data, threads, now)
+        held.pop(key, None)  # this call again, or its retry
+        lanes[:] = [f"{' '.join(thread.title.split())} ({thread.project})" for thread in threads
+                    if thread.working and launched_implementer(thread.launch, known)]
+        lanes.extend(f"a launch of the last minute ({place.get('from')})" for place in held.values())
+        if len(lanes) >= LANE_CAP and not reason:
             return None
+        return {**held, key: {"at": now, "from": os.path.basename(cwd) if filled(cwd) else "unknown"}}
+
     try:
-        threads = t3_store.working_threads()
+        try:
+            hook_io.update_json(hook_io.state_dir() / RESERVATIONS, reserve)
+        except OSError as error:
+            hook_io.log("guard.log", f"delegate-brief lane-cap reservation not kept: {error!r}")
+            reserve({})
     except sqlite3.Error as error:
         hook_io.log("guard.log", f"delegate-brief lane-cap unreadable, passed: {error!r}")
         return None
-    lanes = [f"{' '.join(thread.title.split())} ({thread.project})" for thread in threads
-             if launched_implementer(thread.launch, known)]
-    if len(lanes) < LANE_CAP:
+    if len(lanes) < LANE_CAP or reason:
         return None
     return LANE_CAP_REACHED.format(count=len(lanes), cap=LANE_CAP, lanes="; ".join(lanes))
 
@@ -229,8 +286,8 @@ def edits_main_checkout(args: dict, task: str, cwd) -> bool:
     if args.get("isolation") == "worktree" or names_worktree(task):
         return False
     target = args.get("target")
-    elsewhere = isinstance(target, dict) and (target.get("projectId") or target.get("environmentId"))
-    return bool(elsewhere) or not in_worktree(cwd)
+    other_project = isinstance(target, dict) and bool(target.get("projectId"))
+    return other_project or other_machine(args) or not in_worktree(cwd)
 
 
 def pointed_skills(task: str) -> list[Path]:
@@ -318,12 +375,12 @@ def judge(args: dict, cwd) -> tuple[str | None, dict]:
     skills, unknown = named_skills(task, cwd)
     if unknown:
         return UNKNOWN_SKILL.format(names=", ".join(f"`{name}`" for name in unknown)), {}
-    if role == "implement" and (denied := over_lane_cap(args, task, known)):
-        return denied, {}
     changed: dict = {}
     lines = header(task, role, bool(stated), skills)
     if lines:
         changed["task"] = "\n".join(lines) + "\n\n" + task
+    if role == "implement" and (denied := over_lane_cap(args, task, changed.get("task", task), cwd, known)):
+        return denied, {}
     if table:
         try:
             target = filled_target(table, role, args.get("target"))
